@@ -1,0 +1,166 @@
+/// Temporary frontend-only demo vehicle records for categories not yet
+/// populated by backend inventory (Van and Urbania).
+///
+/// Replace this source with live API data when backend vehicle inventory is ready.
+class DemoVehicleData {
+  DemoVehicleData._();
+
+  static const String _seatIcon =
+      'Assets/traveller_module/home_assets/seat_icon_1.png';
+  static const String _acIcon =
+      'Assets/traveller_module/home_assets/ac_icone_1.png';
+  static const String _luggageIcon =
+      'Assets/traveller_module/home_assets/lagage_icon_1.png';
+  static const String _chargingIcon =
+      'Assets/traveller_module/home_assets/battery_icon.png';
+  static const String _chargingCatalogIcon =
+      'Assets/traveller_module/images/charging_icon_1.png';
+  static const String _wifiIcon =
+      'Assets/traveller_module/images/wifi_icon_1.png';
+  static const String _musicIcon =
+      'Assets/traveller_module/home_assets/music_icon_1.png';
+
+  static const Map<String, String> _amenityIconMap = {
+    'Air Conditioned': _acIcon,
+    'Pushback Seats': _seatIcon,
+    'Luggage Space': _luggageIcon,
+    'Charging Points': _chargingIcon,
+    'Wi-Fi': _wifiIcon,
+  };
+
+  /// Unified temporary demo records shared by Traveller Home and Vehicle
+  /// Catalogue so there is only one source of truth for Van and Urbania demos.
+  ///
+  /// Attributes not known without live owner data (such as fuelType and price)
+  /// are intentionally omitted rather than fabricated.
+  static final List<Map<String, dynamic>> vanAndUrbaniaVehicles =
+      List<Map<String, dynamic>>.unmodifiable([
+        _buildRecord(
+          vehicleId: 'demo_van_01',
+          title: 'Tourist Van',
+          category: 'Van',
+          ownerVehicleType: 'Coach Van',
+          seatingCapacity: 12,
+          image: 'Assets/traveller_module/home_assets/tembo_image_1.png',
+          amenities: const [
+            'Air Conditioned',
+            'Luggage Space',
+            'Charging Points',
+          ],
+          featureIcon: _chargingCatalogIcon,
+          feature: 'Demo Preview · Compact Group Van',
+          description:
+              'Demo vehicle preview for local sightseeing and family van trips.',
+        ),
+        _buildRecord(
+          vehicleId: 'demo_van_02',
+          title: 'Premium Travel Van',
+          category: 'Van',
+          ownerVehicleType: 'Coach Van',
+          seatingCapacity: 14,
+          image:
+              'Assets/traveller_module/home_assets/topexample_bus_image_4.png',
+          amenities: const [
+            'Air Conditioned',
+            'Pushback Seats',
+            'Charging Points',
+            'Luggage Space',
+            'Wi-Fi',
+          ],
+          featureIcon: _musicIcon,
+          feature: 'Demo Preview · Executive Cabin',
+          description:
+              'Demo vehicle preview featuring executive van seating and Wi-Fi.',
+        ),
+        _buildRecord(
+          vehicleId: 'demo_urbania_01',
+          title: 'Force Urbania 10 Seater',
+          category: 'Urbania',
+          ownerVehicleType: 'Urbania',
+          seatingCapacity: 10,
+          image: 'Assets/traveller_module/home_assets/tembo_image_3.png',
+          amenities: const [
+            'Air Conditioned',
+            'Pushback Seats',
+            'Charging Points',
+            'Wi-Fi',
+          ],
+          featureIcon: _wifiIcon,
+          feature: 'Demo Preview · 10-Seater Lounger',
+          description:
+              'Demo vehicle preview for 10-seater Force Urbania small-group travel.',
+        ),
+        _buildRecord(
+          vehicleId: 'demo_urbania_02',
+          title: 'Force Urbania 17 Seater',
+          category: 'Urbania',
+          ownerVehicleType: 'Urbania',
+          seatingCapacity: 17,
+          image:
+              'Assets/traveller_module/my_enqury_Assets/example_traveler_image_1.jpg',
+          amenities: const [
+            'Air Conditioned',
+            'Pushback Seats',
+            'Charging Points',
+            'Luggage Space',
+          ],
+          featureIcon: _chargingCatalogIcon,
+          feature: 'Demo Preview · 17-Seater Coach',
+          description:
+              'Demo vehicle preview for 17-seater Force Urbania group highway travel.',
+        ),
+      ]);
+
+  static Map<String, dynamic> _buildRecord({
+    required String vehicleId,
+    required String title,
+    required String category,
+    required String ownerVehicleType,
+    required int seatingCapacity,
+    required String image,
+    required List<String> amenities,
+    required String featureIcon,
+    required String feature,
+    required String description,
+  }) {
+    final List<Map<String, String>> tags = [
+      {'icon': _seatIcon, 'label': '$seatingCapacity Seater'},
+      if (amenities.contains('Air Conditioned')) {'icon': _acIcon, 'label': 'AC'},
+      if (amenities.contains('Pushback Seats'))
+        {'icon': _seatIcon, 'label': 'Pushback Seats'},
+      if (amenities.contains('Luggage Space'))
+        {'icon': _luggageIcon, 'label': 'Luggage Space'},
+      if (amenities.contains('Wi-Fi')) {'icon': _wifiIcon, 'label': 'Wi-Fi'},
+    ];
+
+    final List<Map<String, String>> homeFeatures = amenities
+        .take(4)
+        .map(
+          (amenity) => <String, String>{
+            'icon': _amenityIconMap[amenity] ?? _acIcon,
+            'name': amenity,
+          },
+        )
+        .toList(growable: false);
+
+    return Map<String, dynamic>.unmodifiable({
+      'vehicle_id': vehicleId,
+      'title': title,
+      'category': category,
+      'ownerVehicleType': ownerVehicleType,
+      'seatingCapacity': seatingCapacity,
+      'tags': List<Map<String, String>>.unmodifiable(tags),
+      'amenities': List<String>.unmodifiable(amenities),
+      'features': List<Map<String, String>>.unmodifiable(homeFeatures),
+      'featureIcon': featureIcon,
+      'feature': feature,
+      'description': description,
+      'subtitle': description,
+      'image': image,
+      'rating': 'Demo',
+      'reviews': '(Demo)',
+      'isDemo': true,
+    });
+  }
+}
+
