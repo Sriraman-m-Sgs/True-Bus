@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
 import 'package:true_travels/traveller_module/features/vehicles/presentation/vehicle_details_screen.dart';
 import 'package:true_travels/traveller_module/features/wishlist/domain/wishlist_service.dart';
 import 'package:true_travels/traveller_module/features/wishlist/providers/wishlist_provider.dart';
@@ -204,23 +205,37 @@ class _VehicleCatalogScreenState extends State<VehicleCatalogScreen> {
   }
 
   Widget _buildVehicleCard(Map<String, dynamic> item) {
-    final List<Map<String, String>> tags =
-        item['tags'] as List<Map<String, String>>;
-    final bool isDemo = item['isDemo'] == true;
-    final String? vehicleCategory = item['category'] as String?;
-    final int? seatingCapacity = item['seatingCapacity'] as int?;
-    final String? description = item['description'] as String?;
-    final List<String>? amenities = (item['amenities'] as List?)
-        ?.map((e) => e.toString())
-        .toList(growable: false);
+    final CustomerVehicleModel vehicle = CustomerVehicleModel.fromMap(item);
+    final List<Map<String, String>> tags = vehicle.tags.isNotEmpty
+        ? vehicle.tags
+        : <Map<String, String>>[
+            if (vehicle.seatingCapacity != null)
+              {
+                'icon': 'Assets/traveller_module/home_assets/seat_icon_1.png',
+                'label': '${vehicle.seatingCapacity} Seater',
+              },
+            if (vehicle.effectiveHasAc == true)
+              {
+                'icon': 'Assets/traveller_module/home_assets/ac_icone_1.png',
+                'label': 'AC',
+              },
+          ];
+    final bool isDemo = vehicle.isDemo;
+    final String? vehicleCategory = vehicle.category;
+    final int? seatingCapacity = vehicle.seatingCapacity;
+    final String? description = vehicle.description;
+    final List<String>? amenities =
+        vehicle.hasExplicitAmenities ? vehicle.amenities : null;
+    final String cardImage = vehicle.primaryPhoto ?? (item['image'] as String? ?? '');
 
     void openVehicleDetails() {
       Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => VehicleDetailsScreen(
-            initialTitle: item['title']!,
-            initialImage: item['image'] as String?,
-            initialRating: item['rating']!,
+            vehicle: vehicle,
+            initialTitle: vehicle.vehicleName,
+            initialImage: cardImage,
+            initialRating: vehicle.rating ?? '4.5',
             isDemo: isDemo,
             vehicleCategory: vehicleCategory,
             seatingCapacity: seatingCapacity,
@@ -252,10 +267,10 @@ class _VehicleCatalogScreenState extends State<VehicleCatalogScreen> {
           children: [
             // Vehicle Background Image
             Positioned.fill(
-              child: Image.asset(
-                item['image']!,
+              child: CustomerVehicleModel.buildPhotoWidget(
+                cardImage,
                 fit: BoxFit.cover,
-                errorBuilder: (_, error, stackTrace) => Container(
+                errorBuilder: () => Container(
                   color: const Color(0xFFE2F3F5),
                   child: const Center(
                     child: Icon(
@@ -274,10 +289,11 @@ class _VehicleCatalogScreenState extends State<VehicleCatalogScreen> {
               right: (10).w,
               child: Consumer<WishlistProvider>(
                 builder: (context, wishlistProvider, _) {
-                  final String title = item['title'] as String;
-                  final String imageAsset = item['image'] as String;
-                  final String rating = item['rating'] as String;
-                  final String subtitle = (item['feature'] as String?) ??
+                  final String title = vehicle.vehicleName;
+                  final String imageAsset = cardImage;
+                  final String rating = vehicle.rating ?? '4.5';
+                  final String subtitle = vehicle.feature ??
+                      vehicle.description ??
                       'Comfortable travel for your group journey.';
                   final String specs = tags.map((t) => t['label']!).join(' · ');
                   final bool isFav = wishlistProvider.items.containsKey(title);
@@ -292,6 +308,7 @@ class _VehicleCatalogScreenState extends State<VehicleCatalogScreen> {
                           rating: rating,
                           subtitle: subtitle,
                           specs: specs,
+                          vehicle: vehicle,
                         ),
                       );
                       ScaffoldMessenger.of(context).showSnackBar(
@@ -391,7 +408,7 @@ class _VehicleCatalogScreenState extends State<VehicleCatalogScreen> {
                       children: [
                         Expanded(
                           child: Text(
-                            item['title']!,
+                            vehicle.vehicleName,
                             style: GoogleFonts.poppins(
                               fontSize: (16).sp,
                               fontWeight: FontWeight.w700,
@@ -435,22 +452,24 @@ class _VehicleCatalogScreenState extends State<VehicleCatalogScreen> {
                               ),
                               SizedBox(width: (3).w),
                               Text(
-                                item['rating']!,
+                                vehicle.rating ?? '4.5',
                                 style: GoogleFonts.poppins(
                                   fontSize: (12).sp,
                                   fontWeight: FontWeight.w700,
                                   color: darkTextColor,
                                 ),
                               ),
-                              SizedBox(width: (3).w),
-                              Text(
-                                item['reviews']!,
-                                style: GoogleFonts.poppins(
-                                  fontSize: (11).sp,
-                                  fontWeight: FontWeight.w400,
-                                  color: const Color(0xFF64748B),
+                              if (vehicle.reviews != null) ...[
+                                SizedBox(width: (3).w),
+                                Text(
+                                  vehicle.reviews!,
+                                  style: GoogleFonts.poppins(
+                                    fontSize: (11).sp,
+                                    fontWeight: FontWeight.w400,
+                                    color: const Color(0xFF64748B),
+                                  ),
                                 ),
-                              ),
+                              ],
                             ],
                           ),
                       ],
@@ -507,36 +526,46 @@ class _VehicleCatalogScreenState extends State<VehicleCatalogScreen> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Expanded(
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Image.asset(
-                                item['featureIcon']!,
-                                width: (15).w,
-                                height: (15).w,
-                                color: const Color(0xFF00A3B4),
-                                fit: BoxFit.contain,
-                                errorBuilder: (_, error, stackTrace) => const Icon(
-                                  Icons.music_note_rounded,
-                                  size: 14,
-                                  color: Color(0xFF00A3B4),
+                          child: (vehicle.feature ?? '').isEmpty
+                              ? const SizedBox.shrink()
+                              : Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (vehicle.featureIcon != null)
+                                      Image.asset(
+                                        vehicle.featureIcon!,
+                                        width: (15).w,
+                                        height: (15).w,
+                                        color: const Color(0xFF00A3B4),
+                                        fit: BoxFit.contain,
+                                        errorBuilder: (_, error, stackTrace) =>
+                                            const Icon(
+                                          Icons.music_note_rounded,
+                                          size: 14,
+                                          color: Color(0xFF00A3B4),
+                                        ),
+                                      )
+                                    else
+                                      const Icon(
+                                        Icons.directions_bus_outlined,
+                                        size: 14,
+                                        color: Color(0xFF00A3B4),
+                                      ),
+                                    SizedBox(width: (5).w),
+                                    Flexible(
+                                      child: Text(
+                                        vehicle.feature!,
+                                        style: GoogleFonts.poppins(
+                                          fontSize: (11.5).sp,
+                                          fontWeight: FontWeight.w600,
+                                          color: const Color(0xFF007A87),
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ),
-                              SizedBox(width: (5).w),
-                              Flexible(
-                                child: Text(
-                                  item['feature']!,
-                                  style: GoogleFonts.poppins(
-                                    fontSize: (11.5).sp,
-                                    fontWeight: FontWeight.w600,
-                                    color: const Color(0xFF007A87),
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
                         ),
                         SizedBox(width: (6).w),
                         GestureDetector(

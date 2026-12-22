@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
 
 /// Data model representing a Traveller booking / enquiry trip item.
 class BookingTripItem {
@@ -11,6 +12,8 @@ class BookingTripItem {
   final String seatCapacity;
   final double rating;
   final String imageAsset;
+  final String? vehicleId;
+  final CustomerVehicleModel? vehicle;
 
   const BookingTripItem({
     required this.id,
@@ -22,6 +25,8 @@ class BookingTripItem {
     required this.seatCapacity,
     required this.rating,
     required this.imageAsset,
+    this.vehicleId,
+    this.vehicle,
   });
 }
 

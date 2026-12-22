@@ -1,3 +1,5 @@
+import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
+
 /// Data Model for Vehicles in Tamil Nadu
 class VehicleModel {
   final String id;
@@ -86,6 +88,7 @@ class EnquiryModel {
   final String message;
   final String status; // 'awaiting_response' | 'responded' | 'contacted' | 'closed'
   final int createdAt;
+  final CustomerVehicleModel? vehicle;
 
   const EnquiryModel({
     required this.id,
@@ -103,9 +106,16 @@ class EnquiryModel {
     required this.message,
     required this.status,
     required this.createdAt,
+    this.vehicle,
   });
 
   factory EnquiryModel.fromFirestore(Map<String, dynamic> data, String id) {
+    final rawVehicle = data['vehicle'];
+    final CustomerVehicleModel? linkedVehicle = rawVehicle is Map
+        ? CustomerVehicleModel.fromMap(
+            rawVehicle.map((k, v) => MapEntry(k.toString(), v)),
+          )
+        : null;
     return EnquiryModel(
       id: id,
       vehicleId: data['vehicle_id']?.toString() ?? '',
@@ -123,6 +133,7 @@ class EnquiryModel {
       status: data['status']?.toString() ?? 'awaiting_response',
       createdAt: (data['created_at'] as num?)?.toInt() ??
           DateTime.now().millisecondsSinceEpoch,
+      vehicle: linkedVehicle,
     );
   }
 

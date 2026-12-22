@@ -139,6 +139,20 @@ class OwnerVehicleListingProvider extends ChangeNotifier {
     'Fire Extinguisher',
   ];
 
+  static const List<String> amenityOptions = [
+    'AC',
+    'Reclining',
+    'Music',
+    'TV',
+    'Wi-Fi',
+    'Charging',
+    'GPS Tracker',
+    'First Aid Box',
+    'Water Bottle Holder',
+    'Reading Light',
+    'Fire Extinguisher',
+  ];
+
   static const int minMfgYear = 2010;
 
   static const Map<String, String> backendFieldToUiKeyMap = {
@@ -176,18 +190,21 @@ class OwnerVehicleListingProvider extends ChangeNotifier {
   String _seatingLayout = '';
   String _acFacilityType = '';
   String _customAcFacilityType = '';
+  String _vehicleDescription = '';
   final List<Map<String, String>> _photos = [
     {
+      'slot': exteriorPhotoSlot,
       'label': 'Exterior',
       'path': 'Assets/traveller_module/home_assets/tembo_image_1.png',
     },
     {
+      'slot': interiorPhotoSlot,
       'label': 'Interior',
       'path':
           'Assets/traveller_module/my_enqury_Assets/example_bus_image_1.jpg',
     },
   ];
-  final Set<String> _selectedAmenities = {'AC', 'Reclining', 'Luggage'};
+  final Set<String> _selectedAmenities = {'Reclining'};
   final List<String> _serviceDistricts = ['Coimbatore', 'Ooty'];
   final Set<String> _selectedTripTypes = {
     'One Way',
@@ -243,6 +260,15 @@ class OwnerVehicleListingProvider extends ChangeNotifier {
   bool get isOtherAcFacilityType => _acFacilityType == 'Other';
   bool get hasAcAmenitySelected =>
       _selectedAmenities.any((a) => a.trim().toLowerCase() == 'ac');
+  bool get hasValidAcFacilityType {
+    if (!acFacilityTypeOptions.contains(_acFacilityType)) return false;
+    if (_acFacilityType == 'Other') {
+      return _customAcFacilityType.trim().isNotEmpty;
+    }
+    return true;
+  }
+
+  bool get shouldShowAcFacilityTypeInStep1 => hasAcAmenitySelected;
   String get resolvedAcFacilityType {
     if (!hasAcAmenitySelected) return '';
     return isOtherAcFacilityType
@@ -252,6 +278,11 @@ class OwnerVehicleListingProvider extends ChangeNotifier {
   int? get seatingCapacityInt => parseSeatingCapacityInt(_seatingCapacity);
   int? get mfgYearInt => parseMfgYearInt(_mfgYear);
   String? get normalizedLuggageSpace => normalizeLuggageSpace(_luggageSpace);
+  String get vehicleDescription => _vehicleDescription;
+  String? get normalizedVehicleDescription {
+    final trimmed = _vehicleDescription.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
 
   Set<String> get step1InvalidFields => Set.unmodifiable(_step1InvalidFields);
   Map<String, String> get step1FieldErrors =>
@@ -475,7 +506,7 @@ class OwnerVehicleListingProvider extends ChangeNotifier {
   static const String interiorPhotoSlot = 'interior';
   static const String additionalPhotoSlot = 'additional';
 
-  static String _slotForPhoto(Map<String, String> photo) {
+  static String slotForPhoto(Map<String, String> photo) {
     final explicitSlot = (photo['slot'] ?? '').trim().toLowerCase();
     if (explicitSlot == exteriorPhotoSlot ||
         explicitSlot == interiorPhotoSlot ||
@@ -487,6 +518,9 @@ class OwnerVehicleListingProvider extends ChangeNotifier {
     if (label == 'interior') return interiorPhotoSlot;
     return additionalPhotoSlot;
   }
+
+  static String _slotForPhoto(Map<String, String> photo) =>
+      slotForPhoto(photo);
 
   Map<String, String>? get exteriorPhoto {
     for (final photo in _photos) {
@@ -537,6 +571,11 @@ class OwnerVehicleListingProvider extends ChangeNotifier {
     if (_selectedTripTypes.isEmpty) {
       errors['trip_types'] = 'Please select at least one trip type.';
     }
+    if (hasAcAmenitySelected && !hasValidAcFacilityType) {
+      errors['ac_facility_type'] = _acFacilityType == 'Other'
+          ? 'Please enter your AC facility type.'
+          : 'Please select an AC facility type.';
+    }
     return errors;
   }
 
@@ -555,6 +594,8 @@ class OwnerVehicleListingProvider extends ChangeNotifier {
       _step2ValidationError = errors['service_area'];
     } else if (errors.containsKey('trip_types')) {
       _step2ValidationError = errors['trip_types'];
+    } else if (errors.containsKey('ac_facility_type')) {
+      _step2ValidationError = errors['ac_facility_type'];
     } else {
       _step2ValidationError = null;
     }
@@ -802,6 +843,7 @@ class OwnerVehicleListingProvider extends ChangeNotifier {
       'seating_capacity': seats,
       'mfg_year': year,
       'luggage_space': luggage,
+      'description': ?normalizedVehicleDescription,
     };
   }
 
@@ -836,7 +878,10 @@ class OwnerVehicleListingProvider extends ChangeNotifier {
       ...details,
       'photos_count': _photos.length,
       'amenities': _selectedAmenities
-          .where((a) => a.trim().toLowerCase() != 'others')
+          .where((a) {
+            final lower = a.trim().toLowerCase();
+            return lower != 'others' && lower != 'luggage';
+          })
           .toList(),
       'service_districts': List<String>.from(_serviceDistricts),
       'trip_types': _selectedTripTypes.toList(),
@@ -847,6 +892,25 @@ class OwnerVehicleListingProvider extends ChangeNotifier {
 
   List<Map<String, String>> get photos => _photos;
   Set<String> get selectedAmenities => _selectedAmenities;
+  List<String> get orderedSelectedAmenities => amenityOptions
+      .where(_selectedAmenities.contains)
+      .toList(growable: false);
+  String get amenitiesSummaryText =>
+      formatAmenitiesSummary(_selectedAmenities);
+
+  static String formatAmenitiesSummary(Iterable<String> selected) {
+    final normalized = selected
+        .map((e) => e.trim())
+        .where((e) => amenityOptions.contains(e))
+        .toSet();
+    final ordered = amenityOptions
+        .where(normalized.contains)
+        .toList(growable: false);
+    if (ordered.isEmpty) return 'Select Amenities';
+    if (ordered.length <= 3) return ordered.join(', ');
+    return '${ordered.take(3).join(', ')} +${ordered.length - 3}';
+  }
+
   int get selectedExtraAmenitiesCount =>
       extraAmenityOptions.where(_selectedAmenities.contains).length;
   List<String> get serviceDistricts => _serviceDistricts;
@@ -885,6 +949,12 @@ class OwnerVehicleListingProvider extends ChangeNotifier {
   void setLuggageSpace(String value) {
     if (_luggageSpace == value) return;
     _luggageSpace = value;
+    notifyListeners();
+  }
+
+  void setVehicleDescription(String value) {
+    if (_vehicleDescription == value) return;
+    _vehicleDescription = value;
     notifyListeners();
   }
 
@@ -944,6 +1014,56 @@ class OwnerVehicleListingProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Saves a validated AC Facility Type selection from Step 2 and enables `AC`
+  /// in a single state update. Returns a validation error message if invalid.
+  String? confirmAcFacilitySelection({
+    required String facilityType,
+    String customFacilityType = '',
+  }) {
+    final trimmedType = facilityType.trim();
+    if (!acFacilityTypeOptions.contains(trimmedType)) {
+      return 'Please select an AC facility type.';
+    }
+    final trimmedCustom = customFacilityType.trim();
+    if (trimmedType == 'Other' && trimmedCustom.isEmpty) {
+      return 'Enter your AC facility type';
+    }
+
+    _acFacilityType = trimmedType;
+    _customAcFacilityType = trimmedType == 'Other' ? trimmedCustom : '';
+    _selectedAmenities.add('AC');
+    _step1InvalidFields.remove('ac_facility_type');
+    _step1InvalidFields.remove('custom_ac_facility_type');
+    _step1FieldErrors.remove('ac_facility_type');
+    _step1FieldErrors.remove('custom_ac_facility_type');
+    _step2InvalidFields.remove('ac_facility_type');
+    _step2FieldErrors.remove('ac_facility_type');
+    if (_step2InvalidFields.isEmpty) {
+      _step2ValidationError = null;
+    }
+    notifyListeners();
+    return null;
+  }
+
+  /// Deselects the `AC` amenity while preserving the previously chosen AC
+  /// facility type in Provider state for review/restore upon re-selection.
+  void deselectAcAmenity() {
+    final removed = _selectedAmenities.remove('AC');
+    final removedAcErr = _step1InvalidFields.remove('ac_facility_type');
+    final removedCustomErr =
+        _step1InvalidFields.remove('custom_ac_facility_type');
+    final hadStep2Err = _step2InvalidFields.remove('ac_facility_type');
+    _step1FieldErrors.remove('ac_facility_type');
+    _step1FieldErrors.remove('custom_ac_facility_type');
+    _step2FieldErrors.remove('ac_facility_type');
+    if (_step2InvalidFields.isEmpty) {
+      _step2ValidationError = null;
+    }
+    if (removed || removedAcErr || removedCustomErr || hadStep2Err) {
+      notifyListeners();
+    }
+  }
+
   void _sortPhotosBySlotOrder() {
     final ext = exteriorPhoto;
     final interior = interiorPhoto;
@@ -951,8 +1071,8 @@ class OwnerVehicleListingProvider extends ChangeNotifier {
     _photos
       ..clear()
       ..addAll([
-        if (ext != null) ext,
-        if (interior != null) interior,
+        ?ext,
+        ?interior,
         ...extras,
       ]);
   }
@@ -961,13 +1081,18 @@ class OwnerVehicleListingProvider extends ChangeNotifier {
     const candidates = ['Side View', 'Dashboard', 'Back View'];
     final usedLabels = additionalPhotos
         .map((p) => (p['label'] ?? '').trim().toLowerCase())
+        .where((l) => l.isNotEmpty)
         .toSet();
     for (final candidate in candidates) {
       if (!usedLabels.contains(candidate.toLowerCase())) {
         return candidate;
       }
     }
-    return 'Photo ${additionalPhotos.length + 3}';
+    int nextIndex = additionalPhotos.length + 3;
+    while (usedLabels.contains('photo $nextIndex')) {
+      nextIndex++;
+    }
+    return 'Photo $nextIndex';
   }
 
   void setExteriorPhoto(String path) {
@@ -987,6 +1112,7 @@ class OwnerVehicleListingProvider extends ChangeNotifier {
     final before = _photos.length;
     _photos.removeWhere((p) => _slotForPhoto(p) == exteriorPhotoSlot);
     if (_photos.length != before) {
+      _sortPhotosBySlotOrder();
       notifyListeners();
     }
   }
@@ -1008,6 +1134,7 @@ class OwnerVehicleListingProvider extends ChangeNotifier {
     final before = _photos.length;
     _photos.removeWhere((p) => _slotForPhoto(p) == interiorPhotoSlot);
     if (_photos.length != before) {
+      _sortPhotosBySlotOrder();
       notifyListeners();
     }
   }
@@ -1029,21 +1156,43 @@ class OwnerVehicleListingProvider extends ChangeNotifier {
     return true;
   }
 
+  bool replaceAdditionalPhotoAt(int additionalIndex, String path) {
+    final trimmed = path.trim();
+    if (trimmed.isEmpty) return false;
+    final extras = additionalPhotos;
+    if (additionalIndex < 0 || additionalIndex >= extras.length) return false;
+    final target = extras[additionalIndex];
+    final rawIndex = _photos.indexWhere((p) => identical(p, target));
+    if (rawIndex < 0) return false;
+    final existingLabel = (target['label'] ?? '').trim();
+    _photos[rawIndex] = {
+      'slot': additionalPhotoSlot,
+      'label': existingLabel.isEmpty ? _nextAdditionalLabel() : existingLabel,
+      'path': trimmed,
+    };
+    _sortPhotosBySlotOrder();
+    notifyListeners();
+    return true;
+  }
+
   void removeAdditionalPhotoAt(int additionalIndex) {
     final extras = additionalPhotos;
     if (additionalIndex < 0 || additionalIndex >= extras.length) return;
     final target = extras[additionalIndex];
     _photos.removeWhere((p) => identical(p, target));
+    _sortPhotosBySlotOrder();
     notifyListeners();
   }
 
-  /// Validates and applies a picked vehicle photo to an explicit slot.
+  /// Validates and applies a picked vehicle photo to an explicit slot or
+  /// replaces an existing additional photo when [additionalIndex] is provided.
   /// Returns `null` on success or a user-facing validation error message.
   String? validateAndSetVehiclePhoto({
     required String slot,
     required String fileNameOrPath,
     required int? fileSizeBytes,
     String? additionalLabel,
+    int? additionalIndex,
   }) {
     final error = FormValidationHelper.validateVehiclePhotoFile(
       fileNameOrPath: fileNameOrPath,
@@ -1059,6 +1208,16 @@ class OwnerVehicleListingProvider extends ChangeNotifier {
     }
     if (slot == interiorPhotoSlot) {
       setInteriorPhoto(fileNameOrPath);
+      return null;
+    }
+    if (additionalIndex != null) {
+      final replaced = replaceAdditionalPhotoAt(
+        additionalIndex,
+        fileNameOrPath,
+      );
+      if (!replaced) {
+        return 'Unable to replace vehicle photo.';
+      }
       return null;
     }
     if (_photos.length >= maxVehiclePhotos) {
@@ -1089,29 +1248,104 @@ class OwnerVehicleListingProvider extends ChangeNotifier {
   void removePhotoAt(int index) {
     if (index < 0 || index >= _photos.length) return;
     _photos.removeAt(index);
+    _sortPhotosBySlotOrder();
     notifyListeners();
   }
 
+  static String? _resolveCanonicalAmenity(String raw) {
+    final trimmed = raw.trim();
+    final lower = trimmed.toLowerCase();
+    if (trimmed.isEmpty || lower == 'others' || lower == 'luggage') {
+      return null;
+    }
+    for (final option in amenityOptions) {
+      if (option.toLowerCase() == lower) {
+        return option;
+      }
+    }
+    return null;
+  }
+
   void toggleAmenity(String amenity) {
-    if (amenity.trim().toLowerCase() == 'others') return;
-    if (_selectedAmenities.contains(amenity)) {
-      _selectedAmenities.remove(amenity);
+    final canonical = _resolveCanonicalAmenity(amenity);
+    if (canonical == null) return;
+    if (canonical == 'AC' && _selectedAmenities.contains(canonical)) {
+      deselectAcAmenity();
+      return;
+    }
+    if (_selectedAmenities.contains(canonical)) {
+      _selectedAmenities.remove(canonical);
     } else {
-      _selectedAmenities.add(amenity);
+      _selectedAmenities.add(canonical);
     }
     notifyListeners();
   }
 
-  void addServiceDistrict(String city) {
-    final trimmed = city.trim();
-    if (trimmed.isEmpty || _serviceDistricts.contains(trimmed)) return;
-    _serviceDistricts.add(trimmed);
+  /// Replaces selected amenities from the Step 1 multi-select bottom sheet
+  /// while rejecting invalid markers (`Others`, `Luggage`) and cleaning up
+  /// AC validation state when `AC` is deselected.
+  void setSelectedAmenities(Iterable<String> amenities) {
+    final filtered = amenities
+        .map(_resolveCanonicalAmenity)
+        .whereType<String>()
+        .toSet();
+    final bool hadAc = hasAcAmenitySelected;
+    final bool hasAc = filtered.contains('AC');
+
+    if (setEquals(_selectedAmenities, filtered)) {
+      if (!hasAc && hadAc) {
+        deselectAcAmenity();
+      }
+      return;
+    }
+
+    _selectedAmenities
+      ..clear()
+      ..addAll(filtered);
+
+    if (!hasAc) {
+      _step1InvalidFields.remove('ac_facility_type');
+      _step1InvalidFields.remove('custom_ac_facility_type');
+      _step1FieldErrors.remove('ac_facility_type');
+      _step1FieldErrors.remove('custom_ac_facility_type');
+      _step2InvalidFields.remove('ac_facility_type');
+      _step2FieldErrors.remove('ac_facility_type');
+      if (_step2InvalidFields.isEmpty) {
+        _step2ValidationError = null;
+      }
+    }
     notifyListeners();
   }
 
-  void removeServiceDistrict(String city) {
-    _serviceDistricts.remove(city);
+  void clearSelectedAmenities() {
+    setSelectedAmenities(const <String>[]);
+  }
+
+  static String normalizeServiceAreaLabel(String raw) =>
+      raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+
+  bool addServiceDistrict(String city) {
+    final normalizedDisplay = normalizeServiceAreaLabel(city);
+    if (normalizedDisplay.isEmpty) return false;
+    final normalizedKey = normalizedDisplay.toLowerCase();
+    final exists = _serviceDistricts.any(
+      (d) => normalizeServiceAreaLabel(d).toLowerCase() == normalizedKey,
+    );
+    if (exists) return false;
+    _serviceDistricts.add(normalizedDisplay);
     notifyListeners();
+    return true;
+  }
+
+  void removeServiceDistrict(String city) {
+    final targetKey = normalizeServiceAreaLabel(city).toLowerCase();
+    final before = _serviceDistricts.length;
+    _serviceDistricts.removeWhere(
+      (d) => d == city || normalizeServiceAreaLabel(d).toLowerCase() == targetKey,
+    );
+    if (_serviceDistricts.length != before) {
+      notifyListeners();
+    }
   }
 
   void toggleTripType(String tripType) {

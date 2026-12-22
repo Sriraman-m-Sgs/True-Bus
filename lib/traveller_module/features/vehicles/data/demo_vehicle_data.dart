@@ -1,3 +1,5 @@
+import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
+
 /// Temporary frontend-only demo vehicle records for categories not yet
 /// populated by backend inventory (Van and Urbania).
 ///
@@ -22,9 +24,9 @@ class DemoVehicleData {
 
   static const Map<String, String> _amenityIconMap = {
     'Air Conditioned': _acIcon,
-    'Pushback Seats': _seatIcon,
+    'Reclining': _seatIcon,
     'Luggage Space': _luggageIcon,
-    'Charging Points': _chargingIcon,
+    'Charging': _chargingIcon,
     'Wi-Fi': _wifiIcon,
   };
 
@@ -45,7 +47,7 @@ class DemoVehicleData {
           amenities: const [
             'Air Conditioned',
             'Luggage Space',
-            'Charging Points',
+            'Charging',
           ],
           featureIcon: _chargingCatalogIcon,
           feature: 'Demo Preview · Compact Group Van',
@@ -62,8 +64,8 @@ class DemoVehicleData {
               'Assets/traveller_module/home_assets/topexample_bus_image_4.png',
           amenities: const [
             'Air Conditioned',
-            'Pushback Seats',
-            'Charging Points',
+            'Reclining',
+            'Charging',
             'Luggage Space',
             'Wi-Fi',
           ],
@@ -81,8 +83,8 @@ class DemoVehicleData {
           image: 'Assets/traveller_module/home_assets/tembo_image_3.png',
           amenities: const [
             'Air Conditioned',
-            'Pushback Seats',
-            'Charging Points',
+            'Reclining',
+            'Charging',
             'Wi-Fi',
           ],
           featureIcon: _wifiIcon,
@@ -100,8 +102,8 @@ class DemoVehicleData {
               'Assets/traveller_module/my_enqury_Assets/example_traveler_image_1.jpg',
           amenities: const [
             'Air Conditioned',
-            'Pushback Seats',
-            'Charging Points',
+            'Reclining',
+            'Charging',
             'Luggage Space',
           ],
           featureIcon: _chargingCatalogIcon,
@@ -126,8 +128,8 @@ class DemoVehicleData {
     final List<Map<String, String>> tags = [
       {'icon': _seatIcon, 'label': '$seatingCapacity Seater'},
       if (amenities.contains('Air Conditioned')) {'icon': _acIcon, 'label': 'AC'},
-      if (amenities.contains('Pushback Seats'))
-        {'icon': _seatIcon, 'label': 'Pushback Seats'},
+      if (amenities.contains('Reclining'))
+        {'icon': _seatIcon, 'label': 'Reclining'},
       if (amenities.contains('Luggage Space'))
         {'icon': _luggageIcon, 'label': 'Luggage Space'},
       if (amenities.contains('Wi-Fi')) {'icon': _wifiIcon, 'label': 'Wi-Fi'},
@@ -149,6 +151,8 @@ class DemoVehicleData {
       'category': category,
       'ownerVehicleType': ownerVehicleType,
       'seatingCapacity': seatingCapacity,
+      'luggageSpace': amenities.contains('Luggage Space') ? 'Yes' : null,
+      'hasAc': amenities.contains('Air Conditioned'),
       'tags': List<Map<String, String>>.unmodifiable(tags),
       'amenities': List<String>.unmodifiable(amenities),
       'features': List<Map<String, String>>.unmodifiable(homeFeatures),
@@ -157,10 +161,21 @@ class DemoVehicleData {
       'description': description,
       'subtitle': description,
       'image': image,
+      'exteriorPhoto': image,
+      'interiorPhoto': null,
+      'additionalPhotos': const <String>[],
+      'serviceAreas': const <String>[],
+      'tripTypes': const <String>[],
       'rating': 'Demo',
       'reviews': '(Demo)',
       'isDemo': true,
     });
   }
+
+  /// Typed [CustomerVehicleModel] view of [vanAndUrbaniaVehicles].
+  static List<CustomerVehicleModel> get vanAndUrbaniaModels =>
+      List<CustomerVehicleModel>.unmodifiable(
+        vanAndUrbaniaVehicles.map(CustomerVehicleModel.fromMap),
+      );
 }
 

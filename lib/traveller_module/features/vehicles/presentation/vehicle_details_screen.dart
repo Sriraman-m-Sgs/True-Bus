@@ -2,30 +2,65 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:true_travels/traveller_module/features/booking/presentation/booking_screen.dart';
+import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
 import 'package:true_travels/traveller_module/features/wishlist/domain/wishlist_service.dart';
 import 'package:true_travels/traveller_module/features/wishlist/providers/wishlist_provider.dart';
 import 'package:true_travels/utils/screen_util.dart';
 
 class VehicleDetailsScreen extends StatefulWidget {
+  final CustomerVehicleModel? vehicle;
   final String? initialTitle;
   final String? initialImage;
   final String? initialRating;
+  final String? initialReviews;
+  final String? initialPriceText;
   final bool isDemo;
   final String? vehicleCategory;
   final int? seatingCapacity;
   final String? initialDescription;
   final List<String>? initialAmenities;
+  final String? initialRegNumber;
+  final int? initialMfgYear;
+  final String? initialLuggageSpace;
+  final String? initialFuelType;
+  final String? initialSeatingConfiguration;
+  final String? initialSeatingLayout;
+  final bool? initialHasAc;
+  final String? initialAcFacilityType;
+  final String? initialExteriorPhoto;
+  final String? initialInteriorPhoto;
+  final List<String>? initialAdditionalPhotos;
+  final List<String>? initialServiceAreas;
+  final List<String>? initialTripTypes;
+  final List<String>? initialSuitableFor;
 
   const VehicleDetailsScreen({
     super.key,
+    this.vehicle,
     this.initialTitle,
     this.initialImage,
     this.initialRating,
+    this.initialReviews,
+    this.initialPriceText,
     this.isDemo = false,
     this.vehicleCategory,
     this.seatingCapacity,
     this.initialDescription,
     this.initialAmenities,
+    this.initialRegNumber,
+    this.initialMfgYear,
+    this.initialLuggageSpace,
+    this.initialFuelType,
+    this.initialSeatingConfiguration,
+    this.initialSeatingLayout,
+    this.initialHasAc,
+    this.initialAcFacilityType,
+    this.initialExteriorPhoto,
+    this.initialInteriorPhoto,
+    this.initialAdditionalPhotos,
+    this.initialServiceAreas,
+    this.initialTripTypes,
+    this.initialSuitableFor,
   });
 
   @override
@@ -41,16 +76,147 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
   static const Color mutedText = Color(0xFF718096);
   static const Color cardBorder = Color(0xFFE2E8F0);
 
+  bool get _hasStructuredVehicle => widget.vehicle != null;
+
+  bool get _hasExplicitGallery =>
+      widget.vehicle?.hasExplicitGallery == true ||
+      widget.initialExteriorPhoto != null ||
+      widget.initialInteriorPhoto != null ||
+      widget.initialAdditionalPhotos != null;
+
+  bool get _hasStructuredSpecs =>
+      _hasStructuredVehicle ||
+      widget.initialRegNumber != null ||
+      widget.initialMfgYear != null ||
+      widget.initialLuggageSpace != null ||
+      widget.initialFuelType != null ||
+      widget.initialSeatingConfiguration != null ||
+      widget.initialSeatingLayout != null ||
+      widget.initialHasAc != null ||
+      widget.initialAcFacilityType != null;
+
+  bool get _effectiveIsDemo => widget.vehicle?.isDemo ?? widget.isDemo;
+
+  String get _effectiveTitle {
+    final fromModel = widget.vehicle?.vehicleName.trim() ?? '';
+    if (fromModel.isNotEmpty) return fromModel;
+    final fromInitial = widget.initialTitle?.trim() ?? '';
+    if (fromInitial.isNotEmpty) return fromInitial;
+    return _isTempo ? 'Tempo Traveller' : 'Luxury Tourist Bus';
+  }
+
+  String? get _effectiveCategory =>
+      widget.vehicle?.category ?? widget.vehicleCategory ?? widget.vehicle?.vehicleType;
+
+  String? get _effectiveVehicleType =>
+      widget.vehicle?.vehicleType ?? widget.vehicleCategory ?? widget.vehicle?.category;
+
+  String get _effectiveRating =>
+      widget.vehicle?.rating ?? widget.initialRating ?? '4.5';
+
+  String? get _effectiveReviews =>
+      widget.vehicle?.reviews ?? widget.initialReviews;
+
+  String? get _effectivePriceText =>
+      widget.initialPriceText ?? widget.vehicle?.priceText;
+
+  String? get _effectiveDescription {
+    final raw = widget.initialDescription ?? widget.vehicle?.description;
+    if (raw == null) return null;
+    final trimmed = raw.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  int? get _effectiveSeatingCapacity =>
+      widget.seatingCapacity ?? widget.vehicle?.seatingCapacity;
+
+  int? get _effectiveMfgYear => widget.initialMfgYear ?? widget.vehicle?.mfgYear;
+
+  String? get _effectiveLuggageSpace =>
+      widget.initialLuggageSpace ?? widget.vehicle?.luggageSpace;
+
+  String? get _effectiveFuelType =>
+      widget.initialFuelType ?? widget.vehicle?.fuelType;
+
+  String? get _effectiveSeatingConfiguration =>
+      widget.initialSeatingConfiguration ?? widget.vehicle?.seatingConfiguration;
+
+  String? get _effectiveSeatingLayout =>
+      widget.initialSeatingLayout ?? widget.vehicle?.seatingLayout;
+
+  String? get _effectiveRegNumber =>
+      widget.initialRegNumber ?? widget.vehicle?.regNumber;
+
+  String? get _effectiveAcFacilityType =>
+      widget.initialAcFacilityType ?? widget.vehicle?.acFacilityType;
+
+  bool? get _effectiveHasAc => widget.initialHasAc ?? widget.vehicle?.effectiveHasAc;
+
+  List<String>? get _effectiveAmenities {
+    final List<String>? raw = widget.initialAmenities != null
+        ? _dedupeStrings(widget.initialAmenities!)
+        : (widget.vehicle != null && widget.vehicle!.hasExplicitAmenities)
+            ? widget.vehicle!.amenities
+            : null;
+    if (raw == null) return null;
+    final bool hasLuggageSpec = _effectiveLuggageSpace != null;
+    return raw.where((label) {
+      final lower = label.trim().toLowerCase();
+      if (lower == 'others') return false;
+      if (hasLuggageSpec &&
+          (lower == 'luggage' || lower == 'luggage space')) {
+        return false;
+      }
+      return true;
+    }).toList(growable: false);
+  }
+
+  List<String>? get _effectiveServiceAreas {
+    if (widget.initialServiceAreas != null) {
+      return _dedupeStrings(widget.initialServiceAreas!);
+    }
+    if (widget.vehicle != null) {
+      return widget.vehicle!.serviceAreas;
+    }
+    return null;
+  }
+
+  List<String>? get _effectiveTripTypes {
+    if (widget.initialTripTypes != null) {
+      return _dedupeStrings(widget.initialTripTypes!);
+    }
+    if (widget.vehicle != null) {
+      return widget.vehicle!.tripTypes;
+    }
+    return null;
+  }
+
+  List<String>? get _effectiveSuitableFor {
+    if (widget.initialSuitableFor != null) {
+      return _dedupeStrings(widget.initialSuitableFor!);
+    }
+    if (widget.vehicle != null) {
+      return widget.vehicle!.suitableFor;
+    }
+    return null;
+  }
+
+  String get _rawTitleLower {
+    final fromModel = widget.vehicle?.vehicleName.trim() ?? '';
+    if (fromModel.isNotEmpty) return fromModel.toLowerCase();
+    return (widget.initialTitle?.trim() ?? '').toLowerCase();
+  }
+
   bool get _isUrbania {
-    final category = (widget.vehicleCategory ?? '').toLowerCase();
-    final title = (widget.initialTitle ?? '').toLowerCase();
+    final category = (_effectiveCategory ?? '').toLowerCase();
+    final title = _rawTitleLower;
     return category == 'urbania' || title.contains('urbania');
   }
 
   bool get _isVan {
-    final category = (widget.vehicleCategory ?? '').toLowerCase();
-    final title = (widget.initialTitle ?? '').toLowerCase();
-    if (category == 'van') return true;
+    final category = (_effectiveCategory ?? '').toLowerCase();
+    final title = _rawTitleLower;
+    if (category == 'van' || category == 'coach van') return true;
     return title.contains('van') &&
         !title.contains('tempo') &&
         !title.contains('traveller');
@@ -58,18 +224,18 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
 
   bool get _isTempo {
     if (_isUrbania || _isVan) return false;
-    final category = (widget.vehicleCategory ?? '').toLowerCase();
-    if (category == 'tempo traveller') return true;
-    final title = (widget.initialTitle ?? '').toLowerCase();
-    final img = (widget.initialImage ?? '').toLowerCase();
+    final category = (_effectiveCategory ?? '').toLowerCase();
+    if (category == 'tempo traveller' || category == 'traveler') return true;
+    final title = _rawTitleLower;
+    final img = (widget.initialImage ?? widget.vehicle?.primaryPhoto ?? '')
+        .toLowerCase();
     return title.contains('tempo') ||
         title.contains('traveller') ||
         img.contains('traveler') ||
         img.contains('tembo');
   }
 
-  // Gallery images from assets
-  List<String> get _galleryImages {
+  List<String> get _legacyGalleryImages {
     if (_isUrbania || _isVan) {
       return const [
         'Assets/traveller_module/home_assets/topexample_bus_image_4.png',
@@ -93,17 +259,76 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
           ];
   }
 
+  /// Resolved gallery images in canonical order (Exterior, Interior, Additional)
+  /// when vehicle/gallery data is supplied, or legacy stock images otherwise.
+  List<String> get _galleryImages {
+    if (_hasExplicitGallery) {
+      final raw = <String>[
+        if ((widget.initialExteriorPhoto ?? widget.vehicle?.exteriorPhoto)
+                ?.trim()
+                .isNotEmpty ==
+            true)
+          (widget.initialExteriorPhoto ?? widget.vehicle?.exteriorPhoto)!.trim()
+        else if (widget.initialImage?.trim().isNotEmpty == true)
+          widget.initialImage!.trim(),
+        if ((widget.initialInteriorPhoto ?? widget.vehicle?.interiorPhoto)
+                ?.trim()
+                .isNotEmpty ==
+            true)
+          (widget.initialInteriorPhoto ?? widget.vehicle?.interiorPhoto)!.trim(),
+        ...(widget.initialAdditionalPhotos ??
+                widget.vehicle?.additionalPhotos ??
+                const <String>[])
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty),
+      ];
+      return _dedupeStrings(raw);
+    }
+    if (_hasStructuredVehicle) {
+      return widget.vehicle!.allPhotos;
+    }
+    return _legacyGalleryImages;
+  }
+
+  static List<String> _dedupeStrings(Iterable<String> values) {
+    final seen = <String>{};
+    final result = <String>[];
+    for (final raw in values) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) continue;
+      if (seen.add(trimmed.toLowerCase())) {
+        result.add(trimmed);
+      }
+    }
+    return result;
+  }
+
   late int _selectedImageIndex;
 
   @override
   void initState() {
     super.initState();
-    _selectedImageIndex = -1; // Default to main big image from assets
-    if (widget.initialImage != null) {
+    _selectedImageIndex = -1; // Default to main primary photo
+    if (!_hasStructuredVehicle &&
+        !_hasExplicitGallery &&
+        widget.initialImage != null) {
       final index = _galleryImages.indexOf(widget.initialImage!);
       if (index != -1) {
         _selectedImageIndex = index;
       }
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant VehicleDetailsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.vehicle != oldWidget.vehicle ||
+        widget.initialExteriorPhoto != oldWidget.initialExteriorPhoto ||
+        widget.initialInteriorPhoto != oldWidget.initialInteriorPhoto ||
+        widget.initialAdditionalPhotos != oldWidget.initialAdditionalPhotos ||
+        widget.initialImage != oldWidget.initialImage ||
+        _selectedImageIndex >= _galleryImages.length) {
+      _selectedImageIndex = -1;
     }
   }
 
@@ -134,10 +359,13 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          SizedBox(height: (16).h),
+                          if (!_hasStructuredVehicle && !_hasExplicitGallery ||
+                              _galleryImages.length > 1) ...[
+                            SizedBox(height: (16).h),
 
-                          // 2. Thumbnail Gallery Row
-                          _buildGalleryThumbnails(),
+                            // 2. Thumbnail Gallery Row
+                            _buildGalleryThumbnails(),
+                          ],
 
                           SizedBox(height: (20).h),
 
@@ -228,37 +456,32 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
 
   /// 1. Featured Hero Image with Overlays
   Widget _buildFeaturedImageSection() {
-    final String defaultImg = _isTempo
-        ? 'Assets/traveller_module/home_assets/traveler_example_image_1.png'
-        : 'Assets/traveller_module/home_assets/bus_example_image_1.png';
-    final String mainHeroImage = widget.initialImage ?? defaultImg;
-    final String currentImage = (_selectedImageIndex >= 0 &&
+    final String? fallbackHero = (_hasStructuredVehicle || _hasExplicitGallery)
+        ? (_galleryImages.isNotEmpty ? _galleryImages.first : widget.initialImage)
+        : (widget.initialImage ??
+            (_isTempo
+                ? 'Assets/traveller_module/home_assets/traveler_example_image_1.png'
+                : 'Assets/traveller_module/home_assets/bus_example_image_1.png'));
+    final String? currentImage = (_selectedImageIndex >= 0 &&
             _selectedImageIndex < _galleryImages.length)
         ? _galleryImages[_selectedImageIndex]
-        : mainHeroImage;
+        : fallbackHero;
 
     return Stack(
       children: [
         // Full-width Main Image Container
         AspectRatio(
           aspectRatio: 16 / 9,
-          child: Image.asset(
-            currentImage,
-            width: double.infinity,
-            fit: BoxFit.cover,
-            errorBuilder: (_, error, stackTrace) => Container(
-              color: const Color(0xFFF1F5F9),
-              child: Center(
-                child: Icon(
-                  _isTempo
-                      ? Icons.airport_shuttle_rounded
-                      : Icons.directions_bus_rounded,
-                  color: cyanBrand,
-                  size: 48,
+          child: (currentImage != null && currentImage.trim().isNotEmpty)
+              ? CustomerVehicleModel.buildPhotoWidget(
+                  currentImage,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  errorBuilder: () => _buildHeroFallback(),
+                )
+              : _buildHeroFallback(
+                  message: 'No vehicle photos available',
                 ),
-              ),
-            ),
-          ),
         ),
 
         // Verified / Demo Pill (Top-Left)
@@ -268,7 +491,7 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
           child: Container(
             padding: EdgeInsets.symmetric(horizontal: (10).w, vertical: (5).h),
             decoration: BoxDecoration(
-              color: widget.isDemo
+              color: _effectiveIsDemo
                   ? const Color(0xFFF1F5F9)
                   : const Color(0xFFD7F2F4),
               borderRadius: BorderRadius.circular((20).r),
@@ -282,7 +505,7 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (widget.isDemo)
+                if (_effectiveIsDemo)
                   Icon(
                     Icons.info_outline_rounded,
                     size: (15).sp,
@@ -297,11 +520,11 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                   ),
                 SizedBox(width: (6).w),
                 Text(
-                  widget.isDemo ? 'Demo Preview' : 'Verified',
+                  _effectiveIsDemo ? 'Demo Preview' : 'Verified',
                   style: GoogleFonts.poppins(
                     fontSize: (12.5).sp,
                     fontWeight: FontWeight.w700,
-                    color: widget.isDemo
+                    color: _effectiveIsDemo
                         ? const Color(0xFF475569)
                         : const Color(0xFF006E3E),
                   ),
@@ -322,13 +545,9 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
               // Heart / Favorite Button (Home Screen style with centered heart icon)
               Consumer<WishlistProvider>(
                 builder: (context, wishlistProvider, _) {
-                  final String title = widget.initialTitle ??
-                      (_isTempo ? 'Tempo Traveller' : 'Luxury Tourist Bus');
-                  final String imageAsset = widget.initialImage ??
-                      (_isTempo
-                          ? 'Assets/traveller_module/home_assets/traveler_example_image_1.png'
-                          : 'Assets/traveller_module/home_assets/bus_example_image_1.png');
-                  final String rating = widget.initialRating ?? '4.5';
+                  final String title = _effectiveTitle;
+                  final String imageAsset = fallbackHero ?? '';
+                  final String rating = _effectiveRating;
                   final bool isFav = wishlistProvider.items.containsKey(title);
 
                   return GestureDetector(
@@ -339,8 +558,9 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                           title: title,
                           imageAsset: imageAsset,
                           rating: rating,
-                          subtitle:
+                          subtitle: _effectiveDescription ??
                               'Comfortable travel for your group journey.',
+                          vehicle: widget.vehicle,
                         ),
                       );
                       ScaffoldMessenger.of(context).showSnackBar(
@@ -496,62 +716,120 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
     );
   }
 
-  /// 2. Thumbnail Gallery Row (4 preview images spaced evenly)
+  Widget _buildHeroFallback({String? message}) {
+    return Container(
+      color: const Color(0xFFF1F5F9),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              _isTempo
+                  ? Icons.airport_shuttle_rounded
+                  : Icons.directions_bus_rounded,
+              color: cyanBrand,
+              size: 48,
+            ),
+            if (message != null) ...[
+              SizedBox(height: (6).h),
+              Text(
+                message,
+                style: GoogleFonts.poppins(
+                  fontSize: (12).sp,
+                  fontWeight: FontWeight.w500,
+                  color: mutedText,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 2. Thumbnail Gallery Row
   Widget _buildGalleryThumbnails() {
+    if (_galleryImages.length <= 1 &&
+        (_hasStructuredVehicle || _hasExplicitGallery)) {
+      return const SizedBox.shrink();
+    }
+    if (_galleryImages.length > 4) {
+      return SizedBox(
+        height: (64).h,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: _galleryImages.length,
+          separatorBuilder: (_, _) => SizedBox(width: (8).w),
+          itemBuilder: (context, index) => SizedBox(
+            width: (92).w,
+            child: _buildThumbnailItem(index),
+          ),
+        ),
+      );
+    }
     return Row(
       children: [
         for (int index = 0; index < _galleryImages.length; index++) ...[
           if (index > 0) SizedBox(width: (8).w),
-          Expanded(
-            child: GestureDetector(
-              onTap: () {
-                setState(() {
-                  _selectedImageIndex =
-                      _selectedImageIndex == index ? -1 : index;
-                });
-              },
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular((10).r),
-                  border: Border.all(
-                    color: _selectedImageIndex == index
-                        ? cyanBrand
-                        : Colors.transparent,
-                    width: 2.2,
-                  ),
-                  boxShadow: _selectedImageIndex == index
-                      ? [
-                          BoxShadow(
-                            color: cyanBrand.withValues(alpha: 0.3),
-                            blurRadius: (6).r,
-                            offset: Offset(0, (2).h),
-                          ),
-                        ]
-                      : [],
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular((8).r),
-                  child: AspectRatio(
-                    aspectRatio: 16 / 11,
-                    child: Image.asset(
-                      _galleryImages[index],
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, error, stackTrace) => Container(
-                        color: const Color(0xFFF1F5F9),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
+          Expanded(child: _buildThumbnailItem(index)),
         ],
       ],
     );
   }
 
+  Widget _buildThumbnailItem(int index) {
+    final bool isSelected = _selectedImageIndex == index;
+    return GestureDetector(
+      key: ValueKey('customer_details_thumbnail_$index'),
+      onTap: () {
+        setState(() {
+          _selectedImageIndex = isSelected ? -1 : index;
+        });
+      },
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular((10).r),
+          border: Border.all(
+            color: isSelected ? cyanBrand : Colors.transparent,
+            width: 2.2,
+          ),
+          boxShadow: isSelected
+              ? [
+                  BoxShadow(
+                    color: cyanBrand.withValues(alpha: 0.3),
+                    blurRadius: (6).r,
+                    offset: Offset(0, (2).h),
+                  ),
+                ]
+              : [],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular((8).r),
+          child: AspectRatio(
+            aspectRatio: 16 / 11,
+            child: CustomerVehicleModel.buildPhotoWidget(
+              _galleryImages[index],
+              fit: BoxFit.cover,
+              errorBuilder: () => Container(
+                color: const Color(0xFFF1F5F9),
+                child: const Center(
+                  child: Icon(
+                    Icons.broken_image_outlined,
+                    color: mutedText,
+                    size: 18,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   /// 2b. Per Km Rate Pill & Animated GIF with Rupee icon and Flipping Speaker
   Widget _buildRateAndGifRow() {
+    final String? customPrice = _effectivePriceText;
     return Row(
       children: [
         Flexible(
@@ -578,7 +856,7 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                 ),
                 borderRadius: BorderRadius.circular((18.5).r),
               ),
-              child: widget.isDemo
+              child: _effectiveIsDemo
                   ? Text(
                       'Demo Rate (N/A)',
                       maxLines: 1,
@@ -589,56 +867,70 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                         color: darkText,
                       ),
                     )
-                  : Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      // Preserved exact text for test assertions
-                      Opacity(
-                        opacity: 0.0,
-                        child: Text(
-                          _isTempo ? 'Per Day ₹10,500' : 'Per Km ₹159',
-                          style: GoogleFonts.poppins(fontSize: 1),
-                        ),
-                      ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            _isTempo ? 'Per Day ' : 'Per Km ',
+                  : (customPrice != null
+                        ? Text(
+                            customPrice,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.poppins(
                               fontSize: (12.5).sp,
                               fontWeight: FontWeight.w600,
                               color: darkText,
                             ),
-                          ),
-                          Image.asset(
-                            'Assets/traveller_module/home_assets/rupee_icon_1.png',
-                            width: (11.5).w,
-                            height: (11.5).w,
-                            fit: BoxFit.contain,
-                            color: darkText,
-                            errorBuilder: (_, error, stackTrace) => Text(
-                              '₹',
-                              style: GoogleFonts.poppins(
-                                fontSize: (12.5).sp,
-                                fontWeight: FontWeight.w600,
-                                color: darkText,
+                          )
+                        : Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              // Preserved exact text for test assertions
+                              Opacity(
+                                opacity: 0.0,
+                                child: Text(
+                                  _isTempo
+                                      ? 'Per Day ₹10,500'
+                                      : 'Per Km ₹159',
+                                  style: GoogleFonts.poppins(fontSize: 1),
+                                ),
                               ),
-                            ),
-                          ),
-                          SizedBox(width: (2).w),
-                          Text(
-                            _isTempo ? '10,500' : '159',
-                            style: GoogleFonts.poppins(
-                              fontSize: (12.5).sp,
-                              fontWeight: FontWeight.w600,
-                              color: darkText,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    _isTempo ? 'Per Day ' : 'Per Km ',
+                                    style: GoogleFonts.poppins(
+                                      fontSize: (12.5).sp,
+                                      fontWeight: FontWeight.w600,
+                                      color: darkText,
+                                    ),
+                                  ),
+                                  Image.asset(
+                                    'Assets/traveller_module/home_assets/rupee_icon_1.png',
+                                    width: (11.5).w,
+                                    height: (11.5).w,
+                                    fit: BoxFit.contain,
+                                    color: darkText,
+                                    errorBuilder: (_, error, stackTrace) =>
+                                        Text(
+                                      '₹',
+                                      style: GoogleFonts.poppins(
+                                        fontSize: (12.5).sp,
+                                        fontWeight: FontWeight.w600,
+                                        color: darkText,
+                                      ),
+                                    ),
+                                  ),
+                                  SizedBox(width: (2).w),
+                                  Text(
+                                    _isTempo ? '10,500' : '159',
+                                    style: GoogleFonts.poppins(
+                                      fontSize: (12.5).sp,
+                                      fontWeight: FontWeight.w600,
+                                      color: darkText,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          )),
             ),
           ),
         ),
@@ -650,9 +942,14 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
 
   /// 3. Vehicle Overview Card
   Widget _buildOverviewCard() {
-    final String title = widget.initialTitle ??
-        (_isTempo ? 'Tempo Traveller' : 'Luxury Tourist Bus');
-    final String rating = widget.initialRating ?? '4.5';
+    final String title = _effectiveTitle;
+    final String rating = _effectiveRating;
+    final String? regNumber = _effectiveRegNumber;
+    final List<String>? overviewAmenities = _effectiveAmenities;
+    final String? descriptionText = _effectiveDescription ??
+        (_hasStructuredVehicle
+            ? null
+            : 'Comfortable group travel for every journey across Tamil Nadu.');
 
     return Container(
       width: double.infinity,
@@ -688,10 +985,41 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
             ),
           ),
 
+          if (regNumber != null) ...[
+            SizedBox(height: (6).h),
+            Container(
+              padding: EdgeInsets.symmetric(horizontal: (10).w, vertical: (4).h),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular((16).r),
+                border: Border.all(color: cardBorder, width: 0.8),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.credit_card_outlined,
+                    size: (13).sp,
+                    color: cyanBrandDark,
+                  ),
+                  SizedBox(width: (5).w),
+                  Text(
+                    regNumber,
+                    style: GoogleFonts.poppins(
+                      fontSize: (11.5).sp,
+                      fontWeight: FontWeight.w600,
+                      color: darkText,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
           SizedBox(height: (4).h),
 
           // Rating Row / Demo Notice
-          if (widget.isDemo)
+          if (_effectiveIsDemo)
             Text(
               'Temporary Demo Preview · Not Verified Inventory',
               style: GoogleFonts.poppins(
@@ -720,7 +1048,7 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                 ),
                 SizedBox(width: (6).w),
                 Text(
-                  '(1.2k reviews)',
+                  _effectiveReviews ?? '(1.2k reviews)',
                   style: GoogleFonts.poppins(
                     fontSize: (12.5).sp,
                     color: mutedText,
@@ -730,42 +1058,37 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
               ],
             ),
 
-          SizedBox(height: (8).h),
-
-          // Subtitle / Description
-          Text(
-            widget.initialDescription ??
-                'Comfortable group travel for every journey across Tamil Nadu.',
-            style: GoogleFonts.poppins(
-              fontSize: (13).sp,
-              color: bodyText,
-              height: 1.4,
+          if (descriptionText != null) ...[
+            SizedBox(height: (8).h),
+            Text(
+              descriptionText,
+              style: GoogleFonts.poppins(
+                fontSize: (13).sp,
+                color: bodyText,
+                height: 1.4,
+              ),
             ),
-          ),
+          ],
 
-          SizedBox(height: (14).h),
-
-          // Feature Tags: show explicit amenities when provided (e.g. demo records)
-          if (widget.initialAmenities != null)
+          if (overviewAmenities != null && overviewAmenities.isNotEmpty) ...[
+            SizedBox(height: (14).h),
             Wrap(
               spacing: (6).w,
               runSpacing: (8).h,
-              children: widget.initialAmenities!.map((amenity) {
-                const iconMap = <String, String>{
-                  'Air Conditioned': 'Assets/traveller_module/images/ac_icon_2.png',
-                  'Pushback Seats': 'Assets/traveller_module/home_assets/seat_icon_1.png',
-                  'Luggage Space': 'Assets/traveller_module/images/lagage_icon_2.png',
-                  'Charging Points': 'Assets/traveller_module/images/charging_icon_1.png',
-                  'Wi-Fi': 'Assets/traveller_module/images/wifi_icon_1.png',
-                };
-                return _buildFeaturePill(
-                  iconMap[amenity] ?? 'Assets/traveller_module/images/ac_icon_2.png',
-                  amenity,
-                );
-              }).toList(growable: false),
-            )
-          else ...[
-            // 2x2 Feature Tags
+              children: overviewAmenities
+                  .map((amenity) {
+                    final visual = _amenityVisualFor(amenity);
+                    return _buildFeaturePill(
+                      visual.assetPath,
+                      amenity,
+                      fallbackIcon: visual.fallbackIcon,
+                    );
+                  })
+                  .toList(growable: false),
+            ),
+          ] else if (overviewAmenities == null && !_hasStructuredVehicle) ...[
+            SizedBox(height: (14).h),
+            // Legacy 2x2 Feature Tags
             Row(
               children: [
                 Expanded(
@@ -790,7 +1113,7 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                 Expanded(
                   child: _buildFeaturePill(
                     'Assets/traveller_module/images/charging_icon_1.png',
-                    'Charging Points',
+                    'Charging',
                   ),
                 ),
                 SizedBox(width: (4).w),
@@ -809,9 +1132,12 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
   }
 
   /// Feature Pill Tag
-  Widget _buildFeaturePill(String iconAsset, String text) {
+  Widget _buildFeaturePill(
+    String? iconAsset,
+    String text, {
+    IconData fallbackIcon = Icons.check_circle_outline,
+  }) {
     return Container(
-     
       padding: EdgeInsets.symmetric(horizontal: (6).w, vertical: (6.5).h),
       decoration: BoxDecoration(
         color: Colors.white,
@@ -826,19 +1152,27 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
         ],
       ),
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.start,
         children: [
-          Image.asset(
-            iconAsset,
-            width: (15).w,
-            height: (15).w,
-            fit: BoxFit.contain,
-            errorBuilder: (_, error, stackTrace) => const Icon(
-              Icons.check_circle_outline,
+          if (iconAsset != null)
+            Image.asset(
+              iconAsset,
+              width: (15).w,
+              height: (15).w,
+              fit: BoxFit.contain,
+              errorBuilder: (_, error, stackTrace) => Icon(
+                fallbackIcon,
+                size: 14,
+                color: cyanBrandDark,
+              ),
+            )
+          else
+            Icon(
+              fallbackIcon,
               size: 14,
               color: cyanBrandDark,
             ),
-          ),
           SizedBox(width: (6).w),
           Flexible(
             child: Text(
@@ -859,6 +1193,24 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
 
   /// 4. Quick Specs Tri-Card (Seater, Type, Year)
   Widget _buildQuickSpecsRow() {
+    final int? seats = _effectiveSeatingCapacity;
+    final String seatsValue = seats != null
+        ? '$seats Seater'
+        : (_hasStructuredSpecs
+              ? 'Not specified'
+              : (_isTempo ? '30 Seater' : '49 Seater'));
+    final String typeValue = _hasStructuredSpecs
+        ? (_effectiveVehicleType ?? 'Not specified')
+        : (_isUrbania
+              ? 'Urbania'
+              : (_isVan ? 'Van' : (_isTempo ? 'Tempo' : 'Tourist Bus')));
+    final int? year = _effectiveMfgYear;
+    final String yearValue = year != null
+        ? '$year Model'
+        : (_effectiveIsDemo
+              ? 'Demo'
+              : (_hasStructuredSpecs ? 'Not specified' : '2023 Model'));
+
     return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -867,9 +1219,7 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
             child: _buildSpecCard(
               iconAsset: 'Assets/traveller_module/images/seat_icon_3.png',
               fallbackIcon: Icons.airline_seat_recline_normal_rounded,
-              value: widget.seatingCapacity != null
-                  ? '${widget.seatingCapacity} Seater'
-                  : (_isTempo ? '30 Seater' : '49 Seater'),
+              value: seatsValue,
               label: 'Seating Capacity',
             ),
           ),
@@ -882,9 +1232,7 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
               fallbackIcon: (_isTempo || _isVan || _isUrbania)
                   ? Icons.airport_shuttle_rounded
                   : Icons.directions_bus_outlined,
-              value: _isUrbania
-                  ? 'Urbania'
-                  : (_isVan ? 'Van' : (_isTempo ? 'Tempo' : 'Tourist Bus')),
+              value: typeValue,
               label: 'Vehicle Type',
             ),
           ),
@@ -893,7 +1241,7 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
             child: _buildSpecCard(
               iconAsset: 'Assets/traveller_module/images/date_icon_2.png',
               fallbackIcon: Icons.calendar_today_outlined,
-              value: widget.isDemo ? 'Demo' : '2023 Model',
+              value: yearValue,
               label: 'Vehicle Year',
             ),
           ),
@@ -972,6 +1320,10 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
 
   /// 5. Bus / Tempo Information Section
   Widget _buildBusInfoSection() {
+    final List<String>? serviceAreas = _effectiveServiceAreas;
+    final List<String>? tripTypes = _effectiveTripTypes;
+    final List<String>? suitableFor = _effectiveSuitableFor;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1001,13 +1353,225 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
         ),
         SizedBox(height: (10).h),
 
-        // 2x2 Specs Grid with solid #F2F8FD background
-        Row(
-          children: [
-            Expanded(
-              child: _buildInfoGridTile(
-                label: 'AC Facility',
-                valueWidget: Row(
+        if (_hasStructuredSpecs)
+          ..._buildDynamicSpecRows()
+        else ...[
+          // Legacy 2x2 Specs Grid with solid #F2F8FD background
+          Row(
+            children: [
+              Expanded(
+                child: _buildInfoGridTile(
+                  label: 'AC Facility',
+                  valueWidget: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: EdgeInsets.all((2.5).w),
+                        decoration: const BoxDecoration(
+                          color: Color(0xFFD7F2F4),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.check_rounded,
+                          size: (11).sp,
+                          color: const Color(0xFF007D56),
+                        ),
+                      ),
+                      SizedBox(width: (5).w),
+                      Flexible(
+                        child: Text(
+                          _isTempo ? 'Yes (Dual)' : '(Dual Chiller)',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                            fontSize: (12).sp,
+                            fontWeight: FontWeight.w700,
+                            color: darkText,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  backgroundColor: const Color(0xFFF2F8FD),
+                ),
+              ),
+              SizedBox(width: (8).w),
+              Expanded(
+                child: _buildInfoGridTile(
+                  label: _isTempo ? 'Configuration' : 'Sleeper / Seater',
+                  value: _isTempo ? 'Seater Only' : 'No (Seater Coach)',
+                  backgroundColor: const Color(0xFFF2F8FD),
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: (8).h),
+          Row(
+            children: [
+              Expanded(
+                child: _buildInfoGridTile(
+                  label: 'Seating Layout',
+                  value: _isTempo ? '1 + 1 Executive' : '2 + 2 Pushback',
+                  backgroundColor: const Color(0xFFF2F8FD),
+                ),
+              ),
+              SizedBox(width: (8).w),
+              Expanded(
+                child: _buildInfoGridTile(
+                  label: 'Fuel Type',
+                  value: _effectiveIsDemo ? 'Not Specified (Demo)' : 'Diesel',
+                  backgroundColor: const Color(0xFFF2F8FD),
+                ),
+              ),
+            ],
+          ),
+        ],
+
+        if (serviceAreas != null) ...[
+          SizedBox(height: (16).h),
+          Text(
+            'Service Areas',
+            style: GoogleFonts.poppins(
+              fontSize: (14).sp,
+              fontWeight: FontWeight.w700,
+              color: darkText,
+            ),
+          ),
+          SizedBox(height: (8).h),
+          if (serviceAreas.isEmpty)
+            Text(
+              'Not specified',
+              style: GoogleFonts.poppins(
+                fontSize: (12.5).sp,
+                color: mutedText,
+              ),
+            )
+          else
+            Wrap(
+              spacing: (8).w,
+              runSpacing: (8).h,
+              children: serviceAreas
+                  .map(
+                    (area) => _buildMetadataPill(
+                      icon: Icons.location_on_outlined,
+                      label: area,
+                    ),
+                  )
+                  .toList(growable: false),
+            ),
+        ],
+
+        if (tripTypes != null) ...[
+          SizedBox(height: (16).h),
+          Text(
+            'Trip Types',
+            style: GoogleFonts.poppins(
+              fontSize: (14).sp,
+              fontWeight: FontWeight.w700,
+              color: darkText,
+            ),
+          ),
+          SizedBox(height: (8).h),
+          if (tripTypes.isEmpty)
+            Text(
+              'Not specified',
+              style: GoogleFonts.poppins(
+                fontSize: (12.5).sp,
+                color: mutedText,
+              ),
+            )
+          else
+            Wrap(
+              spacing: (8).w,
+              runSpacing: (8).h,
+              children: tripTypes
+                  .map(
+                    (trip) => _buildMetadataPill(
+                      icon: Icons.route_outlined,
+                      label: trip,
+                    ),
+                  )
+                  .toList(growable: false),
+            ),
+        ],
+
+        if (suitableFor != null && suitableFor.isNotEmpty) ...[
+          SizedBox(height: (16).h),
+          Text(
+            'Suitable For',
+            style: GoogleFonts.poppins(
+              fontSize: (14).sp,
+              fontWeight: FontWeight.w700,
+              color: darkText,
+            ),
+          ),
+          SizedBox(height: (10).h),
+          Wrap(
+            spacing: (10).w,
+            runSpacing: (8).h,
+            children: suitableFor
+                .map(
+                  (label) => _buildMetadataPill(
+                    icon: Icons.check_circle_outline,
+                    label: label,
+                  ),
+                )
+                .toList(growable: false),
+          ),
+        ] else if (!_hasStructuredSpecs) ...[
+          SizedBox(height: (16).h),
+          // Suitable For Section (legacy static vehicles)
+          Text(
+            'Suitable For',
+            style: GoogleFonts.poppins(
+              fontSize: (14).sp,
+              fontWeight: FontWeight.w700,
+              color: darkText,
+            ),
+          ),
+          SizedBox(height: (10).h),
+          Wrap(
+            spacing: (10).w,
+            runSpacing: (8).h,
+            children: [
+              _buildSuitablePill(
+                'Assets/traveller_module/home_assets/family_icon_1.png',
+                'Family Trips',
+              ),
+              _buildSuitablePill(
+                _isTempo
+                    ? 'Assets/traveller_module/home_assets/group_icon_1.png'
+                    : 'Assets/traveller_module/images/building_icon_1.png',
+                'Corporate Tours',
+              ),
+              _buildSuitablePill(
+                'Assets/traveller_module/home_assets/temple_icon_1.png',
+                'Temple Tours',
+              ),
+              _buildSuitablePill(
+                'Assets/traveller_module/images/education_icon_1.png',
+                'College Trips',
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  List<Widget> _buildDynamicSpecRows() {
+    final List<Widget> tiles = <Widget>[];
+    final bool? hasAc = _effectiveHasAc;
+    final String? acType = _effectiveAcFacilityType;
+
+    if (hasAc != null || acType != null) {
+      final bool isAcEnabled = hasAc != false;
+      final String acText = isAcEnabled ? 'Available' : 'No';
+      tiles.add(
+        _buildInfoGridTile(
+          label: 'AC Facility',
+          valueWidget: isAcEnabled
+              ? Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Container(
@@ -1025,7 +1589,7 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                     SizedBox(width: (5).w),
                     Flexible(
                       child: Text(
-                        _isTempo ? 'Yes (Dual)' : '(Dual Chiller)',
+                        acText,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.poppins(
@@ -1036,79 +1600,153 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                       ),
                     ),
                   ],
+                )
+              : Text(
+                  acText,
+                  style: GoogleFonts.poppins(
+                    fontSize: (12.5).sp,
+                    fontWeight: FontWeight.w700,
+                    color: darkText,
+                  ),
                 ),
-                backgroundColor: const Color(0xFFF2F8FD),
-              ),
-            ),
-            SizedBox(width: (8).w),
-            Expanded(
-              child: _buildInfoGridTile(
-                label: _isTempo ? 'Configuration' : 'Sleeper / Seater',
-                value: _isTempo ? 'Seater Only' : 'No (Seater Coach)',
-                backgroundColor: const Color(0xFFF2F8FD),
-              ),
-            ),
-          ],
+          backgroundColor: const Color(0xFFF2F8FD),
         ),
-        SizedBox(height: (8).h),
-        Row(
-          children: [
-            Expanded(
-              child: _buildInfoGridTile(
-                label: 'Seating Layout',
-                value: _isTempo ? '1 + 1 Executive' : '2 + 2 Pushback',
-                backgroundColor: const Color(0xFFF2F8FD),
-              ),
-            ),
-            SizedBox(width: (8).w),
-            Expanded(
-              child: _buildInfoGridTile(
-                label: 'Fuel Type',
-                value: widget.isDemo ? 'Not Specified (Demo)' : 'Diesel',
-                backgroundColor: const Color(0xFFF2F8FD),
-              ),
-            ),
-          ],
+      );
+      if (isAcEnabled && acType != null) {
+        tiles.add(
+          _buildInfoGridTile(
+            label: 'AC Facility Type',
+            value: acType,
+            backgroundColor: const Color(0xFFF2F8FD),
+          ),
+        );
+      }
+    }
+
+    if (_effectiveSeatingConfiguration != null) {
+      tiles.add(
+        _buildInfoGridTile(
+          label: 'Configuration',
+          value: _effectiveSeatingConfiguration!,
+          backgroundColor: const Color(0xFFF2F8FD),
         ),
+      );
+    }
 
-        SizedBox(height: (16).h),
+    if (_effectiveSeatingLayout != null) {
+      tiles.add(
+        _buildInfoGridTile(
+          label: 'Seating Layout',
+          value: _effectiveSeatingLayout!,
+          backgroundColor: const Color(0xFFF2F8FD),
+        ),
+      );
+    }
 
-        // Suitable For Section
+    final String? fuelDisplay = _effectiveFuelType ??
+        (_effectiveIsDemo ? 'Not Specified (Demo)' : null);
+    if (fuelDisplay != null) {
+      tiles.add(
+        _buildInfoGridTile(
+          label: 'Fuel Type',
+          value: fuelDisplay,
+          backgroundColor: const Color(0xFFF2F8FD),
+        ),
+      );
+    }
+
+    if (_effectiveLuggageSpace != null) {
+      tiles.add(
+        _buildInfoGridTile(
+          label: 'Luggage Space',
+          value: _effectiveLuggageSpace!,
+          backgroundColor: const Color(0xFFF2F8FD),
+        ),
+      );
+    }
+
+    if (_effectiveRegNumber != null) {
+      tiles.add(
+        _buildInfoGridTile(
+          label: 'Registration Number',
+          value: _effectiveRegNumber!,
+          backgroundColor: const Color(0xFFF2F8FD),
+        ),
+      );
+    }
+
+    if (tiles.isEmpty) {
+      return [
         Text(
-          'Suitable For',
+          'Vehicle specifications not provided',
           style: GoogleFonts.poppins(
-            fontSize: (14).sp,
-            fontWeight: FontWeight.w700,
-            color: darkText,
+            fontSize: (12.5).sp,
+            color: mutedText,
           ),
         ),
-        SizedBox(height: (10).h),
+      ];
+    }
 
-        Wrap(
-          spacing: (10).w,
-          runSpacing: (8).h,
-          children: [
-            _buildSuitablePill(
-              'Assets/traveller_module/home_assets/family_icon_1.png',
-              'Family Trips',
-            ),
-            _buildSuitablePill(
-              _isTempo
-                  ? 'Assets/traveller_module/home_assets/group_icon_1.png'
-                  : 'Assets/traveller_module/images/building_icon_1.png',
-              'Corporate Tours',
-            ),
-            _buildSuitablePill(
-              'Assets/traveller_module/home_assets/temple_icon_1.png',
-              'Temple Tours',
-            ),
-            _buildSuitablePill(
-              'Assets/traveller_module/images/education_icon_1.png',
-              'College Trips',
-            ),
-          ],
+    final rows = <Widget>[];
+    for (int i = 0; i < tiles.length; i += 2) {
+      if (i > 0) rows.add(SizedBox(height: (8).h));
+      final Widget first = tiles[i];
+      final Widget? second = i + 1 < tiles.length ? tiles[i + 1] : null;
+      rows.add(
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: first),
+              SizedBox(width: (8).w),
+              Expanded(child: second ?? const SizedBox.shrink()),
+            ],
+          ),
         ),
-      ],
+      );
+    }
+    return rows;
+  }
+
+  Widget _buildMetadataPill({
+    required IconData icon,
+    required String label,
+  }) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: (12).w, vertical: (7.5).h),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular((20).r),
+        border: Border.all(color: cardBorder, width: 1.0),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: (6).r,
+            offset: Offset(0, (2).h),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            icon,
+            size: (15).sp,
+            color: const Color(0xFF00A88F),
+          ),
+          SizedBox(width: (6).w),
+          Flexible(
+            child: Text(
+              label,
+              style: GoogleFonts.poppins(
+                fontSize: (11.5).sp,
+                fontWeight: FontWeight.w500,
+                color: darkText,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1220,14 +1858,50 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
 
   /// 6. Amenities Section
   Widget _buildAmenitiesSection() {
-    final List<Map<String, String>> amenities = [
-      {'icon': 'Assets/traveller_module/images/charging_icon_1.png', 'label': 'USB Charging'},
-      {'icon': 'Assets/traveller_module/images/tv_icon_1.png', 'label': 'LED TV Audio'},
-      {'icon': 'Assets/traveller_module/images/wifi_icon_1.png', 'label': 'High-Speed Wi-Fi'},
-      {'icon': 'Assets/traveller_module/images/bottle_icon_1.png', 'label': 'Water Bottles'},
-      {'icon': 'Assets/traveller_module/images/firstaid_icon_1.png', 'label': 'First-Aid Kit'},
-      {'icon': 'Assets/traveller_module/images/fireexit_icon_1.png', 'label': 'Fire Safety'},
-    ];
+    final List<String>? filteredExplicit = _effectiveAmenities;
+    final List<Map<String, dynamic>> amenities = filteredExplicit != null
+        ? filteredExplicit
+            .map((label) {
+              final visual = _amenityVisualFor(label);
+              return <String, dynamic>{
+                'icon': visual.assetPath,
+                'fallbackIcon': visual.fallbackIcon,
+                'label': label,
+              };
+            })
+            .toList(growable: false)
+        : const <Map<String, dynamic>>[
+            {
+              'icon': 'Assets/traveller_module/images/charging_icon_1.png',
+              'fallbackIcon': Icons.bolt_rounded,
+              'label': 'Charging',
+            },
+            {
+              'icon': 'Assets/traveller_module/home_assets/music_icon_1.png',
+              'fallbackIcon': Icons.music_note_rounded,
+              'label': 'Music',
+            },
+            {
+              'icon': 'Assets/traveller_module/images/tv_icon_1.png',
+              'fallbackIcon': Icons.tv_rounded,
+              'label': 'TV',
+            },
+            {
+              'icon': 'Assets/traveller_module/images/wifi_icon_1.png',
+              'fallbackIcon': Icons.wifi_rounded,
+              'label': 'Wi-Fi',
+            },
+            {
+              'icon': 'Assets/traveller_module/images/firstaid_icon_1.png',
+              'fallbackIcon': Icons.medical_services_outlined,
+              'label': 'First Aid Box',
+            },
+            {
+              'icon': 'Assets/traveller_module/images/fireexit_icon_1.png',
+              'fallbackIcon': Icons.fire_extinguisher_outlined,
+              'label': 'Fire Extinguisher',
+            },
+          ];
 
     return Container(
       width: double.infinity,
@@ -1257,75 +1931,171 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
             ),
           ),
           SizedBox(height: (10).h),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: amenities.length,
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 3,
-              childAspectRatio: 1.25,
-              crossAxisSpacing: (8).w,
-              mainAxisSpacing: (8).h,
-            ),
-            itemBuilder: (context, index) {
-              final item = amenities[index];
-              return Container(
-                padding: EdgeInsets.symmetric(horizontal: (4).w, vertical: (6).h),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF9FDFE),
-                  borderRadius: BorderRadius.circular((10).r),
-                  border: Border.all(
-                    color: const Color(0xFFB2EBF2),
-                    width: 0.8,
+          if (amenities.isEmpty)
+            Text(
+              'No amenities listed',
+              style: GoogleFonts.poppins(
+                fontSize: (12.5).sp,
+                color: mutedText,
+              ),
+            )
+          else
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: amenities.length,
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 3,
+                childAspectRatio: 1.25,
+                crossAxisSpacing: (8).w,
+                mainAxisSpacing: (8).h,
+              ),
+              itemBuilder: (context, index) {
+                final item = amenities[index];
+                final String? iconAsset = item['icon'] as String?;
+                final IconData fallbackIcon =
+                    (item['fallbackIcon'] as IconData?) ??
+                        Icons.check_circle_outline;
+                final String label = item['label'] as String;
+
+                return Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: (4).w,
+                    vertical: (6).h,
                   ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.04),
-                      blurRadius: (5).r,
-                      offset: Offset(0, (2).h),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF9FDFE),
+                    borderRadius: BorderRadius.circular((10).r),
+                    border: Border.all(
+                      color: const Color(0xFFB2EBF2),
+                      width: 0.8,
                     ),
-                  ],
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Image.asset(
-                      item['icon']!,
-                      width: (18).w,
-                      height: (18).w,
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, error, stackTrace) => const Icon(
-                        Icons.check_circle_outline,
-                        size: 18,
-                        color: cyanBrandDark,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.04),
+                        blurRadius: (5).r,
+                        offset: Offset(0, (2).h),
                       ),
-                    ),
-                    SizedBox(height: (4).h),
-                    Text(
-                      item['label']!,
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.poppins(
-                        fontSize: (9.5).sp,
-                        fontWeight: FontWeight.w500,
-                        color: darkText,
-                        height: 1.2,
+                    ],
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (iconAsset != null)
+                        Image.asset(
+                          iconAsset,
+                          width: (18).w,
+                          height: (18).w,
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, error, stackTrace) => Icon(
+                            fallbackIcon,
+                            size: 18,
+                            color: cyanBrandDark,
+                          ),
+                        )
+                      else
+                        Icon(
+                          fallbackIcon,
+                          size: 18,
+                          color: cyanBrandDark,
+                        ),
+                      SizedBox(height: (4).h),
+                      Text(
+                        label,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                          fontSize: (9.5).sp,
+                          fontWeight: FontWeight.w500,
+                          color: darkText,
+                          height: 1.2,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
+                    ],
+                  ),
+                );
+              },
+            ),
         ],
       ),
     );
   }
 
+  _CustomerAmenityVisual _amenityVisualFor(String label) {
+    switch (label.trim().toLowerCase()) {
+      case 'ac':
+      case 'air conditioned':
+        return const _CustomerAmenityVisual(
+          assetPath: 'Assets/traveller_module/images/ac_icon_2.png',
+          fallbackIcon: Icons.ac_unit_rounded,
+        );
+      case 'reclining':
+        return const _CustomerAmenityVisual(
+          assetPath:
+              'Assets/owner_module/owner_homescreen_assets/seat_puchback_icon.png',
+          fallbackIcon: Icons.event_seat_rounded,
+        );
+      case 'music':
+        return const _CustomerAmenityVisual(
+          assetPath: 'Assets/traveller_module/home_assets/music_icon_1.png',
+          fallbackIcon: Icons.music_note_rounded,
+        );
+      case 'tv':
+        return const _CustomerAmenityVisual(
+          assetPath: 'Assets/traveller_module/images/tv_icon_1.png',
+          fallbackIcon: Icons.tv_rounded,
+        );
+      case 'wi-fi':
+      case 'wifi':
+        return const _CustomerAmenityVisual(
+          assetPath: 'Assets/traveller_module/images/wifi_icon_1.png',
+          fallbackIcon: Icons.wifi_rounded,
+        );
+      case 'charging':
+        return const _CustomerAmenityVisual(
+          assetPath: 'Assets/traveller_module/images/charging_icon_1.png',
+          fallbackIcon: Icons.bolt_rounded,
+        );
+      case 'luggage':
+      case 'luggage space':
+        return const _CustomerAmenityVisual(
+          assetPath: 'Assets/traveller_module/images/lagage_icon_2.png',
+          fallbackIcon: Icons.luggage_rounded,
+        );
+      case 'gps tracker':
+        return const _CustomerAmenityVisual(
+          fallbackIcon: Icons.gps_fixed_rounded,
+        );
+      case 'first aid box':
+        return const _CustomerAmenityVisual(
+          assetPath: 'Assets/traveller_module/images/firstaid_icon_1.png',
+          fallbackIcon: Icons.medical_services_outlined,
+        );
+      case 'water bottle holder':
+        return const _CustomerAmenityVisual(
+          assetPath: 'Assets/traveller_module/images/bottle_icon_1.png',
+          fallbackIcon: Icons.local_drink_outlined,
+        );
+      case 'reading light':
+        return const _CustomerAmenityVisual(
+          fallbackIcon: Icons.lightbulb_outline,
+        );
+      case 'fire extinguisher':
+        return const _CustomerAmenityVisual(
+          assetPath: 'Assets/traveller_module/images/fireexit_icon_1.png',
+          fallbackIcon: Icons.fire_extinguisher_outlined,
+        );
+      default:
+        return const _CustomerAmenityVisual(
+          fallbackIcon: Icons.check_circle_outline,
+        );
+    }
+  }
+
   /// 8. Verification & Documents Section
   Widget _buildDocumentsSection() {
-    if (widget.isDemo) {
+    if (_effectiveIsDemo) {
       return Container(
         width: double.infinity,
         padding: EdgeInsets.all((12).w),
@@ -1532,16 +2302,24 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
           final String defaultImg = _isTempo
               ? 'Assets/traveller_module/home_assets/traveler_example_image_1.png'
               : 'Assets/traveller_module/home_assets/bus_example_image_1.png';
-          final String heroImg = widget.initialImage ?? defaultImg;
+          final String heroImg =
+              (_galleryImages.isNotEmpty ? _galleryImages.first : null) ??
+                  widget.initialImage ??
+                  defaultImg;
+          final int? seats = _effectiveSeatingCapacity;
+          final String? layout = _effectiveSeatingLayout;
+          final String vehicleSpecs = seats != null
+              ? '$seats Seater${layout != null ? ' · $layout' : ''}'
+              : (_isTempo
+                    ? '30 Seater · 1 + 1 Executive'
+                    : '49 Seater · 2 + 2 Pushback');
+
           Navigator.of(context).push(
             MaterialPageRoute(
               builder: (_) => BookingScreen(
-                vehicleTitle: widget.initialTitle ??
-                    (_isTempo ? 'Tempo Traveller' : 'Luxury Tourist Bus'),
+                vehicleTitle: _effectiveTitle,
                 vehicleImage: heroImg,
-                vehicleSpecs: _isTempo
-                    ? '30 Seater · 1 + 1 Executive'
-                    : '49 Seater · 2 + 2 Pushback',
+                vehicleSpecs: vehicleSpecs,
               ),
             ),
           );
@@ -1575,6 +2353,16 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
       ),
     );
   }
+}
+
+class _CustomerAmenityVisual {
+  final String? assetPath;
+  final IconData fallbackIcon;
+
+  const _CustomerAmenityVisual({
+    this.assetPath,
+    required this.fallbackIcon,
+  });
 }
 
 /// Speaker GIF/icon oriented with sound pointing towards the rate container without flipping in place

@@ -1,10 +1,13 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:google_maps_places_autocomplete_widgets/address_autocomplete_widgets.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
+import 'package:true_travels/features/common/config/maps_places_config.dart';
 import 'package:true_travels/features/common/validation/form_validation_helper.dart';
 import 'package:true_travels/owner_module/home/presentation/owner_home_screen.dart';
 import 'package:true_travels/owner_module/listing/models/owner_listing_preview_data.dart';
@@ -12,6 +15,7 @@ import 'package:true_travels/owner_module/listing/presentation/document_preview_
 import 'package:true_travels/owner_module/listing/presentation/owner_listing_preview_screen.dart';
 import 'package:true_travels/owner_module/listing/providers/owner_vehicle_listing_provider.dart';
 import 'package:true_travels/owner_module/listing/services/document_picker_service.dart';
+import 'package:true_travels/owner_module/listing/services/service_area_places_service.dart';
 import 'package:true_travels/utils/app_theme.dart';
 import 'package:true_travels/utils/screen_util.dart';
 
@@ -19,11 +23,15 @@ class ListVehicleScreen extends StatefulWidget {
   final DocumentPickerService? documentPickerService;
   final Future<PickedDocumentData?> Function(ImageSource source)?
       vehiclePhotoPicker;
+  final Future<String?> Function()? placesApiKeyLoader;
+  final PlaceApiProvider? serviceAreaPlaceApiProvider;
 
   const ListVehicleScreen({
     super.key,
     this.documentPickerService,
     this.vehiclePhotoPicker,
+    this.placesApiKeyLoader,
+    this.serviceAreaPlaceApiProvider,
   });
 
   @override
@@ -57,6 +65,8 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
       TextEditingController();
   final TextEditingController _customAcFacilityController =
       TextEditingController();
+  final TextEditingController _vehicleDescriptionController =
+      TextEditingController();
 
   final GlobalKey _seatingCapacityFieldKey = GlobalKey();
   final GlobalKey _mfgYearFieldKey = GlobalKey();
@@ -66,9 +76,15 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
   final GlobalKey _seatingLayoutFieldKey = GlobalKey();
   final GlobalKey _acFacilityFieldKey = GlobalKey();
 
-  // Step 2 Local Input UI toggle
+  // Step 2 Local Input UI toggle & Places autocomplete state
   final TextEditingController _cityInputController = TextEditingController();
+  final FocusNode _serviceAreaFocusNode = FocusNode();
   bool _showServiceAreaInput = false;
+  bool _isPlacesKeyLoaded = false;
+  bool _isPlacesAutocompleteUnavailable = false;
+  String? _placesFallbackMessage;
+  Suggestion? _lastSelectedPlaceSuggestion;
+  PlaceApiProvider? _serviceAreaPlacesProvider;
 
   late final DocumentPickerService _documentPickerService;
 
@@ -357,6 +373,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
     _customFuelTypeController.text = listing.customFuelType;
     _customSeatingConfigController.text = listing.customSeatingConfiguration;
     _customAcFacilityController.text = listing.customAcFacilityType;
+    _vehicleDescriptionController.text = listing.vehicleDescription;
 
     _stepAnimController = AnimationController(
       vsync: this,
@@ -367,6 +384,88 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
       curve: Curves.easeOutCubic,
     );
     _stepAnimController.forward();
+    _serviceAreaFocusNode.addListener(_onServiceAreaFocusChanged);
+    _initPlacesConfig();
+  }
+
+  void _onServiceAreaFocusChanged() {
+    if (!_serviceAreaFocusNode.hasFocus || !mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final focusCtx = _serviceAreaFocusNode.context;
+      if (focusCtx != null && focusCtx.mounted) {
+        Scrollable.ensureVisible(
+          focusCtx,
+          alignment: 0.25,
+          duration: const Duration(milliseconds: 180),
+        );
+      }
+    });
+  }
+
+  Future<void> _initPlacesConfig() async {
+    final String? loadedKey = widget.placesApiKeyLoader != null
+        ? await widget.placesApiKeyLoader!()
+        : await MapsPlacesConfig.getAndroidPlacesApiKey();
+    if (!mounted) return;
+    final String trimmedKey = (loadedKey ?? '').trim();
+    final bool hasCustomDelegate = widget.serviceAreaPlaceApiProvider != null;
+    if (trimmedKey.isEmpty &&
+        (!hasCustomDelegate || widget.placesApiKeyLoader != null)) {
+      debugPrint(
+        '[PLACES CONFIG] initPlacesConfig: keyFound=false, autocompleteInitialized=false (falling back before first request)',
+      );
+      setState(() {
+        _isPlacesKeyLoaded = true;
+        _isPlacesAutocompleteUnavailable = true;
+        _placesFallbackMessage =
+            ServiceAreaPlacesApiProvider.defaultUnavailableMessage;
+        _serviceAreaPlacesProvider = null;
+      });
+      return;
+    }
+
+    debugPrint(
+      '[PLACES CONFIG] initPlacesConfig: keyFound=${trimmedKey.isNotEmpty}, autocompleteInitialized=true',
+    );
+    setState(() {
+      _isPlacesKeyLoaded = true;
+      _isPlacesAutocompleteUnavailable = false;
+      _placesFallbackMessage = null;
+      _serviceAreaPlacesProvider = ServiceAreaPlacesApiProvider(
+        sessionToken: DateTime.now().microsecondsSinceEpoch.toString(),
+        mapsApiKey: trimmedKey,
+        delegate: widget.serviceAreaPlaceApiProvider,
+        onUnavailable: _handlePlacesUnavailable,
+      );
+    });
+  }
+
+  void _handlePlacesUnavailable(String message) {
+    if (!mounted) return;
+    debugPrint('[PLACES CONFIG] _handlePlacesUnavailable triggered');
+    _serviceAreaFocusNode.unfocus();
+    setState(() {
+      _isPlacesAutocompleteUnavailable = true;
+      _placesFallbackMessage = message;
+    });
+  }
+
+  void _submitManualServiceArea(String rawCity) {
+    final trimmed = rawCity.trim();
+    if (trimmed.isEmpty) return;
+    final added = context
+        .read<OwnerVehicleListingProvider>()
+        .addServiceDistrict(trimmed);
+    _cityInputController.clear();
+    if (!added && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('$trimmed is already added.'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
   }
 
   @override
@@ -381,7 +480,10 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
     _customFuelTypeController.dispose();
     _customSeatingConfigController.dispose();
     _customAcFacilityController.dispose();
+    _vehicleDescriptionController.dispose();
     _cityInputController.dispose();
+    _serviceAreaFocusNode.removeListener(_onServiceAreaFocusChanged);
+    _serviceAreaFocusNode.dispose();
     super.dispose();
   }
 
@@ -410,17 +512,40 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
     );
   }
 
+  bool _isReplacingExistingPhotoSlot(
+    OwnerVehicleListingProvider listingProvider, {
+    required String targetSlot,
+    int? additionalIndex,
+  }) {
+    if (targetSlot == OwnerVehicleListingProvider.exteriorPhotoSlot &&
+        listingProvider.hasExteriorPhoto) {
+      return true;
+    }
+    if (targetSlot == OwnerVehicleListingProvider.interiorPhotoSlot &&
+        listingProvider.hasInteriorPhoto) {
+      return true;
+    }
+    if (targetSlot == OwnerVehicleListingProvider.additionalPhotoSlot &&
+        additionalIndex != null &&
+        additionalIndex >= 0 &&
+        additionalIndex < listingProvider.additionalPhotos.length) {
+      return true;
+    }
+    return false;
+  }
+
   Future<void> _pickImageForSlot(
     ImageSource source, {
     required String targetSlot,
+    int? additionalIndex,
   }) async {
     final listingProvider = context.read<OwnerVehicleListingProvider>();
-    final isReplacingRequired =
-        (targetSlot == OwnerVehicleListingProvider.exteriorPhotoSlot &&
-            listingProvider.hasExteriorPhoto) ||
-        (targetSlot == OwnerVehicleListingProvider.interiorPhotoSlot &&
-            listingProvider.hasInteriorPhoto);
-    if (!isReplacingRequired &&
+    final isReplacing = _isReplacingExistingPhotoSlot(
+      listingProvider,
+      targetSlot: targetSlot,
+      additionalIndex: additionalIndex,
+    );
+    if (!isReplacing &&
         listingProvider.photos.length >=
             OwnerVehicleListingProvider.maxVehiclePhotos) {
       _showPhotoFeedback(
@@ -455,9 +580,6 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
         final ImagePicker picker = ImagePicker();
         final XFile? image = await picker.pickImage(
           source: source,
-          maxWidth: 1024,
-          maxHeight: 1024,
-          imageQuality: 85,
         );
         if (image == null || !mounted) return;
         fileNameOrPath = image.path.trim().isNotEmpty ? image.path : image.name;
@@ -475,6 +597,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
         slot: targetSlot,
         fileNameOrPath: fileNameOrPath,
         fileSizeBytes: fileSizeBytes,
+        additionalIndex: additionalIndex,
       );
       if (error != null) {
         _showPhotoFeedback(error, isError: true);
@@ -484,15 +607,18 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
     }
   }
 
-  void _showAddPhotoPickerOptions({String? targetSlot}) {
+  void _showAddPhotoPickerOptions({
+    String? targetSlot,
+    int? additionalIndex,
+  }) {
     final listingProvider = context.read<OwnerVehicleListingProvider>();
     final resolvedSlot = targetSlot ?? _resolveNextPhotoSlot(listingProvider);
-    final isReplacingRequired =
-        (resolvedSlot == OwnerVehicleListingProvider.exteriorPhotoSlot &&
-            listingProvider.hasExteriorPhoto) ||
-        (resolvedSlot == OwnerVehicleListingProvider.interiorPhotoSlot &&
-            listingProvider.hasInteriorPhoto);
-    if (!isReplacingRequired &&
+    final isReplacing = _isReplacingExistingPhotoSlot(
+      listingProvider,
+      targetSlot: resolvedSlot,
+      additionalIndex: additionalIndex,
+    );
+    if (!isReplacing &&
         listingProvider.photos.length >=
             OwnerVehicleListingProvider.maxVehiclePhotos) {
       _showPhotoFeedback(
@@ -596,6 +722,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                   _pickImageForSlot(
                     ImageSource.gallery,
                     targetSlot: resolvedSlot,
+                    additionalIndex: additionalIndex,
                   );
                 },
                 child: Container(
@@ -671,6 +798,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                   _pickImageForSlot(
                     ImageSource.camera,
                     targetSlot: resolvedSlot,
+                    additionalIndex: additionalIndex,
                   );
                 },
                 child: Container(
@@ -745,104 +873,313 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
     );
   }
 
-  void _showMoreAmenitiesSheet() {
-    const List<String> extraAmenities =
-        OwnerVehicleListingProvider.extraAmenityOptions;
+  Future<void> _showAmenitiesBottomSheet() async {
+    if (!mounted) return;
+    FocusScope.of(context).unfocus();
+    final listingProvider = context.read<OwnerVehicleListingProvider>();
+    final Set<String> tempSelected = Set<String>.from(
+      listingProvider.selectedAmenities.where(
+        OwnerVehicleListingProvider.amenityOptions.contains,
+      ),
+    );
 
-    showModalBottomSheet<void>(
+    await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
+      isDismissible: true,
+      enableDrag: true,
       backgroundColor: Colors.white,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular((20).r)),
       ),
       builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            return Padding(
-              padding: EdgeInsets.all((20).w),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Other Amenities',
-                        style: GoogleFonts.poppins(
-                          fontSize: (16).sp,
-                          fontWeight: FontWeight.w700,
-                          color: darkText,
-                        ),
-                      ),
-                      IconButton(
-                        icon: Icon(
-                          Icons.close_rounded,
-                          size: (20).sp,
-                          color: subText,
-                        ),
-                        onPressed: () => Navigator.of(ctx).pop(),
-                      ),
-                    ],
-                  ),
-                  SizedBox(height: (12).h),
-                  ...extraAmenities.map((amenity) {
-                    final listingProvider =
-                        context.read<OwnerVehicleListingProvider>();
-                    final bool isChecked =
-                        listingProvider.selectedAmenities.contains(amenity);
-                    return CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      activeColor: cyanBrand,
-                      title: Text(
-                        amenity,
-                        style: GoogleFonts.poppins(
-                          fontSize: (13).sp,
-                          fontWeight: FontWeight.w500,
-                          color: darkText,
-                        ),
-                      ),
-                      value: isChecked,
-                      onChanged: (_) {
-                        setSheetState(() {
-                          listingProvider.toggleAmenity(amenity);
-                        });
-                      },
-                    );
-                  }),
-                  SizedBox(height: (16).h),
-                  SizedBox(
-                    width: double.infinity,
-                    height: (44).h,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: cyanBrand,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular((12).r),
-                        ),
-                      ),
-                      onPressed: () => Navigator.of(ctx).pop(),
-                      child: Text(
-                        'Done',
-                        style: GoogleFonts.poppins(
-                          fontSize: (13.5).sp,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+        return SafeArea(
+          child: Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.of(ctx).viewInsets.bottom,
+            ),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(ctx).size.height * 0.78,
               ),
-            );
-          },
+              child: StatefulBuilder(
+                builder: (sheetCtx, setSheetState) {
+                  return Padding(
+                    padding: EdgeInsets.fromLTRB((18).w, (16).h, (18).w, (16).h),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      'Select Amenities',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.poppins(
+                                        fontSize: (15.5).sp,
+                                        fontWeight: FontWeight.w700,
+                                        color: darkText,
+                                      ),
+                                    ),
+                                  ),
+                                  SizedBox(width: (8).w),
+                                  Container(
+                                    key: const ValueKey(
+                                      'amenities_sheet_selected_count',
+                                    ),
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: (9).w,
+                                      vertical: (3).h,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFE0F7FA),
+                                      borderRadius: BorderRadius.circular(
+                                        (12).r,
+                                      ),
+                                      border: Border.all(
+                                        color: const Color(0xFFB2EBF2),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      '${tempSelected.length} selected',
+                                      style: GoogleFonts.poppins(
+                                        fontSize: (10.5).sp,
+                                        fontWeight: FontWeight.w600,
+                                        color: cyanBrand,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              key: const ValueKey(
+                                'amenities_sheet_close_button',
+                              ),
+                              icon: Icon(
+                                Icons.close_rounded,
+                                size: (20).sp,
+                                color: subText,
+                              ),
+                              onPressed: () => Navigator.of(ctx).pop(),
+                            ),
+                          ],
+                        ),
+                        SizedBox(height: (6).h),
+                        const Divider(
+                          height: 1,
+                          color: Color(0xFFF1F5F9),
+                        ),
+                        Flexible(
+                          child: ListView.builder(
+                            shrinkWrap: true,
+                            itemCount: OwnerVehicleListingProvider
+                                .amenityOptions
+                                .length,
+                            itemBuilder: (context, index) {
+                              final amenity = OwnerVehicleListingProvider
+                                  .amenityOptions[index];
+                              final bool isChecked = tempSelected.contains(
+                                amenity,
+                              );
+                              return CheckboxListTile(
+                                key: ValueKey('amenity_option_$amenity'),
+                                contentPadding: EdgeInsets.symmetric(
+                                  horizontal: (2).w,
+                                ),
+                                dense: true,
+                                controlAffinity:
+                                    ListTileControlAffinity.trailing,
+                                activeColor: cyanBrand,
+                                secondary: _buildAmenityOptionIcon(
+                                  amenity,
+                                  isSelected: isChecked,
+                                ),
+                                title: Text(
+                                  amenity,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.poppins(
+                                    fontSize: (12.5).sp,
+                                    fontWeight: isChecked
+                                        ? FontWeight.w600
+                                        : FontWeight.w500,
+                                    color: darkText,
+                                  ),
+                                ),
+                                value: isChecked,
+                                onChanged: (_) {
+                                  setSheetState(() {
+                                    if (isChecked) {
+                                      tempSelected.remove(amenity);
+                                    } else {
+                                      tempSelected.add(amenity);
+                                    }
+                                  });
+                                },
+                              );
+                            },
+                          ),
+                        ),
+                        SizedBox(height: (12).h),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: SizedBox(
+                                height: (44).h,
+                                child: OutlinedButton(
+                                  key: const ValueKey(
+                                    'amenities_sheet_clear_button',
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    side: const BorderSide(
+                                      color: borderColor,
+                                      width: 1.2,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(
+                                        (12).r,
+                                      ),
+                                    ),
+                                  ),
+                                  onPressed: () {
+                                    setSheetState(() {
+                                      tempSelected.clear();
+                                    });
+                                  },
+                                  child: Text(
+                                    'Clear',
+                                    style: GoogleFonts.poppins(
+                                      fontSize: (13).sp,
+                                      fontWeight: FontWeight.w600,
+                                      color: darkText,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            SizedBox(width: (10).w),
+                            Expanded(
+                              child: SizedBox(
+                                height: (44).h,
+                                child: ElevatedButton(
+                                  key: const ValueKey(
+                                    'amenities_sheet_done_button',
+                                  ),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: cyanBrand,
+                                    elevation: 0,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(
+                                        (12).r,
+                                      ),
+                                    ),
+                                  ),
+                                  onPressed: () {
+                                    listingProvider.setSelectedAmenities(
+                                      tempSelected,
+                                    );
+                                    Navigator.of(ctx).pop();
+                                  },
+                                  child: Text(
+                                    'Done',
+                                    style: GoogleFonts.poppins(
+                                      fontSize: (13).sp,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
         );
       },
     );
   }
 
+  Widget _buildAmenityOptionIcon(
+    String amenity, {
+    required bool isSelected,
+  }) {
+    final Color iconColor = isSelected ? cyanBrand : subText;
+    String? assetPath;
+    IconData fallbackIcon;
+    switch (amenity) {
+      case 'AC':
+        assetPath = 'Assets/traveller_module/home_assets/ac_icone_1.png';
+        fallbackIcon = Icons.ac_unit_rounded;
+      case 'Reclining':
+        assetPath =
+            'Assets/owner_module/owner_homescreen_assets/seat_puchback_icon.png';
+        fallbackIcon = Icons.event_seat_rounded;
+      case 'Music':
+        assetPath = 'Assets/traveller_module/home_assets/music_icon_1.png';
+        fallbackIcon = Icons.music_note_rounded;
+      case 'TV':
+        assetPath = 'Assets/owner_module/owner_homescreen_assets/tv_icon_3.png';
+        fallbackIcon = Icons.tv_rounded;
+      case 'Wi-Fi':
+        fallbackIcon = Icons.wifi_rounded;
+      case 'Charging':
+        assetPath =
+            'Assets/owner_module/owner_homescreen_assets/charge_icon_2.png';
+        fallbackIcon = Icons.bolt_rounded;
+      case 'GPS Tracker':
+        fallbackIcon = Icons.gps_fixed_rounded;
+      case 'First Aid Box':
+        fallbackIcon = Icons.medical_services_outlined;
+      case 'Water Bottle Holder':
+        fallbackIcon = Icons.local_drink_outlined;
+      case 'Reading Light':
+        fallbackIcon = Icons.lightbulb_outline_rounded;
+      case 'Fire Extinguisher':
+        fallbackIcon = Icons.local_fire_department_outlined;
+      default:
+        fallbackIcon = Icons.check_circle_outline_rounded;
+    }
+
+    if (assetPath != null) {
+      return Image.asset(
+        assetPath,
+        width: (18).w,
+        height: (18).w,
+        fit: BoxFit.contain,
+        color: iconColor,
+        errorBuilder: (context, error, stackTrace) => Icon(
+          fallbackIcon,
+          size: (18).sp,
+          color: iconColor,
+        ),
+      );
+    }
+    return Icon(
+      fallbackIcon,
+      size: (18).sp,
+      color: iconColor,
+    );
+  }
+
   void _goToStep(int step) {
+    if (step != 2) {
+      _serviceAreaFocusNode.unfocus();
+      _cityInputController.clear();
+      _lastSelectedPlaceSuggestion = null;
+      _showServiceAreaInput = false;
+    }
     context.read<OwnerVehicleListingProvider>().setCurrentStep(step);
     _stepAnimController.forward(from: 0.0);
   }
@@ -1495,7 +1832,13 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
           ),
           SizedBox(height: (16).h),
 
-          // 5. Fuel Type *
+          // 5. Amenities (Multi-select Bottom Sheet)
+          _buildFieldLabel('Amenities'),
+          SizedBox(height: (10).h),
+          _buildStep1AmenitiesField(),
+          SizedBox(height: (16).h),
+
+          // 6. Fuel Type *
           _buildFieldLabel('Fuel Type *'),
           SizedBox(height: (10).h),
           Builder(
@@ -1648,12 +1991,12 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
             },
           ),
 
-          // 8. AC Facility Type * (visible only when AC amenity is selected in Step 2)
+          // 8. AC Facility Type * (hidden initially; visible whenever AC amenity is selected)
           Builder(
             builder: (context) {
               final listingProvider =
                   context.watch<OwnerVehicleListingProvider>();
-              if (!listingProvider.hasAcAmenitySelected) {
+              if (!listingProvider.shouldShowAcFacilityTypeInStep1) {
                 return const SizedBox.shrink();
               }
               return Column(
@@ -1713,8 +2056,150 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
               );
             },
           ),
+          SizedBox(height: (16).h),
+
+          // 9. Vehicle Description (Optional)
+          _buildFieldLabel('Vehicle Description'),
+          SizedBox(height: (10).h),
+          _buildTextInputField(
+            containerKey: const ValueKey('vehicle_description_container'),
+            inputKey: const ValueKey('vehicle_description_input'),
+            controller: _vehicleDescriptionController,
+            hintText: 'Add optional vehicle description or highlights',
+            icon: Icons.notes_rounded,
+            minLines: 2,
+            maxLines: 4,
+            onChanged: (val) {
+              context
+                  .read<OwnerVehicleListingProvider>()
+                  .setVehicleDescription(val);
+            },
+          ),
           SizedBox(height: (20).h),
         ],
+      ),
+    );
+  }
+
+  Widget _buildStep1AmenitiesField() {
+    final listingProvider = context.watch<OwnerVehicleListingProvider>();
+    final selected = listingProvider.orderedSelectedAmenities;
+    final bool hasSelection = selected.isNotEmpty;
+
+    return GestureDetector(
+      key: const ValueKey('step1_amenities_field'),
+      behavior: HitTestBehavior.opaque,
+      onTap: _showAmenitiesBottomSheet,
+      child: Container(
+        key: const ValueKey('step1_amenities_container'),
+        constraints: BoxConstraints(minHeight: (44).h),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular((10).r),
+          border: FormValidationHelper.containerBorder(
+            hasError: false,
+            normalColor: borderColor,
+          ),
+        ),
+        padding: EdgeInsets.symmetric(horizontal: (10).w, vertical: (8).h),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Image.asset(
+              'Assets/owner_module/owner_homescreen_assets/amenities_icon_1.png',
+              width: (15).w,
+              height: (15).w,
+              fit: BoxFit.contain,
+              color: cyanBrand,
+              errorBuilder: (context, error, stackTrace) => Icon(
+                Icons.stars_rounded,
+                size: (16).sp,
+                color: cyanBrand,
+              ),
+            ),
+            SizedBox(width: (8).w),
+            Expanded(
+              child: !hasSelection
+                  ? Text(
+                      'Select Amenities',
+                      key: const ValueKey('step1_amenities_placeholder'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                        fontSize: (11.5).sp,
+                        fontWeight: FontWeight.w400,
+                        color: subText,
+                      ),
+                    )
+                  : Wrap(
+                      spacing: (6).w,
+                      runSpacing: (4).h,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: selected
+                          .map(
+                            (amenity) => Container(
+                              key: ValueKey('step1_amenity_chip_$amenity'),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: (8).w,
+                                vertical: (4).h,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFE0F7FA),
+                                borderRadius: BorderRadius.circular((14).r),
+                                border: Border.all(
+                                  color: const Color(0xFFB2EBF2),
+                                  width: 0.8,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      amenity,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.poppins(
+                                        fontSize: (10.5).sp,
+                                        fontWeight: FontWeight.w600,
+                                        color: cyanBrand,
+                                      ),
+                                    ),
+                                  ),
+                                  SizedBox(width: (4).w),
+                                  GestureDetector(
+                                    key: ValueKey(
+                                      'remove_amenity_chip_$amenity',
+                                    ),
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () {
+                                      context
+                                          .read<OwnerVehicleListingProvider>()
+                                          .toggleAmenity(amenity);
+                                    },
+                                    child: Icon(
+                                      Icons.close_rounded,
+                                      size: (12).sp,
+                                      color: cyanBrand,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
+                          .toList(growable: false),
+                    ),
+            ),
+            Padding(
+              padding: EdgeInsets.only(left: (4).w),
+              child: Icon(
+                Icons.keyboard_arrow_down_rounded,
+                color: subText,
+                size: (18).sp,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1888,11 +2373,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
         _buildVehiclePhotosCard(),
         SizedBox(height: (14).h),
 
-        // Card 2: Amenities
-        _buildAmenitiesCard(),
-        SizedBox(height: (14).h),
-
-        // Card 3: Service Area & Trip Types
+        // Card 2: Service Area & Trip Types
         _buildServiceAreaAndTripTypesCard(),
       ],
     );
@@ -2226,6 +2707,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
       path: photo['path'] ?? '',
       onTapImage: () => _showAddPhotoPickerOptions(
         targetSlot: OwnerVehicleListingProvider.additionalPhotoSlot,
+        additionalIndex: additionalIndex,
       ),
       onRemove: () => context
           .read<OwnerVehicleListingProvider>()
@@ -2381,270 +2863,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
     );
   }
 
-  /// Card 2: Amenities Card
-  Widget _buildAmenitiesCard() {
-    return Container(
-      padding: EdgeInsets.all((14).w),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular((16).r),
-        border: Border.all(color: const Color(0xFFBAE6FD), width: 1.2),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF00BDD6).withValues(alpha: 0.06),
-            blurRadius: (10).r,
-            offset: Offset(0, (3).h),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header: amenities_icon_1.png icon + Amenities (Select all that apply)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Container(
-                width: (32).w,
-                height: (32).w,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE0F7FA),
-                  borderRadius: BorderRadius.circular((9).r),
-                ),
-                child: Center(
-                  child: Image.asset(
-                    'Assets/owner_module/owner_homescreen_assets/amenities_icon_1.png',
-                    width: (20).w,
-                    height: (20).w,
-                    fit: BoxFit.contain,
-                    errorBuilder: (context, error, stackTrace) => Icon(
-                      Icons.stars_rounded,
-                      color: cyanBrand,
-                      size: (18).sp,
-                    ),
-                  ),
-                ),
-              ),
-              SizedBox(width: (10).w),
-              Expanded(
-                child: RichText(
-                  text: TextSpan(
-                    text: 'Amenities ',
-                    style: GoogleFonts.poppins(
-                      fontSize: (13.5).sp,
-                      fontWeight: FontWeight.w700,
-                      color: darkText,
-                    ),
-                    children: [
-                      TextSpan(
-                        text: '(Select all that apply)',
-                        style: GoogleFonts.poppins(
-                          fontSize: (10).sp,
-                          fontWeight: FontWeight.w400,
-                          color: subText,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          SizedBox(height: (12).h),
-
-          // 8 Amenities Grid
-          _buildAmenitiesGrid(),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildAmenitiesGrid() {
-    final List<Map<String, dynamic>> amenities = [
-      {
-        'title': 'AC',
-        'assetPath': 'Assets/traveller_module/home_assets/ac_icone_1.png',
-        'fallbackIcon': Icons.ac_unit_rounded,
-      },
-      {
-        'title': 'Reclining',
-        'assetPath': 'Assets/owner_module/owner_homescreen_assets/seat_puchback_icon.png',
-        'fallbackIcon': Icons.event_seat_rounded,
-      },
-      {
-        'title': 'Music',
-        'assetPath': 'Assets/traveller_module/home_assets/music_icon_1.png',
-        'fallbackIcon': Icons.music_note_rounded,
-      },
-      {
-        'title': 'Luggage',
-        'assetPath':
-            'Assets/owner_module/owner_homescreen_assets/lagage_icon_5.png',
-        'fallbackIcon': Icons.luggage_rounded,
-      },
-      {
-        'title': 'TV',
-        'assetPath':
-            'Assets/owner_module/owner_homescreen_assets/tv_icon_3.png',
-        'fallbackIcon': Icons.tv_rounded,
-      },
-      {'title': 'Wi-Fi', 'fallbackIcon': Icons.wifi_rounded},
-      {
-        'title': 'Charging',
-        'assetPath':
-            'Assets/owner_module/owner_homescreen_assets/charge_icon_2.png',
-        'fallbackIcon': Icons.bolt_rounded,
-      },
-      {
-        'title': 'Others',
-        'fallbackIcon': Icons.more_horiz_rounded,
-        'isOthers': true,
-      },
-    ];
-
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: amenities.length,
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 4,
-        crossAxisSpacing: (8).w,
-        mainAxisSpacing: (8).h,
-        childAspectRatio: 0.95,
-      ),
-      itemBuilder: (context, index) {
-        final item = amenities[index];
-        final String title = item['title'] as String;
-        final bool isOthers = item['isOthers'] == true;
-        final listingProvider = context.watch<OwnerVehicleListingProvider>();
-        final int extraCount = listingProvider.selectedExtraAmenitiesCount;
-        final bool isSelected = isOthers
-            ? extraCount > 0
-            : listingProvider.selectedAmenities.contains(title);
-
-        return GestureDetector(
-          onTap: () {
-            if (isOthers) {
-              _showMoreAmenitiesSheet();
-            } else {
-              context.read<OwnerVehicleListingProvider>().toggleAmenity(title);
-            }
-          },
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Container(
-                decoration: BoxDecoration(
-                  color: isSelected ? const Color(0xFFE0F7FA) : Colors.white,
-                  borderRadius: BorderRadius.circular((12).r),
-                  border: Border.all(
-                    color: isSelected ? cyanBrand : const Color(0xFFE2E8F0),
-                    width: isSelected ? 1.4 : 1.0,
-                  ),
-                ),
-                child: Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      if (item['assetPath'] != null)
-                        Image.asset(
-                          item['assetPath'] as String,
-                          width: (20).w,
-                          height: (20).w,
-                          fit: BoxFit.contain,
-                          color: isSelected ? cyanBrand : subText,
-                          errorBuilder: (context, error, stackTrace) => Icon(
-                            item['fallbackIcon'] as IconData,
-                            size: (20).sp,
-                            color: isSelected ? cyanBrand : subText,
-                          ),
-                        )
-                      else
-                        Icon(
-                          item['fallbackIcon'] as IconData,
-                          size: (20).sp,
-                          color: isSelected ? cyanBrand : subText,
-                        ),
-                      SizedBox(height: (4).h),
-                      Text(
-                        title,
-                        style: GoogleFonts.poppins(
-                          fontSize: (9.5).sp,
-                          fontWeight: isSelected
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                          color: isSelected ? cyanBrand : darkText,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              if (isOthers)
-                Positioned(
-                  top: (4).h,
-                  right: (4).w,
-                  child: Container(
-                    key: const ValueKey('others_amenities_count_badge'),
-                    constraints: BoxConstraints(
-                      minWidth: (15).w,
-                      minHeight: (15).w,
-                    ),
-                    padding: EdgeInsets.symmetric(horizontal: (3).w),
-                    decoration: BoxDecoration(
-                      color: extraCount > 0
-                          ? cyanBrand
-                          : const Color(0xFF94A3B8),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Center(
-                      child: Text(
-                        '$extraCount',
-                        style: GoogleFonts.poppins(
-                          fontSize: (8.5).sp,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                          height: 1.0,
-                        ),
-                      ),
-                    ),
-                  ),
-                )
-              else if (isSelected)
-                Positioned(
-                  top: (4).h,
-                  right: (4).w,
-                  child: Container(
-                    width: (12).w,
-                    height: (12).w,
-                    decoration: const BoxDecoration(
-                      color: cyanBrand,
-                      shape: BoxShape.circle,
-                    ),
-                    padding: EdgeInsets.all((2).w),
-                    child: Center(
-                      child: Image.asset(
-                        'Assets/owner_module/owner_homescreen_assets/tick_icon_owner_1.png',
-                        fit: BoxFit.contain,
-                        errorBuilder: (context, error, stackTrace) => Icon(
-                          Icons.check_rounded,
-                          size: (8).sp,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  /// Card 3: Service Area & Trip Types Card
+  /// Card 2: Service Area & Trip Types Card
   Widget _buildServiceAreaAndTripTypesCard() {
     return Container(
       padding: EdgeInsets.all((14).w),
@@ -2704,7 +2923,13 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 InkWell(
+                  key: const ValueKey('service_area_toggle_button'),
                   onTap: () {
+                    if (_showServiceAreaInput) {
+                      _serviceAreaFocusNode.unfocus();
+                      _cityInputController.clear();
+                      _lastSelectedPlaceSuggestion = null;
+                    }
                     setState(() {
                       _showServiceAreaInput = !_showServiceAreaInput;
                     });
@@ -2750,16 +2975,26 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                                           child: Row(
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
-                                              Text(
-                                                d,
-                                                style: GoogleFonts.poppins(
-                                                  fontSize: (10.5).sp,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: cyanBrand,
+                                              Flexible(
+                                                child: Text(
+                                                  d,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: GoogleFonts.poppins(
+                                                    fontSize: (10.5).sp,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: cyanBrand,
+                                                  ),
                                                 ),
                                               ),
                                               SizedBox(width: (4).w),
                                               GestureDetector(
+                                                key: ValueKey(
+                                                  'remove_service_area_$d',
+                                                ),
+                                                behavior:
+                                                    HitTestBehavior.opaque,
                                                 onTap: () {
                                                   context
                                                       .read<
@@ -2793,79 +3028,198 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                 ),
                 if (_showServiceAreaInput) ...[
                   SizedBox(height: (8).h),
-                  Container(
-                    padding: EdgeInsets.all((6).w),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF8FAFC),
-                      borderRadius: BorderRadius.circular((8).r),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _cityInputController,
-                            autofocus: true,
-                            style: GoogleFonts.poppins(
-                              fontSize: (11.5).sp,
-                              color: darkText,
-                            ),
-                            decoration: AppTheme.borderlessDecoration(
-                              hintText: 'Type city or district...',
-                              hintStyle: GoogleFonts.poppins(
-                                fontSize: (11).sp,
-                                color: subText,
-                              ),
-                              contentPadding: EdgeInsets.symmetric(
-                                horizontal: (6).w,
-                                vertical: (4).h,
-                              ),
-                            ),
-                            onSubmitted: (val) {
-                              final trimmed = val.trim();
-                              if (trimmed.isNotEmpty) {
-                                context
-                                    .read<OwnerVehicleListingProvider>()
-                                    .addServiceDistrict(trimmed);
-                                _cityInputController.clear();
-                              }
-                            },
+                  if (!_isPlacesAutocompleteUnavailable &&
+                      _isPlacesKeyLoaded &&
+                      _serviceAreaPlacesProvider != null) ...[
+                    Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: (8).w,
+                        vertical: (2).h,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular((8).r),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: _ServiceAreaAutocompleteField(
+                        key: const ValueKey('service_area_autocomplete_input'),
+                        controller: _cityInputController,
+                        focusNode: _serviceAreaFocusNode,
+                        placeApiProvider: _serviceAreaPlacesProvider!,
+                        debounceMs: 350,
+                        overlayOffset: 6,
+                        elevation: 4,
+                        overlayDecoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular((10).r),
+                          border: Border.all(color: borderColor),
+                        ),
+                        clearIcon: Icon(
+                          Icons.close_rounded,
+                          size: (16).sp,
+                          color: subText,
+                        ),
+                        style: GoogleFonts.poppins(
+                          fontSize: (11.5).sp,
+                          color: darkText,
+                        ),
+                        decoration: AppTheme.borderlessDecoration(
+                          hintText: 'Search city (e.g. Coimbatore)...',
+                          hintStyle: GoogleFonts.poppins(
+                            fontSize: (11).sp,
+                            color: subText,
+                          ),
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: (6).w,
+                            vertical: (8).h,
                           ),
                         ),
-                        SizedBox(width: (6).w),
-                        SizedBox(
-                          height: (32).h,
-                          child: ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: cyanBrand,
-                              elevation: 0,
-                              padding: EdgeInsets.symmetric(horizontal: (12).w),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular((6).r),
+                        itemBuilder: (Suggestion suggestion, int index) {
+                          return Container(
+                            key: ValueKey('service_area_suggestion_$index'),
+                            padding: EdgeInsets.symmetric(
+                              horizontal: (12).w,
+                              vertical: (10).h,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              border: Border(
+                                bottom: BorderSide(
+                                  color: borderColor.withValues(alpha: 0.6),
+                                  width: 0.6,
+                                ),
                               ),
                             ),
-                            onPressed: () {
-                              final trimmed = _cityInputController.text.trim();
-                              if (trimmed.isNotEmpty) {
-                                context
-                                    .read<OwnerVehicleListingProvider>()
-                                    .addServiceDistrict(trimmed);
-                                _cityInputController.clear();
-                              }
-                            },
-                            child: Text(
-                              'Add',
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.location_city_rounded,
+                                  size: (16).sp,
+                                  color: cyanBrand,
+                                ),
+                                SizedBox(width: (8).w),
+                                Expanded(
+                                  child: Text(
+                                    suggestion.description,
+                                    style: GoogleFonts.poppins(
+                                      fontSize: (11.5).sp,
+                                      fontWeight: FontWeight.w500,
+                                      color: darkText,
+                                    ),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                        onInitialSuggestionSelected: (Suggestion suggestion) {
+                          _lastSelectedPlaceSuggestion = suggestion;
+                        },
+                        onSuggestionSelected: (Suggestion suggestion, Place place) {
+                          final cityName =
+                              ServiceAreaPlacesApiProvider.extractCityName(
+                            place,
+                            fallbackSuggestion:
+                                _lastSelectedPlaceSuggestion ?? suggestion,
+                          );
+                          _lastSelectedPlaceSuggestion = null;
+                          if (cityName.isEmpty) return;
+                          final added = context
+                              .read<OwnerVehicleListingProvider>()
+                              .addServiceDistrict(cityName);
+                          if (!added && mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('$cityName is already added.'),
+                                duration: const Duration(seconds: 2),
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                    ),
+                  ] else ...[
+                    if (_placesFallbackMessage != null &&
+                        _placesFallbackMessage!.isNotEmpty)
+                      Padding(
+                        padding: EdgeInsets.only(bottom: (6).h),
+                        child: Text(
+                          _placesFallbackMessage!,
+                          key: const ValueKey('service_area_fallback_notice'),
+                          style: GoogleFonts.poppins(
+                            fontSize: (10).sp,
+                            color: subText,
+                          ),
+                        ),
+                      ),
+                    Container(
+                      padding: EdgeInsets.all((6).w),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular((8).r),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              key: const ValueKey('service_area_manual_input'),
+                              controller: _cityInputController,
+                              autofocus: true,
                               style: GoogleFonts.poppins(
-                                fontSize: (11).sp,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.white,
+                                fontSize: (11.5).sp,
+                                color: darkText,
+                              ),
+                              decoration: AppTheme.borderlessDecoration(
+                                hintText: 'Type city or district...',
+                                hintStyle: GoogleFonts.poppins(
+                                  fontSize: (11).sp,
+                                  color: subText,
+                                ),
+                                contentPadding: EdgeInsets.symmetric(
+                                  horizontal: (6).w,
+                                  vertical: (4).h,
+                                ),
+                              ),
+                              onSubmitted: _submitManualServiceArea,
+                            ),
+                          ),
+                          SizedBox(width: (6).w),
+                          SizedBox(
+                            height: (32).h,
+                            child: ElevatedButton(
+                              key: const ValueKey(
+                                'service_area_manual_add_button',
+                              ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: cyanBrand,
+                                elevation: 0,
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: (12).w,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular((6).r),
+                                ),
+                              ),
+                              onPressed: () => _submitManualServiceArea(
+                                _cityInputController.text,
+                              ),
+                              child: Text(
+                                'Add',
+                                style: GoogleFonts.poppins(
+                                  fontSize: (11).sp,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.white,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ],
             ),
@@ -3995,18 +4349,21 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
     TextCapitalization textCapitalization = TextCapitalization.none,
     List<TextInputFormatter>? inputFormatters,
     ValueChanged<String>? onChanged,
+    int minLines = 1,
+    int maxLines = 1,
     bool hasError = false,
     String? errorText,
   }) {
     final IconData effectiveIcon =
         icon ?? fallbackIcon ?? Icons.directions_car_outlined;
+    final bool isMultiLine = maxLines > 1;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
           key: containerKey,
-          height: (44).h,
+          height: isMultiLine ? null : (44).h,
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular((10).r),
@@ -4015,21 +4372,31 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
               normalColor: borderColor,
             ),
           ),
-          padding: EdgeInsets.symmetric(horizontal: (10).w),
+          padding: isMultiLine
+              ? EdgeInsets.symmetric(horizontal: (10).w, vertical: (10).h)
+              : EdgeInsets.symmetric(horizontal: (10).w),
           child: Row(
+            crossAxisAlignment: isMultiLine
+                ? CrossAxisAlignment.start
+                : CrossAxisAlignment.center,
             children: [
-              if (iconPath != null)
-                Image.asset(
-                  iconPath,
-                  width: (16).w,
-                  height: (16).w,
-                  fit: BoxFit.contain,
-                  color: cyanBrand,
-                  errorBuilder: (context, error, stackTrace) =>
-                      Icon(effectiveIcon, size: (16).sp, color: cyanBrand),
-                )
-              else
-                Icon(effectiveIcon, size: (16).sp, color: cyanBrand),
+              Padding(
+                padding: EdgeInsets.only(top: isMultiLine ? (2).h : 0),
+                child: iconPath != null
+                    ? Image.asset(
+                        iconPath,
+                        width: (16).w,
+                        height: (16).w,
+                        fit: BoxFit.contain,
+                        color: cyanBrand,
+                        errorBuilder: (context, error, stackTrace) => Icon(
+                          effectiveIcon,
+                          size: (16).sp,
+                          color: cyanBrand,
+                        ),
+                      )
+                    : Icon(effectiveIcon, size: (16).sp, color: cyanBrand),
+              ),
               SizedBox(width: (8).w),
               Expanded(
                 child: TextField(
@@ -4038,6 +4405,8 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                   textCapitalization: textCapitalization,
                   inputFormatters: inputFormatters,
                   onChanged: onChanged,
+                  minLines: minLines,
+                  maxLines: maxLines,
                   style: GoogleFonts.poppins(
                     fontSize: (12).sp,
                     fontWeight: FontWeight.w600,
@@ -4384,6 +4753,241 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
         width: double.infinity,
         alignment: Alignment.bottomCenter,
         errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
+      ),
+    );
+  }
+}
+
+/// Service Area city autocomplete input with a [TextFieldTapRegion]-backed
+/// suggestion overlay that keeps [focusNode] (and the soft keyboard) open
+/// cleanly when suggestions are tapped or input is cleared.
+class _ServiceAreaAutocompleteField extends StatefulWidget {
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final PlaceApiProvider placeApiProvider;
+  final Widget Function(Suggestion suggestion, int index) itemBuilder;
+  final ValueChanged<Suggestion>? onInitialSuggestionSelected;
+  final void Function(Suggestion suggestion, Place place) onSuggestionSelected;
+  final int debounceMs;
+  final double overlayOffset;
+  final double elevation;
+  final BoxDecoration? overlayDecoration;
+  final Widget? clearIcon;
+  final TextStyle? style;
+  final InputDecoration decoration;
+
+  const _ServiceAreaAutocompleteField({
+    super.key,
+    required this.controller,
+    required this.focusNode,
+    required this.placeApiProvider,
+    required this.itemBuilder,
+    required this.onSuggestionSelected,
+    this.onInitialSuggestionSelected,
+    this.debounceMs = 350,
+    this.overlayOffset = 6,
+    this.elevation = 4,
+    this.overlayDecoration,
+    this.clearIcon,
+    this.style,
+    required this.decoration,
+  });
+
+  @override
+  State<_ServiceAreaAutocompleteField> createState() =>
+      _ServiceAreaAutocompleteFieldState();
+}
+
+class _ServiceAreaAutocompleteFieldState
+    extends State<_ServiceAreaAutocompleteField> {
+  final LayerLink _layerLink = LayerLink();
+  OverlayEntry? _overlayEntry;
+  Timer? _debounceTimer;
+  List<Suggestion> _suggestions = const <Suggestion>[];
+  int _searchRequestId = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.focusNode.addListener(_handleFocusChange);
+  }
+
+  @override
+  void didUpdateWidget(covariant _ServiceAreaAutocompleteField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.focusNode != widget.focusNode) {
+      oldWidget.focusNode.removeListener(_handleFocusChange);
+      widget.focusNode.addListener(_handleFocusChange);
+    }
+  }
+
+  @override
+  void dispose() {
+    _debounceTimer?.cancel();
+    _searchRequestId++;
+    widget.focusNode.removeListener(_handleFocusChange);
+    _removeOverlay();
+    super.dispose();
+  }
+
+  void _handleFocusChange() {
+    if (!mounted) return;
+    if (!widget.focusNode.hasFocus) {
+      _debounceTimer?.cancel();
+      _searchRequestId++;
+      _suggestions = const <Suggestion>[];
+      _removeOverlay();
+    } else if (_suggestions.isNotEmpty) {
+      _showOrUpdateOverlay();
+    }
+  }
+
+  void _removeOverlay() {
+    _overlayEntry?.remove();
+    _overlayEntry = null;
+  }
+
+  void _showOrUpdateOverlay() {
+    if (!mounted || !widget.focusNode.hasFocus || _suggestions.isEmpty) {
+      _removeOverlay();
+      return;
+    }
+    if (_overlayEntry != null) {
+      _overlayEntry!.markNeedsBuild();
+      return;
+    }
+    final RenderBox? renderBox = context.findRenderObject() as RenderBox?;
+    final OverlayState? overlay = Overlay.maybeOf(context);
+    if (renderBox == null || overlay == null) return;
+
+    _overlayEntry = OverlayEntry(
+      builder: (BuildContext overlayContext) {
+        final RenderBox? currentBox = context.findRenderObject() as RenderBox?;
+        final Size targetSize =
+            (currentBox != null && currentBox.hasSize)
+                ? currentBox.size
+                : renderBox.size;
+        return Positioned(
+          width: targetSize.width,
+          child: CompositedTransformFollower(
+            link: _layerLink,
+            showWhenUnlinked: false,
+            offset: Offset(0, targetSize.height + widget.overlayOffset),
+            child: TextFieldTapRegion(
+              child: Material(
+                color: widget.overlayDecoration != null
+                    ? Colors.transparent
+                    : Colors.white,
+                elevation: widget.elevation,
+                borderRadius: BorderRadius.circular((10).r),
+                child: Container(
+                  decoration: widget.overlayDecoration ?? const BoxDecoration(),
+                  constraints: BoxConstraints(maxHeight: (220).h),
+                  child: ListView.builder(
+                    padding: EdgeInsets.zero,
+                    shrinkWrap: true,
+                    itemCount: _suggestions.length,
+                    itemBuilder: (BuildContext ctx, int index) {
+                      final Suggestion suggestion = _suggestions[index];
+                      return InkWell(
+                        canRequestFocus: false,
+                        onTap: () => _handleSuggestionTap(suggestion),
+                        child: widget.itemBuilder(suggestion, index),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    overlay.insert(_overlayEntry!);
+  }
+
+  Future<void> _handleSuggestionTap(Suggestion suggestion) async {
+    _debounceTimer?.cancel();
+    _searchRequestId++;
+    _suggestions = const <Suggestion>[];
+    _removeOverlay();
+
+    widget.onInitialSuggestionSelected?.call(suggestion);
+    widget.controller.clear();
+
+    final Place place =
+        await widget.placeApiProvider.getPlaceDetailFromId(suggestion.placeId);
+    if (!mounted) return;
+    widget.onSuggestionSelected(suggestion, place);
+  }
+
+  void _onChanged(String text) {
+    _debounceTimer?.cancel();
+    if (text.trim().isEmpty) {
+      _searchRequestId++;
+      _suggestions = const <Suggestion>[];
+      _removeOverlay();
+      return;
+    }
+
+    _debounceTimer = Timer(
+      Duration(milliseconds: widget.debounceMs),
+      () async {
+        if (!mounted || !widget.focusNode.hasFocus) return;
+        final String query = widget.controller.text;
+        if (query.trim().isEmpty) return;
+
+        final int requestId = ++_searchRequestId;
+        final List<Suggestion> results =
+            await widget.placeApiProvider.fetchSuggestions(
+          query,
+          includeFullSuggestionDetails: true,
+          types: const [AutoCompleteType.cities],
+        );
+        if (!mounted ||
+            requestId != _searchRequestId ||
+            !widget.focusNode.hasFocus) {
+          return;
+        }
+        _suggestions = results;
+        _showOrUpdateOverlay();
+      },
+    );
+  }
+
+  void _clearTextKeepingFocus() {
+    _debounceTimer?.cancel();
+    _searchRequestId++;
+    widget.controller.clear();
+    _suggestions = const <Suggestion>[];
+    _removeOverlay();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final InputDecoration effectiveDecoration = widget.clearIcon == null
+        ? widget.decoration
+        : widget.decoration.copyWith(
+            suffixIcon: GestureDetector(
+              key: const ValueKey('service_area_clear_input_button'),
+              behavior: HitTestBehavior.opaque,
+              onTap: _clearTextKeepingFocus,
+              child: Padding(
+                padding: EdgeInsets.all((8).w),
+                child: widget.clearIcon,
+              ),
+            ),
+            suffixIconConstraints: const BoxConstraints(),
+          );
+
+    return CompositedTransformTarget(
+      link: _layerLink,
+      child: TextField(
+        controller: widget.controller,
+        focusNode: widget.focusNode,
+        onChanged: _onChanged,
+        decoration: effectiveDecoration,
+        style: widget.style,
       ),
     );
   }

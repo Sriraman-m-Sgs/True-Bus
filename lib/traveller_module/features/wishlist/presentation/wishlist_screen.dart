@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
 import 'package:true_travels/traveller_module/features/vehicles/presentation/vehicle_details_screen.dart';
 import 'package:true_travels/traveller_module/features/wishlist/providers/wishlist_provider.dart';
 import 'package:true_travels/utils/screen_util.dart';
@@ -158,10 +159,10 @@ class _WishlistScreenState extends State<WishlistScreen> {
                       child: SizedBox(
                         width: (96).w,
                         height: (80).h,
-                        child: Image.asset(
-                          item.imageAsset,
+                        child: CustomerVehicleModel.buildPhotoWidget(
+                          item.vehicle?.primaryPhoto ?? item.imageAsset,
                           fit: BoxFit.cover,
-                          errorBuilder: (_, error, stackTrace) => Container(
+                          errorBuilder: () => Container(
                             color: const Color(0xFFF1F5F9),
                             child: const Center(
                               child: Icon(
@@ -272,12 +273,20 @@ class _WishlistScreenState extends State<WishlistScreen> {
                           SizedBox(height: (8).h),
                           GestureDetector(
                             onTap: () {
+                              final linkedVehicle = item.vehicle;
                               Navigator.of(context).push(
                                 MaterialPageRoute(
                                   builder: (_) => VehicleDetailsScreen(
-                                    initialTitle: item.title,
-                                    initialRating: item.rating,
-                                    initialImage: item.imageAsset,
+                                    vehicle: linkedVehicle,
+                                    initialTitle: linkedVehicle != null &&
+                                            linkedVehicle
+                                                .vehicleName.isNotEmpty
+                                        ? linkedVehicle.vehicleName
+                                        : item.title,
+                                    initialRating:
+                                        linkedVehicle?.rating ?? item.rating,
+                                    initialImage: linkedVehicle?.primaryPhoto ??
+                                        item.imageAsset,
                                   ),
                                 ),
                               );

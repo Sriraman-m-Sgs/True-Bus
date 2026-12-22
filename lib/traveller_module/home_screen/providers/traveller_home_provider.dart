@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:true_travels/owner_module/listing/providers/owner_vehicle_listing_provider.dart';
 import 'package:true_travels/traveller_module/features/vehicles/data/demo_vehicle_data.dart';
+import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
 
 /// Manages Traveller Home navigation index, live search, filter selections, and vehicle catalog data.
 class TravellerHomeProvider extends ChangeNotifier {
@@ -51,6 +52,16 @@ class TravellerHomeProvider extends ChangeNotifier {
       'rating': '4.5',
       'subtitle': 'Comfortable group travel for every journey...',
       'image': 'Assets/traveller_module/home_assets/bus_example_image_1.png',
+      'exteriorPhoto':
+          'Assets/traveller_module/home_assets/bus_example_image_1.png',
+      'luggageSpace': 'Yes',
+      'hasAc': true,
+      'amenities': [
+        'Air Conditioned',
+        'Reclining',
+        'Luggage Space',
+        'Charging',
+      ],
       'isDemo': false,
       'features': [
         {
@@ -59,15 +70,15 @@ class TravellerHomeProvider extends ChangeNotifier {
         },
         {
           'icon': 'Assets/traveller_module/home_assets/seat_icon_1.png',
-          'name': 'Pushback Seats',
+          'name': 'Reclining',
         },
         {
           'icon': 'Assets/traveller_module/home_assets/lagage_icon_1.png',
-          'name': 'luggage space',
+          'name': 'Luggage Space',
         },
         {
           'icon': 'Assets/traveller_module/home_assets/battery_icon.png',
-          'name': 'charging points',
+          'name': 'Charging',
         },
       ],
     },
@@ -80,6 +91,16 @@ class TravellerHomeProvider extends ChangeNotifier {
       'subtitle': 'Comfortable group travel for every journey...',
       'image':
           'Assets/traveller_module/home_assets/traveler_example_image_1.png',
+      'exteriorPhoto':
+          'Assets/traveller_module/home_assets/traveler_example_image_1.png',
+      'luggageSpace': 'Yes',
+      'hasAc': true,
+      'amenities': [
+        'Air Conditioned',
+        'Reclining',
+        'Luggage Space',
+        'Charging',
+      ],
       'isDemo': false,
       'features': [
         {
@@ -88,15 +109,15 @@ class TravellerHomeProvider extends ChangeNotifier {
         },
         {
           'icon': 'Assets/traveller_module/home_assets/seat_icon_1.png',
-          'name': 'Pushback Seats',
+          'name': 'Reclining',
         },
         {
           'icon': 'Assets/traveller_module/home_assets/lagage_icon_1.png',
-          'name': 'luggage space',
+          'name': 'Luggage Space',
         },
         {
           'icon': 'Assets/traveller_module/home_assets/battery_icon.png',
-          'name': 'charging points',
+          'name': 'Charging',
         },
       ],
     },
@@ -108,6 +129,16 @@ class TravellerHomeProvider extends ChangeNotifier {
       'rating': '4.5',
       'subtitle': 'Comfortable group travel for every journey...',
       'image': 'Assets/traveller_module/home_assets/vehicle_example_image_3.png',
+      'exteriorPhoto':
+          'Assets/traveller_module/home_assets/vehicle_example_image_3.png',
+      'luggageSpace': 'Yes',
+      'hasAc': true,
+      'amenities': [
+        'Air Conditioned',
+        'Reclining',
+        'Luggage Space',
+        'Charging',
+      ],
       'isDemo': false,
       'features': [
         {
@@ -116,15 +147,15 @@ class TravellerHomeProvider extends ChangeNotifier {
         },
         {
           'icon': 'Assets/traveller_module/home_assets/seat_icon_1.png',
-          'name': 'Pushback Seats',
+          'name': 'Reclining',
         },
         {
           'icon': 'Assets/traveller_module/home_assets/lagage_icon_1.png',
-          'name': 'luggage space',
+          'name': 'Luggage Space',
         },
         {
           'icon': 'Assets/traveller_module/home_assets/battery_icon.png',
-          'name': 'charging points',
+          'name': 'Charging',
         },
       ],
     },
@@ -136,6 +167,16 @@ class TravellerHomeProvider extends ChangeNotifier {
       'rating': '4.5',
       'subtitle': 'Comfortable group travel for every journey...',
       'image': 'Assets/traveller_module/home_assets/homescreen_image_4.png',
+      'exteriorPhoto':
+          'Assets/traveller_module/home_assets/homescreen_image_4.png',
+      'luggageSpace': 'Yes',
+      'hasAc': true,
+      'amenities': [
+        'Air Conditioned',
+        'Reclining',
+        'Luggage Space',
+        'Charging',
+      ],
       'isDemo': false,
       'features': [
         {
@@ -144,15 +185,15 @@ class TravellerHomeProvider extends ChangeNotifier {
         },
         {
           'icon': 'Assets/traveller_module/home_assets/seat_icon_1.png',
-          'name': 'Pushback Seats',
+          'name': 'Reclining',
         },
         {
           'icon': 'Assets/traveller_module/home_assets/lagage_icon_1.png',
-          'name': 'luggage space',
+          'name': 'Luggage Space',
         },
         {
           'icon': 'Assets/traveller_module/home_assets/battery_icon.png',
-          'name': 'charging points',
+          'name': 'Charging',
         },
       ],
     },
@@ -172,6 +213,10 @@ class TravellerHomeProvider extends ChangeNotifier {
       'reviews': '(210)',
       'image':
           'Assets/traveller_module/home_assets/vehicle_example_image_1 (1).png',
+      'exteriorPhoto':
+          'Assets/traveller_module/home_assets/vehicle_example_image_1 (1).png',
+      'hasAc': true,
+      'amenities': ['AC', 'Reclining', 'Music'],
       'isDemo': false,
       'tags': [
         {
@@ -184,7 +229,7 @@ class TravellerHomeProvider extends ChangeNotifier {
         },
         {
           'icon': 'Assets/traveller_module/home_assets/seat_icon_1.png',
-          'label': 'PushBack Seats',
+          'label': 'Reclining',
         },
       ],
       'featureIcon': 'Assets/traveller_module/home_assets/music_icon_1.png',
@@ -199,6 +244,10 @@ class TravellerHomeProvider extends ChangeNotifier {
       'rating': '4.6',
       'reviews': '(84)',
       'image': 'Assets/traveller_module/home_assets/vehicle_example_image_2.png',
+      'exteriorPhoto':
+          'Assets/traveller_module/home_assets/vehicle_example_image_2.png',
+      'hasAc': true,
+      'amenities': ['AC', 'Reclining', 'Charging'],
       'isDemo': false,
       'tags': [
         {
@@ -211,11 +260,11 @@ class TravellerHomeProvider extends ChangeNotifier {
         },
         {
           'icon': 'Assets/traveller_module/home_assets/seat_icon_1.png',
-          'label': 'Spacious Seats',
+          'label': 'Reclining',
         },
       ],
       'featureIcon': 'Assets/traveller_module/images/charging_icon_1.png',
-      'feature': 'USB Ports onboard',
+      'feature': 'Charging',
     },
     const {
       'vehicle_id': 'cat_bus_02',
@@ -226,6 +275,10 @@ class TravellerHomeProvider extends ChangeNotifier {
       'rating': '4.7',
       'reviews': '(210)',
       'image': 'Assets/traveller_module/home_assets/vehicle_example_image_3.png',
+      'exteriorPhoto':
+          'Assets/traveller_module/home_assets/vehicle_example_image_3.png',
+      'hasAc': true,
+      'amenities': ['AC', 'Reclining', 'Music'],
       'isDemo': false,
       'tags': [
         {
@@ -238,7 +291,7 @@ class TravellerHomeProvider extends ChangeNotifier {
         },
         {
           'icon': 'Assets/traveller_module/home_assets/seat_icon_1.png',
-          'label': 'PushBack Seats',
+          'label': 'Reclining',
         },
       ],
       'featureIcon': 'Assets/traveller_module/home_assets/music_icon_1.png',
@@ -263,6 +316,11 @@ class TravellerHomeProvider extends ChangeNotifier {
       _selectedFuelType != 'Any';
   List<Map<String, dynamic>> get catalogVehicles => _catalogVehicles;
   List<Map<String, dynamic>> get homeVehicles => _homeVehicles;
+  List<CustomerVehicleModel> get homeVehicleModels =>
+      _homeVehicles.map(CustomerVehicleModel.fromMap).toList(growable: false);
+  List<CustomerVehicleModel> get catalogVehicleModels => _catalogVehicles
+      .map(CustomerVehicleModel.fromMap)
+      .toList(growable: false);
 
   /// Normalizes free-text queries and field strings for consistent matching.
   static String normalizeSearchText(String text) {
@@ -350,10 +408,20 @@ class TravellerHomeProvider extends ChangeNotifier {
     applyAdvancedFilters: true,
   );
 
+  List<CustomerVehicleModel> get filteredHomeVehicleModels =>
+      filteredHomeVehicles
+          .map(CustomerVehicleModel.fromMap)
+          .toList(growable: false);
+
   /// Returns vehicles matching [_selectedCatalogCategory], or the full fleet
   /// when no Home category filter is active.
   List<Map<String, dynamic>> get filteredCatalogVehicles =>
       filterVehiclesByCategory(_selectedCatalogCategory);
+
+  List<CustomerVehicleModel> get filteredCatalogVehicleModels =>
+      filteredCatalogVehicles
+          .map(CustomerVehicleModel.fromMap)
+          .toList(growable: false);
 
   /// Returns vehicles matching [category] and any active advanced filters.
   List<Map<String, dynamic>> filterVehiclesByCategory(String? category) {
@@ -362,6 +430,29 @@ class TravellerHomeProvider extends ChangeNotifier {
       category: category,
       applyAdvancedFilters: true,
     );
+  }
+
+  List<CustomerVehicleModel> filterVehicleModelsByCategory(String? category) {
+    return filterVehiclesByCategory(category)
+        .map(CustomerVehicleModel.fromMap)
+        .toList(growable: false);
+  }
+
+  /// Resolves a known [CustomerVehicleModel] by exact `vehicle_id` / `id` from
+  /// Home or Catalog inventories without matching by free-text titles.
+  CustomerVehicleModel? findVehicleById(String? vehicleId) {
+    final trimmed = (vehicleId ?? '').trim();
+    if (trimmed.isEmpty) return null;
+    for (final item in <Map<String, dynamic>>[
+      ..._catalogVehicles,
+      ..._homeVehicles,
+    ]) {
+      final itemId = (item['vehicle_id'] ?? item['id'])?.toString().trim();
+      if (itemId == trimmed) {
+        return CustomerVehicleModel.fromMap(item);
+      }
+    }
+    return null;
   }
 
   /// Reusable filtering pipeline shared across Home vehicles and Vehicle
@@ -410,10 +501,18 @@ class TravellerHomeProvider extends ChangeNotifier {
     final searchableValues = <String>[];
     for (final key in const [
       'title',
+      'vehicleName',
+      'vehicle_name',
       'category',
       'ownerVehicleType',
       'vehicle_type',
       'vehicleType',
+      'regNumber',
+      'reg_number',
+      'fuelType',
+      'fuel_type',
+      'acFacilityType',
+      'ac_facility_type',
       'feature',
       'description',
     ]) {
@@ -424,6 +523,22 @@ class TravellerHomeProvider extends ChangeNotifier {
     }
     if (resolvedCategory != null) {
       searchableValues.add(resolvedCategory);
+    }
+
+    for (final listKey in const [
+      'serviceAreas',
+      'service_areas',
+      'tripTypes',
+      'trip_types',
+    ]) {
+      final listVal = item[listKey];
+      if (listVal is List) {
+        for (final entry in listVal) {
+          if (entry is String && entry.trim().isNotEmpty) {
+            searchableValues.add(entry);
+          }
+        }
+      }
     }
 
     final tags = item['tags'];
@@ -585,10 +700,10 @@ class TravellerHomeProvider extends ChangeNotifier {
     final aliases = <String>[req];
     if (req == 'air conditioned') {
       aliases.add('ac');
-    } else if (req == 'charging points') {
-      aliases.addAll(const ['usb ports onboard', 'charging']);
-    } else if (req == 'pushback seats') {
-      aliases.addAll(const ['push back seats', 'reclining']);
+    } else if (req == 'charging' || req == 'charging points') {
+      aliases.addAll(const ['charging', 'charging points', 'usb ports onboard']);
+    } else if (req == 'reclining' || req == 'pushback seats') {
+      aliases.addAll(const ['reclining', 'pushback seats', 'push back seats']);
     } else if (req == 'wi-fi') {
       aliases.add('wifi');
     }

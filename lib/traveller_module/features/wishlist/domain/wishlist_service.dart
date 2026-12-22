@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
 
 class WishlistItem {
   final String title;
@@ -6,13 +7,15 @@ class WishlistItem {
   final String rating;
   final String subtitle;
   final String specs;
+  final CustomerVehicleModel? vehicle;
 
   const WishlistItem({
     required this.title,
     required this.imageAsset,
     required this.rating,
     required this.subtitle,
-    this.specs = 'Air Conditioned · Pushback Seats · Luggage Space',
+    this.specs = 'Air Conditioned · Reclining · Luggage Space',
+    this.vehicle,
   });
 }
 

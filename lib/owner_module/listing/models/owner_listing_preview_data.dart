@@ -77,7 +77,6 @@ class OwnerListingPreviewData {
     'AC',
     'Reclining',
     'Music',
-    'Luggage',
     'TV',
     'Wi-Fi',
     'Charging',
@@ -178,13 +177,21 @@ class OwnerListingPreviewData {
     return null;
   }
 
-  /// Combined amenities to render, omitting `'Others'` whenever sub-amenities
-  /// are present (and never injecting unselected amenities).
+  /// Combined amenities to render, omitting markers (`Others`, `Luggage`) and
+  /// suppressing case-insensitive duplicates while preserving selection order.
   List<String> get displayAmenities {
-    final combined = <String>[
-      ...selectedAmenities.where((a) => a.trim().toLowerCase() != 'others'),
-      ...otherAmenities,
-    ];
+    final seen = <String>{};
+    final combined = <String>[];
+    for (final raw in <String>[...selectedAmenities, ...otherAmenities]) {
+      final trimmed = raw.trim();
+      final lower = trimmed.toLowerCase();
+      if (trimmed.isEmpty || lower == 'others' || lower == 'luggage') {
+        continue;
+      }
+      if (seen.add(lower)) {
+        combined.add(trimmed);
+      }
+    }
     return List<String>.unmodifiable(combined);
   }
 
@@ -208,7 +215,8 @@ class OwnerListingPreviewData {
     final String? normalizedName = trimmedName.isEmpty ? null : trimmedName;
 
     final trimmedReg = regNumber.trim();
-    final String? normalizedReg = trimmedReg.isEmpty ? null : trimmedReg;
+    final String? normalizedReg =
+        trimmedReg.isEmpty ? null : trimmedReg.toUpperCase();
 
     final trimmedSeats = provider.seatingCapacity.trim();
     final String? normalizedSeats =
@@ -218,8 +226,12 @@ class OwnerListingPreviewData {
     final String? normalizedYear = trimmedYear.isEmpty ? null : trimmedYear;
 
     final trimmedLuggage = provider.luggageSpace.trim();
-    final String? normalizedLuggage =
-        trimmedLuggage.isEmpty ? null : trimmedLuggage;
+    final String? normalizedLuggageKey = provider.normalizedLuggageSpace;
+    final String? normalizedLuggage = normalizedLuggageKey == 'yes'
+        ? 'Yes'
+        : (normalizedLuggageKey == 'no'
+            ? 'No'
+            : (trimmedLuggage.isEmpty ? null : trimmedLuggage));
 
     final String resolvedFuel = provider.resolvedFuelType;
     final String resolvedConfig = provider.resolvedSeatingConfiguration;
@@ -238,10 +250,12 @@ class OwnerListingPreviewData {
         label: label.isEmpty ? 'Photo' : label,
         pathOrUrl: path,
       );
-      final lowerLabel = label.toLowerCase();
-      if (lowerLabel == 'exterior' && exterior == null) {
+      final slot = OwnerVehicleListingProvider.slotForPhoto(raw);
+      if (slot == OwnerVehicleListingProvider.exteriorPhotoSlot &&
+          exterior == null) {
         exterior = photo;
-      } else if (lowerLabel == 'interior' && interior == null) {
+      } else if (slot == OwnerVehicleListingProvider.interiorPhotoSlot &&
+          interior == null) {
         interior = photo;
       } else {
         additional.add(photo);
@@ -250,9 +264,12 @@ class OwnerListingPreviewData {
 
     final List<String> coreSelected = <String>[];
     final List<String> extraSelected = <String>[];
+    final Set<String> seenAmenities = <String>{};
     for (final amenity in provider.selectedAmenities) {
       final trimmed = amenity.trim();
-      if (trimmed.isEmpty || trimmed.toLowerCase() == 'others') continue;
+      final lower = trimmed.toLowerCase();
+      if (trimmed.isEmpty || lower == 'others' || lower == 'luggage') continue;
+      if (!seenAmenities.add(lower)) continue;
       if (coreAmenityKeys.contains(trimmed)) {
         coreSelected.add(trimmed);
       } else {
@@ -290,17 +307,43 @@ class OwnerListingPreviewData {
       selectedAmenities: List<String>.unmodifiable(coreSelected),
       otherAmenities: List<String>.unmodifiable(extraSelected),
       serviceAreas: List<String>.unmodifiable(
-        provider.serviceDistricts
-            .map((e) => e.trim())
-            .where((e) => e.isNotEmpty),
+        () {
+          final seenAreas = <String>{};
+          final uniqueAreas = <String>[];
+          for (final rawArea in provider.serviceDistricts) {
+            final cleaned = OwnerVehicleListingProvider.normalizeServiceAreaLabel(
+              rawArea,
+            );
+            if (cleaned.isEmpty) continue;
+            if (seenAreas.add(cleaned.toLowerCase())) {
+              uniqueAreas.add(cleaned);
+            }
+          }
+          return uniqueAreas;
+        }(),
       ),
       selectedTripTypes: List<String>.unmodifiable(
-        provider.selectedTripTypes
-            .map((e) => e.trim())
-            .where((e) => e.isNotEmpty),
+        () {
+          const canonicalOrder = <String>[
+            'One Way',
+            'Round Trip',
+            'Local Trip',
+            'Outstation',
+          ];
+          final cleaned = provider.selectedTripTypes
+              .map((e) => e.trim())
+              .where((e) => e.isNotEmpty)
+              .toList(growable: false);
+          final ordered = <String>[
+            ...canonicalOrder.where(cleaned.contains),
+            ...cleaned.where((t) => !canonicalOrder.contains(t)),
+          ];
+          return ordered;
+        }(),
       ),
       documents: Map<String, OwnerListingPreviewDocument>.unmodifiable(docs),
       confirmedAccuracy: provider.confirmedAccuracy,
+      description: provider.normalizedVehicleDescription,
       fuelType: resolvedFuel.isEmpty ? null : resolvedFuel,
       sleeperType: resolvedConfig.isEmpty ? null : resolvedConfig,
       seatingLayout: resolvedLayout.isEmpty ? null : resolvedLayout,

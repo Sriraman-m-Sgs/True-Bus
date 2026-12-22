@@ -3,7 +3,9 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:true_travels/traveller_module/features/booking/presentation/booking_details_screen.dart';
 import 'package:true_travels/traveller_module/features/enquiries/providers/enquiry_provider.dart';
+import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
 import 'package:true_travels/traveller_module/features/vehicles/presentation/vehicle_details_screen.dart';
+import 'package:true_travels/traveller_module/home_screen/providers/traveller_home_provider.dart';
 import 'package:true_travels/utils/screen_util.dart';
 
 export 'package:true_travels/traveller_module/features/enquiries/providers/enquiry_provider.dart'
@@ -323,13 +325,36 @@ class _MyEnquiryScreenState extends State<MyEnquiryScreen> {
           ),
         );
       } else {
+        CustomerVehicleModel? linkedVehicle = item.vehicle;
+        if (linkedVehicle == null &&
+            item.vehicleId != null &&
+            item.vehicleId!.trim().isNotEmpty) {
+          try {
+            linkedVehicle = Provider.of<TravellerHomeProvider>(
+              context,
+              listen: false,
+            ).findVehicleById(item.vehicleId);
+          } on ProviderNotFoundException {
+            linkedVehicle = null;
+          }
+        }
         Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (context) => VehicleDetailsScreen(
-              initialTitle: item.title,
-              initialRating: item.rating.toStringAsFixed(1),
-            ),
+            builder: (context) => linkedVehicle != null
+                ? VehicleDetailsScreen(
+                    vehicle: linkedVehicle,
+                    initialTitle: linkedVehicle.vehicleName.isNotEmpty
+                        ? linkedVehicle.vehicleName
+                        : item.title,
+                    initialRating:
+                        linkedVehicle.rating ?? item.rating.toStringAsFixed(1),
+                    initialImage: linkedVehicle.primaryPhoto ?? item.imageAsset,
+                  )
+                : VehicleDetailsScreen(
+                    initialTitle: item.title,
+                    initialRating: item.rating.toStringAsFixed(1),
+                  ),
           ),
         );
       }
@@ -368,12 +393,12 @@ class _MyEnquiryScreenState extends State<MyEnquiryScreen> {
                 children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular((12).r),
-                    child: Image.asset(
-                      item.imageAsset,
+                    child: CustomerVehicleModel.buildPhotoWidget(
+                      item.vehicle?.primaryPhoto ?? item.imageAsset,
                       width: (145).w,
                       height: (165).h,
                       fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) => Container(
+                      errorBuilder: () => Container(
                         width: (100).w,
                         height: (115).h,
                         color: const Color(0xFFF1F5F9),

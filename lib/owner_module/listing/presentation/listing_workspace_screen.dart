@@ -676,7 +676,7 @@ class _AddVehicleWizardSheetState extends State<_AddVehicleWizardSheet> {
   bool _isLocal = true;
   bool _isOutstation = true;
   bool _hasAc = true;
-  bool _hasPushback = true;
+  bool _hasReclining = true;
   final bool _hasAudio = true;
 
   // Step 3 Controllers
@@ -752,8 +752,8 @@ class _AddVehicleWizardSheetState extends State<_AddVehicleWizardSheet> {
 
     final List<String> amenities = [];
     if (_hasAc) amenities.add('AC');
-    if (_hasPushback) amenities.add('Pushback Seats');
-    if (_hasAudio) amenities.add('Audio System');
+    if (_hasReclining) amenities.add('Reclining');
+    if (_hasAudio) amenities.add('Music');
 
     await context.read<OwnerVehicleListingProvider>().submitWorkspaceListing(
       name: _makeModelCtrl.text.trim(),
@@ -1037,9 +1037,9 @@ class _AddVehicleWizardSheetState extends State<_AddVehicleWizardSheet> {
           onChanged: (v) => setState(() => _hasAc = v),
         ),
         SwitchListTile(
-          title: const Text('Pushback Seats'),
-          value: _hasPushback,
-          onChanged: (v) => setState(() => _hasPushback = v),
+          title: const Text('Reclining'),
+          value: _hasReclining,
+          onChanged: (v) => setState(() => _hasReclining = v),
         ),
       ],
     );

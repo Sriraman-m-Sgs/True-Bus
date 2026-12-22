@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:true_travels/traveller_module/features/enquiries/presentation/my_enquiry_screen.dart';
 import 'package:true_travels/traveller_module/features/profile/presentation/profile_screen.dart';
+import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
 import 'package:true_travels/traveller_module/features/vehicles/presentation/vehicle_catalog_screen.dart';
 import 'package:true_travels/traveller_module/features/vehicles/presentation/vehicle_details_screen.dart';
 import 'package:true_travels/traveller_module/home_screen/providers/traveller_home_provider.dart';
@@ -699,24 +700,54 @@ class _HomeScreenState extends State<HomeScreen> {
                 children: [
                   for (int i = 0; i < vehicles.length; i++) ...[
                     if (i > 0) SizedBox(width: (15).w),
-                    _buildFigmaVehicleCard(
-                      imageAsset: (vehicles[i]['image'] as String?) ?? '',
-                      title: (vehicles[i]['title'] as String?) ?? '',
-                      rating: (vehicles[i]['rating'] as String?) ?? '4.5',
-                      subtitle:
-                          (vehicles[i]['subtitle'] as String?) ??
-                          (vehicles[i]['description'] as String?) ??
-                          'Comfortable group travel for every journey...',
-                      isDemo: vehicles[i]['isDemo'] == true,
-                      vehicleCategory: vehicles[i]['category'] as String?,
-                      seatingCapacity: vehicles[i]['seatingCapacity'] as int?,
-                      amenities: (vehicles[i]['amenities'] as List?)
-                          ?.map((e) => e.toString())
-                          .toList(growable: false),
-                      features: ((vehicles[i]['features'] as List?) ?? const [])
-                          .whereType<Map>()
-                          .map((f) => Map<String, String>.from(f))
-                          .toList(growable: false),
+                    Builder(
+                      builder: (context) {
+                        final vehicleModel = CustomerVehicleModel.fromMap(
+                          vehicles[i],
+                        );
+                        final resolvedTitle =
+                            vehicleModel.vehicleName.isNotEmpty
+                                ? vehicleModel.vehicleName
+                                : ((vehicles[i]['title'] as String?) ?? '');
+                        final resolvedImage = vehicleModel.primaryPhoto ??
+                            ((vehicles[i]['image'] as String?) ?? '');
+                        final resolvedRating = vehicleModel.rating ??
+                            ((vehicles[i]['rating'] as String?) ?? '4.5');
+                        final resolvedSubtitle = vehicleModel.description ??
+                            (vehicles[i]['subtitle'] as String?) ??
+                            'Comfortable group travel for every journey...';
+                        final rawFeatures = ((vehicles[i]['features'] as List?) ??
+                                const [])
+                            .whereType<Map>()
+                            .map((f) => Map<String, String>.from(f))
+                            .toList(growable: false);
+                        final resolvedFeatures = rawFeatures.isNotEmpty
+                            ? rawFeatures
+                            : vehicleModel.amenities
+                                .take(4)
+                                .map(
+                                  (a) => <String, String>{
+                                    'icon': '',
+                                    'name': a,
+                                  },
+                                )
+                                .toList(growable: false);
+
+                        return _buildFigmaVehicleCard(
+                          vehicle: vehicleModel,
+                          imageAsset: resolvedImage,
+                          title: resolvedTitle,
+                          rating: resolvedRating,
+                          subtitle: resolvedSubtitle,
+                          isDemo: vehicleModel.isDemo,
+                          vehicleCategory: vehicleModel.category,
+                          seatingCapacity: vehicleModel.seatingCapacity,
+                          amenities: vehicleModel.hasExplicitAmenities
+                              ? vehicleModel.amenities
+                              : null,
+                          features: resolvedFeatures,
+                        );
+                      },
                     ),
                   ],
                 ],
@@ -815,6 +846,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Vehicle Card matching Figma layout with features and View Details button (matching Frame 2147228847)
   Widget _buildFigmaVehicleCard({
+    CustomerVehicleModel? vehicle,
     required String imageAsset,
     required String title,
     required String rating,
@@ -825,17 +857,21 @@ class _HomeScreenState extends State<HomeScreen> {
     int? seatingCapacity,
     List<String>? amenities,
   }) {
+    final String displayImage = vehicle?.primaryPhoto ?? imageAsset;
+
     void openVehicleDetails() {
       Navigator.of(context).push(
         MaterialPageRoute(
           builder: (context) => VehicleDetailsScreen(
+            vehicle: vehicle,
             initialTitle: title,
             initialRating: rating,
-            initialImage: imageAsset,
+            initialImage: displayImage,
             isDemo: isDemo,
             vehicleCategory: vehicleCategory,
             seatingCapacity: seatingCapacity,
-            initialDescription: isDemo ? subtitle : null,
+            initialDescription:
+                vehicle?.description ?? (isDemo ? subtitle : null),
             initialAmenities: amenities,
           ),
         ),
@@ -884,10 +920,10 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  Image.asset(
-                    imageAsset,
+                  CustomerVehicleModel.buildPhotoWidget(
+                    displayImage,
                     fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) => Container(
+                    errorBuilder: () => Container(
                       color: const Color(0xFFF0F4F8),
                       child: Icon(
                         Icons.directions_bus_rounded,
@@ -966,9 +1002,10 @@ class _HomeScreenState extends State<HomeScreen> {
                             wishlistProvider.toggle(
                               WishlistItem(
                                 title: title,
-                                imageAsset: imageAsset,
+                                imageAsset: displayImage,
                                 rating: rating,
                                 subtitle: subtitle,
+                                vehicle: vehicle,
                               ),
                             );
                             ScaffoldMessenger.of(context).showSnackBar(
@@ -1244,18 +1281,25 @@ class _HomeScreenState extends State<HomeScreen> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Image.asset(
-          iconAsset,
-          width: (13.5).w,
-          height: (13.5).w,
-          fit: BoxFit.contain,
-          color: const Color(0xFF00A3B4),
-          errorBuilder: (context, error, stackTrace) => Icon(
+        if (iconAsset.trim().isNotEmpty)
+          Image.asset(
+            iconAsset,
+            width: (13.5).w,
+            height: (13.5).w,
+            fit: BoxFit.contain,
+            color: const Color(0xFF00A3B4),
+            errorBuilder: (context, error, stackTrace) => Icon(
+              Icons.check_circle_outline,
+              size: (13.5).sp,
+              color: const Color(0xFF00A3B4),
+            ),
+          )
+        else
+          Icon(
             Icons.check_circle_outline,
             size: (13.5).sp,
             color: const Color(0xFF00A3B4),
           ),
-        ),
         SizedBox(width: (5).w),
         Expanded(
           child: Text(
@@ -2102,8 +2146,8 @@ class _HomeScreenState extends State<HomeScreen> {
                             children: [
                               'All',
                               'Air Conditioned',
-                              'Pushback Seats',
-                              'Charging Points',
+                              'Reclining',
+                              'Charging',
                               'Luggage Space',
                               'Wi-Fi',
                             ].map((amenity) {

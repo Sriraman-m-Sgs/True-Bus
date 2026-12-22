@@ -1,0 +1,492 @@
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:true_travels/features/auth/providers/auth_provider.dart';
+import 'package:true_travels/features/common/providers/profile_provider.dart';
+import 'package:true_travels/features/common/providers/theme_provider.dart';
+import 'package:true_travels/owner_module/listing/models/owner_listing_preview_data.dart';
+import 'package:true_travels/owner_module/listing/presentation/owner_listing_preview_screen.dart';
+import 'package:true_travels/owner_module/listing/providers/owner_vehicle_listing_provider.dart';
+import 'package:true_travels/traveller_module/features/booking/providers/booking_provider.dart';
+import 'package:true_travels/traveller_module/features/enquiries/providers/enquiry_provider.dart';
+import 'package:true_travels/traveller_module/features/vehicles/presentation/vehicle_catalog_screen.dart';
+import 'package:true_travels/traveller_module/features/wishlist/providers/wishlist_provider.dart';
+import 'package:true_travels/traveller_module/home_screen/home_screen.dart';
+import 'package:true_travels/traveller_module/home_screen/providers/traveller_home_provider.dart';
+import 'package:true_travels/utils/app_theme.dart';
+import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
+import 'package:true_travels/traveller_module/features/vehicles/presentation/vehicle_details_screen.dart';
+import '../../helpers/test_helpers.dart';
+import '../../helpers/test_fixtures.dart';
+
+void main() {
+  testWidgets(
+    'VehicleDetailsScreen renders overview, specs, amenities, and book button',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      FlutterSecureStorage.setMockInitialValues({});
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        FlutterSecureStorage.setMockInitialValues({});
+      });
+
+      await tester.pumpWidget(
+        wrapWithProviders(
+          const MaterialApp(
+            home: VehicleDetailsScreen(
+              initialTitle: 'Luxury Tourist Bus',
+              initialRating: '4.8',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Verify AppBar title
+      expect(find.text('Vehicle Details'), findsOneWidget);
+
+      // Verify Vehicle Title and Specs
+      expect(find.text('Luxury Tourist Bus'), findsOneWidget);
+      expect(find.text('49 Seater'), findsOneWidget);
+      expect(find.text('Tourist Bus'), findsOneWidget);
+      expect(find.text('2023 Model'), findsOneWidget);
+
+      // Verify Book Now button navigates to BookingScreen
+      expect(find.text('Book Now'), findsOneWidget);
+      await tester.tap(find.text('Book Now'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Booking'), findsOneWidget);
+      expect(find.text('Plan your group trip'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'VehicleDetailsScreen renders Tempo Traveller details and specs correctly',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      FlutterSecureStorage.setMockInitialValues({});
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        FlutterSecureStorage.setMockInitialValues({});
+      });
+
+      await tester.pumpWidget(
+        wrapWithProviders(
+          const MaterialApp(
+            home: VehicleDetailsScreen(
+              initialTitle: 'Tempo Traveller',
+              initialImage: 'Assets/traveller_module/home_assets/traveler_example_image_1.png',
+              initialRating: '4.7',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Verify AppBar title
+      expect(find.text('Vehicle Details'), findsOneWidget);
+
+      // Verify Tempo Title, Price and Specs
+      expect(find.text('Tempo Traveller'), findsOneWidget);
+      expect(find.text('Per Day ₹10,500'), findsOneWidget);
+      expect(find.text('30 Seater'), findsOneWidget);
+      expect(find.text('Tempo'), findsOneWidget);
+      expect(find.text('Tempo Information'), findsOneWidget);
+      expect(find.text('Temple Tours'), findsOneWidget);
+      expect(find.text('Tamil Nadu (All India Valid)'), findsOneWidget);
+
+      // Verify Book Now button navigates to BookingScreen
+      expect(find.text('Book Now'), findsOneWidget);
+      await tester.tap(find.text('Book Now'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Booking'), findsOneWidget);
+      expect(find.text('30 Seater · 1 + 1 Executive'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'VehicleDetailsScreen dynamically renders ordered asset + local-file gallery, Owner-aligned amenities without aliases, empty amenities, service areas, trip types, and specs',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      FlutterSecureStorage.setMockInitialValues({});
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        FlutterSecureStorage.setMockInitialValues({});
+      });
+
+      final tempDir = Directory.systemTemp.createTempSync('tb_customer_gallery_');
+      addTearDown(() {
+        if (tempDir.existsSync()) {
+          tempDir.deleteSync(recursive: true);
+        }
+      });
+      final localExtraFile = File('${tempDir.path}/extra_view.png');
+      localExtraFile.writeAsBytesSync(kValidPngBytes);
+
+      final vehicle = CustomerVehicleModel(
+        vehicleId: 'cust_dyn_01',
+        vehicleName: 'Scania Touring Coach',
+        vehicleType: 'Luxury Bus',
+        category: 'Bus',
+        regNumber: 'TN 37 ZZ 1122',
+        seatingCapacity: 40,
+        mfgYear: 2024,
+        luggageSpace: 'Yes',
+        fuelType: 'Diesel',
+        seatingConfiguration: 'Seater',
+        seatingLayout: '2+2',
+        hasAc: true,
+        acFacilityType: 'Single Chiller',
+        amenities: const [
+          'AC',
+          'Reclining',
+          'Music',
+          'Water Bottle Holder',
+          'Charging',
+          'GPS Tracker',
+          'Solar Roof',
+        ],
+        exteriorPhoto: 'Assets/traveller_module/images/bus_example_1.png',
+        interiorPhoto: 'Assets/traveller_module/images/bus_example_2.png',
+        additionalPhotos: [localExtraFile.path],
+        serviceAreas: const ['Coimbatore', 'Ooty', 'Madurai'],
+        tripTypes: const ['One Way', 'Outstation'],
+        rating: '4.9',
+        description: 'Custom dynamic bus listing.',
+      );
+
+      await tester.pumpWidget(
+        wrapWithProviders(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: VehicleDetailsScreen(vehicle: vehicle),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Gallery: 3 ordered thumbnails (asset exterior, asset interior, local file additional)
+      expect(find.byKey(const ValueKey('customer_details_thumbnail_0')), findsOneWidget);
+      expect(find.byKey(const ValueKey('customer_details_thumbnail_1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('customer_details_thumbnail_2')), findsOneWidget);
+      expect(find.byKey(const ValueKey('customer_details_thumbnail_3')), findsNothing);
+
+      // Verify local file image widget renders for additional thumbnail
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is Image && w.image is FileImage && (w.image as FileImage).file.path == localExtraFile.path,
+        ),
+        findsOneWidget,
+      );
+
+      // Select local-file thumbnail -> updates featured hero to FileImage & shows Main Image reset
+      await tester.tap(find.byKey(const ValueKey('customer_details_thumbnail_2')));
+      await tester.pumpAndSettle();
+      expect(find.text('Main Image'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is Image && w.image is FileImage && (w.image as FileImage).file.path == localExtraFile.path,
+        ),
+        findsNWidgets(2),
+      );
+      await tester.tap(find.text('Main Image'));
+      await tester.pumpAndSettle();
+      expect(find.text('Main Image'), findsNothing);
+
+      // Specs verification
+      expect(find.text('Scania Touring Coach'), findsOneWidget);
+      expect(find.text('TN 37 ZZ 1122'), findsWidgets);
+      expect(find.text('40 Seater'), findsOneWidget);
+      expect(find.text('Luxury Bus'), findsOneWidget);
+      expect(find.text('2024 Model'), findsOneWidget);
+      expect(find.text('Single Chiller'), findsOneWidget);
+      expect(find.text('Seater'), findsOneWidget);
+      expect(find.text('2+2'), findsOneWidget);
+      expect(find.text('Diesel'), findsOneWidget);
+      expect(find.text('Yes'), findsOneWidget);
+
+      // Service Areas & Trip Types
+      expect(find.text('Service Areas'), findsOneWidget);
+      expect(find.text('Coimbatore'), findsOneWidget);
+      expect(find.text('Ooty'), findsOneWidget);
+      expect(find.text('Madurai'), findsOneWidget);
+      expect(find.text('Trip Types'), findsOneWidget);
+      expect(find.text('One Way'), findsOneWidget);
+      expect(find.text('Outstation'), findsOneWidget);
+      expect(find.text('Round Trip'), findsNothing);
+      expect(find.text('Local Trip'), findsNothing);
+
+      // Dynamic Amenities without invented aliases
+      expect(find.text('Reclining'), findsWidgets);
+      expect(find.text('Music'), findsWidgets);
+      expect(find.text('Water Bottle Holder'), findsWidgets);
+      expect(find.text('Charging'), findsWidgets);
+      expect(find.text('GPS Tracker'), findsWidgets);
+      expect(find.text('Solar Roof'), findsWidgets);
+      expect(find.text('LED TV Audio'), findsNothing);
+      expect(find.text('Water Bottles'), findsNothing);
+      expect(find.text('USB Charging'), findsNothing);
+      expect(find.text('Pushback Seats'), findsNothing);
+
+      // Empty amenities & single-photo gallery handling (no thumbnails, no fake amenities)
+      final emptyVehicle = CustomerVehicleModel(
+        vehicleName: 'Basic Minibus',
+        vehicleType: 'Luxury Bus',
+        category: 'Bus',
+        amenities: const [],
+        exteriorPhoto: 'Assets/traveller_module/images/bus_example_1.png',
+        serviceAreas: const [],
+        tripTypes: const [],
+      );
+      await tester.pumpWidget(
+        wrapWithProviders(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: VehicleDetailsScreen(vehicle: emptyVehicle),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('customer_details_thumbnail_0')), findsNothing);
+      expect(find.text('No amenities listed'), findsOneWidget);
+      expect(find.text('LED TV Audio'), findsNothing);
+      expect(find.text('Service Areas'), findsOneWidget);
+      expect(find.text('Trip Types'), findsOneWidget);
+      expect(find.text('Not specified'), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'Topic 1.3 Owner-to-Customer specifications and Home/Catalog/Details consistency verify all 8 specs, AC independence, Luggage separation, and unconfirmed Suitable For behavior',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      FlutterSecureStorage.setMockInitialValues({});
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        FlutterSecureStorage.setMockInitialValues({});
+      });
+
+      // 1. Owner Listing Provider -> Step 1->2->3->1 -> Preview -> CustomerVehicleModel -> VehicleDetailsScreen
+      final ownerProvider = OwnerVehicleListingProvider();
+      addTearDown(ownerProvider.dispose);
+      ownerProvider.setVehicleType('Luxury Bus');
+      ownerProvider.setSeatingCapacity('45 Seats');
+      ownerProvider.setMfgYear('2024');
+      ownerProvider.setLuggageSpace('yEs');
+      ownerProvider.setFuelType('Diesel');
+      ownerProvider.setSeatingConfiguration('Sleeper');
+      ownerProvider.setSeatingLayout('2+1');
+      ownerProvider.confirmAcFacilitySelection(facilityType: 'Dual Chiller');
+      ownerProvider.toggleAmenity('Music');
+      ownerProvider.toggleAmenity('TV');
+      ownerProvider.toggleAmenity('Charging');
+
+      ownerProvider.setCurrentStep(2);
+      ownerProvider.setCurrentStep(3);
+      ownerProvider.setCurrentStep(1);
+
+      final previewOn = OwnerListingPreviewData.fromListingState(
+        ownerProvider,
+        vehicleName: 'Volvo B11R Coach',
+        regNumber: 'tn 38 zz 9012',
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: OwnerListingPreviewScreen(data: previewOn),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Volvo B11R Coach'), findsOneWidget);
+      expect(find.text('TN 38 ZZ 9012'), findsWidgets);
+      expect(find.text('45 Seater'), findsOneWidget);
+      expect(find.text('2024 Model'), findsOneWidget);
+      expect(find.text('Yes'), findsOneWidget);
+      expect(find.text('Sleeper'), findsOneWidget);
+      expect(find.text('2+1'), findsOneWidget);
+      expect(find.text('Diesel'), findsOneWidget);
+      expect(find.text('AC Facility'), findsOneWidget);
+      expect(find.text('Available'), findsOneWidget);
+      expect(find.text('AC Facility Type'), findsOneWidget);
+      expect(find.text('Dual Chiller'), findsOneWidget);
+      expect(find.text('Suitable For'), findsNothing);
+
+      final customerOn = CustomerVehicleModel.fromOwnerPreview(previewOn);
+      await tester.pumpWidget(
+        wrapWithProviders(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: VehicleDetailsScreen(vehicle: customerOn),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('TN 38 ZZ 9012'), findsWidgets);
+      expect(find.text('45 Seater'), findsOneWidget);
+      expect(find.text('2024 Model'), findsOneWidget);
+      expect(find.text('Sleeper'), findsOneWidget);
+      expect(find.text('2+1'), findsOneWidget);
+      expect(find.text('Diesel'), findsOneWidget);
+      expect(find.text('Yes'), findsOneWidget);
+      expect(find.text('AC Facility'), findsOneWidget);
+      expect(find.text('Available'), findsOneWidget);
+      expect(find.text('AC Facility Type'), findsOneWidget);
+      expect(find.text('Dual Chiller'), findsOneWidget);
+      expect(find.text('Suitable For'), findsNothing);
+
+      // Deselect AC -> Preview & Details both show 'No' for AC Facility and omit 'Dual Chiller'
+      ownerProvider.toggleAmenity('AC');
+      final previewOff = OwnerListingPreviewData.fromListingState(
+        ownerProvider,
+        vehicleName: 'Volvo B11R Coach',
+        regNumber: 'tn 38 zz 9012',
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: OwnerListingPreviewScreen(data: previewOff),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('AC Facility'), findsOneWidget);
+      expect(find.text('No'), findsOneWidget);
+      expect(find.text('Dual Chiller'), findsNothing);
+
+      final customerOff = CustomerVehicleModel.fromOwnerPreview(previewOff);
+      await tester.pumpWidget(
+        wrapWithProviders(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: VehicleDetailsScreen(vehicle: customerOff),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('AC Facility'), findsOneWidget);
+      expect(find.text('No'), findsOneWidget);
+      expect(find.text('Dual Chiller'), findsNothing);
+
+      // 2. Same vehicle displayed consistently across Home -> Details and Catalog -> Details
+      final sharedVehicleMap = <String, dynamic>{
+        'vehicle_id': 'sync_bus_01',
+        'title': 'Mercedes Intercity',
+        'ownerVehicleType': 'Luxury Bus',
+        'category': 'Bus',
+        'reg_number': 'tn 01 aa 4321',
+        'seatingCapacity': 40,
+        'mfgYear': 2025,
+        'luggage_space': 'yes',
+        'fuelType': 'Diesel',
+        'seatingConfiguration': 'Semi-Sleeper',
+        'seatingLayout': '2+2',
+        'hasAc': true,
+        'acFacilityType': 'Single Chiller',
+        'rating': '4.8',
+        'exteriorPhoto': 'Assets/traveller_module/images/bus_example_1.png',
+        'amenities': ['AC', 'Reclining', 'Charging', 'Music', 'TV'],
+        'serviceAreas': ['Coimbatore'],
+        'tripTypes': ['Outstation'],
+      };
+
+      final homeProvider = TravellerHomeProvider();
+      addTearDown(homeProvider.dispose);
+      homeProvider.setHomeVehicles([sharedVehicleMap]);
+      homeProvider.setCatalogVehicles([sharedVehicleMap]);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<AuthProvider>(create: (_) => AuthProvider()),
+            ChangeNotifierProvider<ThemeProvider>(create: (_) => ThemeProvider()),
+            ChangeNotifierProvider<ProfileProvider>(create: (_) => ProfileProvider()),
+            ChangeNotifierProvider<WishlistProvider>(create: (_) => WishlistProvider()),
+            ChangeNotifierProvider<TravellerHomeProvider>.value(value: homeProvider),
+            ChangeNotifierProvider<EnquiryProvider>(create: (_) => EnquiryProvider()),
+            ChangeNotifierProvider<BookingProvider>(create: (_) => BookingProvider()),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: const HomeScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Mercedes Intercity'));
+      await tester.tap(find.text('Mercedes Intercity'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(VehicleDetailsScreen), findsOneWidget);
+      expect(find.text('TN 01 AA 4321'), findsWidgets);
+      expect(find.text('40 Seater'), findsOneWidget);
+      expect(find.text('2025 Model'), findsOneWidget);
+      expect(find.text('Semi-Sleeper'), findsOneWidget);
+      expect(find.text('2+2'), findsOneWidget);
+      expect(find.text('Diesel'), findsOneWidget);
+      expect(find.text('Yes'), findsOneWidget);
+      expect(find.text('Single Chiller'), findsOneWidget);
+      expect(find.text('Suitable For'), findsNothing);
+
+      Navigator.of(tester.element(find.byType(VehicleDetailsScreen))).pop();
+      await tester.pumpAndSettle();
+
+      // Switch to Vehicle Catalog tab -> tap same vehicle -> identical specifications
+      await tester.tap(find.byKey(const ValueKey('nav_tab_2')));
+      await tester.pumpAndSettle();
+      expect(find.byType(VehicleCatalogScreen), findsOneWidget);
+
+      await tester.tap(find.text('Mercedes Intercity'));
+      await tester.pumpAndSettle();
+      expect(find.byType(VehicleDetailsScreen), findsOneWidget);
+      expect(find.text('TN 01 AA 4321'), findsWidgets);
+      expect(find.text('40 Seater'), findsOneWidget);
+      expect(find.text('2025 Model'), findsOneWidget);
+      expect(find.text('Semi-Sleeper'), findsOneWidget);
+      expect(find.text('2+2'), findsOneWidget);
+      expect(find.text('Diesel'), findsOneWidget);
+      expect(find.text('Yes'), findsOneWidget);
+      expect(find.text('Single Chiller'), findsOneWidget);
+      expect(find.text('Suitable For'), findsNothing);
+
+      // 3. Missing specification values on structured vehicle do not fabricate placeholders
+      final sparseVehicle = CustomerVehicleModel.fromMap({
+        'vehicle_id': 'sparse_01',
+        'title': 'Bare Chassis Coach',
+        'ownerVehicleType': 'Luxury Bus',
+        'exteriorPhoto': 'Assets/traveller_module/images/bus_example_1.png',
+        'amenities': const <String>[],
+      });
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        wrapWithProviders(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: VehicleDetailsScreen(vehicle: sparseVehicle),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('AC Facility'), findsOneWidget);
+      expect(find.text('No'), findsOneWidget);
+      expect(find.text('Diesel'), findsNothing);
+      expect(find.text('Dual Chiller'), findsNothing);
+      expect(find.text('Suitable For'), findsNothing);
+    },
+  );
+}

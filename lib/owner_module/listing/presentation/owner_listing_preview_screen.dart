@@ -690,39 +690,54 @@ class _OwnerListingPreviewScreenState extends State<OwnerListingPreviewScreen> {
         value: _data.luggageSpace ?? 'Not provided',
         isMuted: _data.luggageSpace == null,
       ),
-      if (_data.hasAcAmenity)
-        _buildInfoGridTile(
-          label: 'AC Facility',
-          valueWidget: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: EdgeInsets.all((2.5).w),
-                decoration: const BoxDecoration(
-                  color: Color(0xFFD7F2F4),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.check_rounded,
-                  size: (11).sp,
-                  color: const Color(0xFF007D56),
-                ),
-              ),
-              SizedBox(width: (5).w),
-              Flexible(
-                child: Text(
-                  'Available',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.poppins(
-                    fontSize: (12).sp,
-                    fontWeight: FontWeight.w700,
-                    color: darkText,
+      _buildInfoGridTile(
+        label: 'AC Facility',
+        valueWidget: _data.hasAcAmenity
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: EdgeInsets.all((2.5).w),
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFD7F2F4),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.check_rounded,
+                      size: (11).sp,
+                      color: const Color(0xFF007D56),
+                    ),
                   ),
+                  SizedBox(width: (5).w),
+                  Flexible(
+                    child: Text(
+                      'Available',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                        fontSize: (12).sp,
+                        fontWeight: FontWeight.w700,
+                        color: darkText,
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            : Text(
+                'No',
+                style: GoogleFonts.poppins(
+                  fontSize: (12.5).sp,
+                  fontWeight: FontWeight.w700,
+                  color: darkText,
                 ),
               ),
-            ],
-          ),
+      ),
+      if (_data.hasAcAmenity &&
+          _data.acFacilityType != null &&
+          _data.acFacilityType!.trim().isNotEmpty)
+        _buildInfoGridTile(
+          label: 'AC Facility Type',
+          value: _data.acFacilityType!.trim(),
         ),
       if (_data.seatingLayout != null && _data.seatingLayout!.trim().isNotEmpty)
         _buildInfoGridTile(
@@ -957,12 +972,16 @@ class _OwnerListingPreviewScreenState extends State<OwnerListingPreviewScreen> {
             color: const Color(0xFF00A88F),
           ),
           SizedBox(width: (6).w),
-          Text(
-            label,
-            style: GoogleFonts.poppins(
-              fontSize: (11.5).sp,
-              fontWeight: FontWeight.w500,
-              color: darkText,
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.poppins(
+                fontSize: (11.5).sp,
+                fontWeight: FontWeight.w500,
+                color: darkText,
+              ),
             ),
           ),
         ],
