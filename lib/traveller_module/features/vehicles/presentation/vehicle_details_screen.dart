@@ -97,6 +97,12 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
 
   bool get _effectiveIsDemo => widget.vehicle?.isDemo ?? widget.isDemo;
 
+  bool get _effectiveIsDocumentsVerified {
+    if (_effectiveIsDemo) return false;
+    if (_hasStructuredVehicle) return widget.vehicle!.isVerifiedListing;
+    return true;
+  }
+
   String get _effectiveTitle {
     final fromModel = widget.vehicle?.vehicleName.trim() ?? '';
     if (fromModel.isNotEmpty) return fromModel;
@@ -169,6 +175,74 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
       }
       return true;
     }).toList(growable: false);
+  }
+
+  static String _normalizeAmenityToken(String label) {
+    return label.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+  }
+
+  static bool _isAcToken(String token) =>
+      token == 'ac' || token == 'air conditioned';
+
+  static bool _isTvToken(String token) =>
+      token == 'tv' ||
+      token == 'led tv' ||
+      token == 'smart tv' ||
+      token == 'television';
+
+  static bool _isWifiToken(String token) =>
+      token == 'wi-fi' ||
+      token == 'wifi' ||
+      token == 'wi fi' ||
+      token == 'wi - fi';
+
+  static bool _isRecliningToken(String token) =>
+      token == 'reclining' ||
+      token == 'reclining seats' ||
+      token == 'pushback seats' ||
+      token == 'push back seats';
+
+  bool get _isAcSelectedForDisplay {
+    if (widget.initialHasAc == false || widget.vehicle?.hasAc == false) {
+      return false;
+    }
+    final List<String>? rawList = widget.initialAmenities != null
+        ? _dedupeStrings(widget.initialAmenities!)
+        : (widget.vehicle != null && widget.vehicle!.hasExplicitAmenities)
+            ? widget.vehicle!.amenities
+            : null;
+    if (rawList != null) {
+      return rawList.any((item) => _isAcToken(_normalizeAmenityToken(item)));
+    }
+    return _effectiveHasAc == true;
+  }
+
+  List<String>? _resolveTopContainerAmenities() {
+    if (!_hasStructuredVehicle && widget.initialAmenities == null) {
+      return null;
+    }
+    final List<String>? rawList = _effectiveAmenities;
+    if (rawList == null) return null;
+
+    final Set<String> tokens = rawList
+        .map(_normalizeAmenityToken)
+        .where((e) => e.isNotEmpty)
+        .toSet();
+
+    final List<String> selectedTop = <String>[];
+    if (_isAcSelectedForDisplay) {
+      selectedTop.add('AC');
+    }
+    if (tokens.any(_isTvToken)) {
+      selectedTop.add('TV');
+    }
+    if (tokens.any(_isWifiToken)) {
+      selectedTop.add('Wi-Fi');
+    }
+    if (tokens.any(_isRecliningToken)) {
+      selectedTop.add('Reclining');
+    }
+    return selectedTop;
   }
 
   List<String>? get _effectiveServiceAreas {
@@ -348,9 +422,14 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
               child: SingleChildScrollView(
                 physics: const ClampingScrollPhysics(),
                 padding: EdgeInsets.only(bottom: (8).h),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: ScreenUtil.isTablet ? 720.0 : double.infinity,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                     // 1. Featured Vehicle Image Carousel with Overlays (Full Width)
                     _buildFeaturedImageSection(),
 
@@ -401,7 +480,9 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                     ),
 
                     SizedBox(height: (30).h),
-                  ],
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -484,14 +565,14 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                 ),
         ),
 
-        // Verified / Demo Pill (Top-Left)
+        // Verified / Demo / Pending Pill (Top-Left)
         Positioned(
           top: (12).h,
           left: (12).w,
           child: Container(
             padding: EdgeInsets.symmetric(horizontal: (10).w, vertical: (5).h),
             decoration: BoxDecoration(
-              color: _effectiveIsDemo
+              color: _effectiveIsDemo || !_effectiveIsDocumentsVerified
                   ? const Color(0xFFF1F5F9)
                   : const Color(0xFFD7F2F4),
               borderRadius: BorderRadius.circular((20).r),
@@ -505,9 +586,11 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (_effectiveIsDemo)
+                if (_effectiveIsDemo || !_effectiveIsDocumentsVerified)
                   Icon(
-                    Icons.info_outline_rounded,
+                    _effectiveIsDemo
+                        ? Icons.info_outline_rounded
+                        : Icons.hourglass_top_rounded,
                     size: (15).sp,
                     color: const Color(0xFF475569),
                   )
@@ -520,11 +603,15 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                   ),
                 SizedBox(width: (6).w),
                 Text(
-                  _effectiveIsDemo ? 'Demo Preview' : 'Verified',
+                  _effectiveIsDemo
+                      ? 'Demo Preview'
+                      : (_effectiveIsDocumentsVerified
+                          ? 'Verified'
+                          : 'Verification Pending'),
                   style: GoogleFonts.poppins(
                     fontSize: (12.5).sp,
                     fontWeight: FontWeight.w700,
-                    color: _effectiveIsDemo
+                    color: _effectiveIsDemo || !_effectiveIsDocumentsVerified
                         ? const Color(0xFF475569)
                         : const Color(0xFF006E3E),
                   ),
@@ -548,13 +635,18 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                   final String title = _effectiveTitle;
                   final String imageAsset = fallbackHero ?? '';
                   final String rating = _effectiveRating;
-                  final bool isFav = wishlistProvider.items.containsKey(title);
+                  final bool isFav = wishlistProvider.isVehicleWishlisted(
+                    vehicleId: widget.vehicle?.vehicleId,
+                    title: title,
+                    imageAsset: imageAsset,
+                  );
 
                   return GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: () {
                       wishlistProvider.toggle(
                         WishlistItem(
+                          vehicleId: widget.vehicle?.vehicleId,
                           title: title,
                           imageAsset: imageAsset,
                           rating: rating,
@@ -945,7 +1037,7 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
     final String title = _effectiveTitle;
     final String rating = _effectiveRating;
     final String? regNumber = _effectiveRegNumber;
-    final List<String>? overviewAmenities = _effectiveAmenities;
+    final List<String>? overviewAmenities = _resolveTopContainerAmenities();
     final String? descriptionText = _effectiveDescription ??
         (_hasStructuredVehicle
             ? null
@@ -1047,12 +1139,16 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
                   ),
                 ),
                 SizedBox(width: (6).w),
-                Text(
-                  _effectiveReviews ?? '(1.2k reviews)',
-                  style: GoogleFonts.poppins(
-                    fontSize: (12.5).sp,
-                    color: mutedText,
-                    fontWeight: FontWeight.w400,
+                Flexible(
+                  child: Text(
+                    _effectiveReviews ?? '(1.2k reviews)',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.poppins(
+                      fontSize: (12.5).sp,
+                      color: mutedText,
+                      fontWeight: FontWeight.w400,
+                    ),
                   ),
                 ),
               ],
@@ -1073,6 +1169,7 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
           if (overviewAmenities != null && overviewAmenities.isNotEmpty) ...[
             SizedBox(height: (14).h),
             Wrap(
+              key: const ValueKey('customer_top_amenities_wrap'),
               spacing: (6).w,
               runSpacing: (8).h,
               children: overviewAmenities
@@ -1464,7 +1561,7 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
         if (tripTypes != null) ...[
           SizedBox(height: (16).h),
           Text(
-            'Trip Types',
+            'Suitable For',
             style: GoogleFonts.poppins(
               fontSize: (14).sp,
               fontWeight: FontWeight.w700,
@@ -1561,66 +1658,20 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
 
   List<Widget> _buildDynamicSpecRows() {
     final List<Widget> tiles = <Widget>[];
-    final bool? hasAc = _effectiveHasAc;
-    final String? acType = _effectiveAcFacilityType;
+    final String? acType = _effectiveAcFacilityType?.trim();
 
-    if (hasAc != null || acType != null) {
-      final bool isAcEnabled = hasAc != false;
-      final String acText = isAcEnabled ? 'Available' : 'No';
+    if (_isAcSelectedForDisplay &&
+        acType != null &&
+        acType.isNotEmpty &&
+        acType.toLowerCase() != 'not specified' &&
+        acType.toLowerCase() != 'other') {
       tiles.add(
         _buildInfoGridTile(
-          label: 'AC Facility',
-          valueWidget: isAcEnabled
-              ? Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      padding: EdgeInsets.all((2.5).w),
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFD7F2F4),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        Icons.check_rounded,
-                        size: (11).sp,
-                        color: const Color(0xFF007D56),
-                      ),
-                    ),
-                    SizedBox(width: (5).w),
-                    Flexible(
-                      child: Text(
-                        acText,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.poppins(
-                          fontSize: (12).sp,
-                          fontWeight: FontWeight.w700,
-                          color: darkText,
-                        ),
-                      ),
-                    ),
-                  ],
-                )
-              : Text(
-                  acText,
-                  style: GoogleFonts.poppins(
-                    fontSize: (12.5).sp,
-                    fontWeight: FontWeight.w700,
-                    color: darkText,
-                  ),
-                ),
+          label: 'AC Facility Type',
+          value: acType,
           backgroundColor: const Color(0xFFF2F8FD),
         ),
       );
-      if (isAcEnabled && acType != null) {
-        tiles.add(
-          _buildInfoGridTile(
-            label: 'AC Facility Type',
-            value: acType,
-            backgroundColor: const Color(0xFFF2F8FD),
-          ),
-        );
-      }
     }
 
     if (_effectiveSeatingConfiguration != null) {
@@ -1941,6 +1992,7 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
             )
           else
             GridView.builder(
+              key: const ValueKey('customer_full_amenities_grid'),
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: amenities.length,
@@ -2023,34 +2075,37 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
   }
 
   _CustomerAmenityVisual _amenityVisualFor(String label) {
-    switch (label.trim().toLowerCase()) {
-      case 'ac':
-      case 'air conditioned':
-        return const _CustomerAmenityVisual(
-          assetPath: 'Assets/traveller_module/images/ac_icon_2.png',
-          fallbackIcon: Icons.ac_unit_rounded,
-        );
-      case 'reclining':
-        return const _CustomerAmenityVisual(
-          assetPath:
-              'Assets/owner_module/owner_homescreen_assets/seat_puchback_icon.png',
-          fallbackIcon: Icons.event_seat_rounded,
-        );
+    final String normalized = _normalizeAmenityToken(label);
+    if (_isAcToken(normalized)) {
+      return const _CustomerAmenityVisual(
+        assetPath: 'Assets/traveller_module/images/ac_icon_2.png',
+        fallbackIcon: Icons.ac_unit_rounded,
+      );
+    }
+    if (_isRecliningToken(normalized)) {
+      return const _CustomerAmenityVisual(
+        assetPath:
+            'Assets/owner_module/owner_homescreen_assets/seat_puchback_icon.png',
+        fallbackIcon: Icons.event_seat_rounded,
+      );
+    }
+    if (_isTvToken(normalized)) {
+      return const _CustomerAmenityVisual(
+        assetPath: 'Assets/traveller_module/images/tv_icon_1.png',
+        fallbackIcon: Icons.tv_rounded,
+      );
+    }
+    if (_isWifiToken(normalized)) {
+      return const _CustomerAmenityVisual(
+        assetPath: 'Assets/traveller_module/images/wifi_icon_1.png',
+        fallbackIcon: Icons.wifi_rounded,
+      );
+    }
+    switch (normalized) {
       case 'music':
         return const _CustomerAmenityVisual(
           assetPath: 'Assets/traveller_module/home_assets/music_icon_1.png',
           fallbackIcon: Icons.music_note_rounded,
-        );
-      case 'tv':
-        return const _CustomerAmenityVisual(
-          assetPath: 'Assets/traveller_module/images/tv_icon_1.png',
-          fallbackIcon: Icons.tv_rounded,
-        );
-      case 'wi-fi':
-      case 'wifi':
-        return const _CustomerAmenityVisual(
-          assetPath: 'Assets/traveller_module/images/wifi_icon_1.png',
-          fallbackIcon: Icons.wifi_rounded,
         );
       case 'charging':
         return const _CustomerAmenityVisual(
@@ -2095,8 +2150,14 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
 
   /// 8. Verification & Documents Section
   Widget _buildDocumentsSection() {
-    if (_effectiveIsDemo) {
+    if (_effectiveIsDemo ||
+        (_hasStructuredVehicle && !widget.vehicle!.isDocumentsVerified)) {
       return Container(
+        key: ValueKey(
+          _effectiveIsDemo
+              ? 'customer_demo_docs_notice'
+              : 'customer_pending_verification_notice',
+        ),
         width: double.infinity,
         padding: EdgeInsets.all((12).w),
         decoration: BoxDecoration(
@@ -2107,20 +2168,141 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
         child: Row(
           children: [
             Icon(
-              Icons.info_outline_rounded,
+              _effectiveIsDemo
+                  ? Icons.info_outline_rounded
+                  : Icons.hourglass_top_rounded,
               color: const Color(0xFF475569),
               size: (18).sp,
             ),
             SizedBox(width: (8).w),
             Expanded(
               child: Text(
-                'Demo Preview Only — Registration and compliance documents are not verified.',
+                _effectiveIsDemo
+                    ? 'Demo Preview Only — Registration and compliance documents are not verified.'
+                    : 'Verification Pending — Vehicle registration and compliance documents are awaiting admin review and kept private.',
                 style: GoogleFonts.poppins(
                   fontSize: (12).sp,
                   fontWeight: FontWeight.w500,
                   color: const Color(0xFF475569),
                 ),
               ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (_hasStructuredVehicle && widget.vehicle!.isVerifiedListing) {
+      final CustomerVehicleModel verifiedVehicle = widget.vehicle!;
+      return Container(
+        key: const ValueKey('customer_admin_verified_notice'),
+        width: double.infinity,
+        padding: EdgeInsets.all((12).w),
+        decoration: BoxDecoration(
+          color: const Color(0xB2F3FFF5),
+          borderRadius: BorderRadius.circular((16).r),
+          border: Border.all(color: const Color(0xFFD1FAE5), width: 0.8),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.05),
+              blurRadius: (10).r,
+              spreadRadius: (1).r,
+              offset: Offset(0, (3).h),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Image.asset(
+                  'Assets/traveller_module/images/Verified.png',
+                  width: (18).w,
+                  height: (18).w,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, error, stackTrace) => Icon(
+                    Icons.verified_user_outlined,
+                    color: greenVerified,
+                    size: (18).sp,
+                  ),
+                ),
+                SizedBox(width: (6).w),
+                Expanded(
+                  child: Text(
+                    'Verification & Documents',
+                    style: GoogleFonts.poppins(
+                      fontSize: (14).sp,
+                      fontWeight: FontWeight.w700,
+                      color: darkText,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            SizedBox(height: (10).h),
+            Container(
+              key: const ValueKey('customer_verification_summary'),
+              width: double.infinity,
+              padding: EdgeInsets.symmetric(
+                horizontal: (10).w,
+                vertical: (8).h,
+              ),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular((10).r),
+                border: Border.all(color: const Color(0xFFD1FAE5), width: 0.8),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildVerificationSummaryLine('Vehicle Status: Verified'),
+                  SizedBox(height: (4).h),
+                  _buildVerificationSummaryLine(
+                    'Document Verification: Completed',
+                  ),
+                  SizedBox(height: (4).h),
+                  _buildVerificationSummaryLine('Compliance Status: Verified'),
+                ],
+              ),
+            ),
+            SizedBox(height: (10).h),
+            _buildDocumentTile(
+              key: const ValueKey('customer_doc_status_rc'),
+              iconAsset: 'Assets/traveller_module/images/id_icon_1.png',
+              fallbackIcon: Icons.badge_outlined,
+              title: 'Vehicle RC',
+              subtitle: verifiedVehicle.rcVerified
+                  ? 'Registered Commercial Vehicle'
+                  : 'Verification Pending',
+              statusLabel: verifiedVehicle.rcVerified ? 'Verified' : 'Pending',
+              isStatusVerified: verifiedVehicle.rcVerified,
+            ),
+            SizedBox(height: (8).h),
+            _buildDocumentTile(
+              key: const ValueKey('customer_doc_status_insurance'),
+              iconAsset: 'Assets/traveller_module/images/document_icon_2.png',
+              fallbackIcon: Icons.shield_outlined,
+              title: 'Insurance Certificate',
+              subtitle: verifiedVehicle.insuranceVerified
+                  ? 'Commercial Policy Active'
+                  : 'Verification Pending',
+              statusLabel:
+                  verifiedVehicle.insuranceVerified ? 'Verified' : 'Pending',
+              isStatusVerified: verifiedVehicle.insuranceVerified,
+            ),
+            SizedBox(height: (8).h),
+            _buildDocumentTile(
+              key: const ValueKey('customer_doc_status_fitness'),
+              iconAsset: 'Assets/traveller_module/images/firstaid_icon_1.png',
+              fallbackIcon: Icons.verified_outlined,
+              title: 'Fitness Certificate',
+              subtitle: verifiedVehicle.fitnessVerified
+                  ? 'Safety Inspection Approved'
+                  : 'Verification Pending',
+              statusLabel:
+                  verifiedVehicle.fitnessVerified ? 'Verified' : 'Pending',
+              isStatusVerified: verifiedVehicle.fitnessVerified,
             ),
           ],
         ),
@@ -2201,13 +2383,45 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
     );
   }
 
+  Widget _buildVerificationSummaryLine(String text) {
+    return Row(
+      children: [
+        Icon(
+          Icons.check_circle_rounded,
+          color: greenVerified,
+          size: (14).sp,
+        ),
+        SizedBox(width: (6).w),
+        Expanded(
+          child: Text(
+            text,
+            style: GoogleFonts.poppins(
+              fontSize: (11).sp,
+              fontWeight: FontWeight.w600,
+              color: darkText,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildDocumentTile({
+    Key? key,
     required String iconAsset,
     required IconData fallbackIcon,
     required String title,
     required String subtitle,
+    String? statusLabel,
+    bool isStatusVerified = true,
   }) {
+    final Color statusColor =
+        isStatusVerified ? greenVerified : const Color(0xFFB45309);
+    final Color statusBgColor =
+        isStatusVerified ? const Color(0xFFECFDF5) : const Color(0xFFFEF3C7);
+
     return Container(
+      key: key,
       padding: EdgeInsets.symmetric(horizontal: (10).w, vertical: (7).h),
       decoration: BoxDecoration(
         color: Colors.white,
@@ -2267,17 +2481,50 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
               ],
             ),
           ),
-          Image.asset(
-            'Assets/traveller_module/images/startick_icon_1.png',
-            width: (16).w,
-            height: (16).w,
-            fit: BoxFit.contain,
-            errorBuilder: (_, error, stackTrace) => Icon(
-              Icons.check_circle_rounded,
-              color: greenVerified,
-              size: (16).sp,
+          if (statusLabel != null)
+            Container(
+              padding: EdgeInsets.symmetric(
+                horizontal: (8).w,
+                vertical: (4).h,
+              ),
+              decoration: BoxDecoration(
+                color: statusBgColor,
+                borderRadius: BorderRadius.circular((20).r),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    isStatusVerified
+                        ? Icons.check_circle_rounded
+                        : Icons.schedule_rounded,
+                    color: statusColor,
+                    size: (13).sp,
+                  ),
+                  SizedBox(width: (4).w),
+                  Text(
+                    statusLabel,
+                    style: GoogleFonts.poppins(
+                      fontSize: (10.5).sp,
+                      fontWeight: FontWeight.w600,
+                      color: statusColor,
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            Image.asset(
+              'Assets/traveller_module/images/startick_icon_1.png',
+              width: (16).w,
+              height: (16).w,
+              fit: BoxFit.contain,
+              errorBuilder: (_, error, stackTrace) => Icon(
+                Icons.check_circle_rounded,
+                color: greenVerified,
+                size: (16).sp,
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -2317,6 +2564,8 @@ class _VehicleDetailsScreenState extends State<VehicleDetailsScreen> {
           Navigator.of(context).push(
             MaterialPageRoute(
               builder: (_) => BookingScreen(
+                vehicleId: widget.vehicle?.vehicleId,
+                vehicle: widget.vehicle,
                 vehicleTitle: _effectiveTitle,
                 vehicleImage: heroImg,
                 vehicleSpecs: vehicleSpecs,

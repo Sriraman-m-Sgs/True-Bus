@@ -58,7 +58,6 @@ class DefaultDocumentPickerService implements DocumentPickerService {
     try {
       final XFile? image = await _imagePicker.pickImage(
         source: source,
-        imageQuality: 90,
       );
       if (image == null) return null;
 
@@ -66,7 +65,7 @@ class DefaultDocumentPickerService implements DocumentPickerService {
       final int reportedLength = await image.length();
       final String? preReadError = FormValidationHelper.validateDocumentFile(
         fileNameOrPath: resolvedName,
-        fileSizeBytes: reportedLength > 0 ? reportedLength : null,
+        fileSizeBytes: reportedLength,
       );
       if (preReadError != null) {
         return PickedDocumentData(
@@ -78,6 +77,18 @@ class DefaultDocumentPickerService implements DocumentPickerService {
       }
 
       final Uint8List bytes = await image.readAsBytes();
+      final String? postReadError = FormValidationHelper.validateDocumentFile(
+        fileNameOrPath: resolvedName,
+        fileSizeBytes: bytes.length,
+      );
+      if (postReadError != null) {
+        return PickedDocumentData(
+          fileName: resolvedName,
+          filePath: image.path,
+          fileSizeBytes: bytes.length,
+          readError: postReadError,
+        );
+      }
       return PickedDocumentData(
         fileName: resolvedName,
         filePath: image.path,
@@ -124,6 +135,19 @@ class DefaultDocumentPickerService implements DocumentPickerService {
         } else {
           rethrow;
         }
+      }
+
+      final String? postReadError = FormValidationHelper.validateDocumentFile(
+        fileNameOrPath: resolvedName,
+        fileSizeBytes: bytes.length,
+      );
+      if (postReadError != null) {
+        return PickedDocumentData(
+          fileName: resolvedName,
+          filePath: file.path,
+          fileSizeBytes: bytes.length,
+          readError: postReadError,
+        );
       }
 
       return PickedDocumentData(

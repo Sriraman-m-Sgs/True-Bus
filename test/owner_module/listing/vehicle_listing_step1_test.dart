@@ -645,7 +645,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.textContaining('Trip Types', findRichText: true),
+        find.textContaining('Suitable For', findRichText: true),
         findsOneWidget,
       );
 

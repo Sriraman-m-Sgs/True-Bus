@@ -359,6 +359,25 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
     );
   }
 
+  void _handleDocumentDelete(String docKey, String docName) {
+    final provider = context.read<OwnerVehicleListingProvider>();
+    if (!provider.uploadedDocuments.contains(docKey) &&
+        provider.getSelectedDocument(docKey) == null) {
+      return;
+    }
+    provider.removeUploadedDocument(docKey);
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.clearSnackBars();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text('$docName removed.'),
+        duration: const Duration(seconds: 2),
+        backgroundColor: darkText,
+      ),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -1216,24 +1235,30 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
       builder: (ctx) => Dialog(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        insetPadding: EdgeInsets.symmetric(horizontal: (28).w),
-        child: Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: (24).w,
-            vertical: (28).h,
+        insetPadding: EdgeInsets.symmetric(horizontal: (24).w, vertical: (16).h),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: 360.0,
+            maxHeight: MediaQuery.sizeOf(context).height * 0.85,
           ),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular((24).r),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.12),
-                blurRadius: (24).r,
-                offset: Offset(0, (8).h),
-              ),
-            ],
-          ),
-          child: Column(
+          child: Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: (24).w,
+              vertical: (28).h,
+            ),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular((24).r),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.12),
+                  blurRadius: (24).r,
+                  offset: Offset(0, (8).h),
+                ),
+              ],
+            ),
+            child: SingleChildScrollView(
+              child: Column(
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.center,
@@ -1259,7 +1284,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
               ),
               SizedBox(height: (14).h),
               Text(
-                'Listing Submitted!',
+                'Saved Locally – Review Pending',
                 textAlign: TextAlign.center,
                 style: GoogleFonts.poppins(
                   fontSize: (18).sp,
@@ -1269,7 +1294,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
               ),
               SizedBox(height: (6).h),
               Text(
-                'Your vehicle details have been submitted for review.',
+                'Your vehicle details and documents passed local validation. Live submission and admin verification are pending backend integration.',
                 textAlign: TextAlign.center,
                 style: GoogleFonts.poppins(
                   fontSize: (12).sp,
@@ -1279,6 +1304,8 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
               ),
             ],
           ),
+        ),
+        ),
         ),
       ),
     );
@@ -3272,7 +3299,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                     Icon(Icons.map_outlined, color: cyanBrand, size: (18).sp),
               ),
               SizedBox(width: (8).w),
-              _buildFieldLabel('Trip Types *'),
+              _buildFieldLabel('Suitable For *'),
             ],
           ),
           SizedBox(height: (8).h),
@@ -3518,6 +3545,10 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                       'rc',
                       'Registration Certificate (RC)',
                     ),
+                    onDelete: () => _handleDocumentDelete(
+                      'rc',
+                      'Registration Certificate (RC)',
+                    ),
                   );
                 },
               ),
@@ -3558,6 +3589,10 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                       'insurance',
                       'Insurance Certificate',
                     ),
+                    onDelete: () => _handleDocumentDelete(
+                      'insurance',
+                      'Insurance Certificate',
+                    ),
                   );
                 },
               ),
@@ -3571,7 +3606,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                   return _buildDocumentTile(
                     tileKey: const ValueKey('doc_fitness_tile'),
                     docKey: 'fitness',
-                    title: 'Fitness Certificate',
+                    title: 'Fitness Certificate *',
                     subtitle: selectedDoc != null
                         ? '${selectedDoc.fileName} (${selectedDoc.formattedSize})'
                         : 'PDF / JPG / PNG (Max 5MB)',
@@ -3588,6 +3623,10 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                       'Fitness Certificate',
                     ),
                     onView: () => _handleDocumentView(
+                      'fitness',
+                      'Fitness Certificate',
+                    ),
+                    onDelete: () => _handleDocumentDelete(
                       'fitness',
                       'Fitness Certificate',
                     ),
@@ -3624,6 +3663,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                     isUploaded: listing.uploadedDocuments.contains('permit'),
                     onUpload: () => _handleDocumentUpload('permit', 'Permit'),
                     onView: () => _handleDocumentView('permit', 'Permit'),
+                    onDelete: () => _handleDocumentDelete('permit', 'Permit'),
                   );
                 },
               ),
@@ -3659,6 +3699,8 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                         _handleDocumentUpload('puc', 'PUC Certificate'),
                     onView: () =>
                         _handleDocumentView('puc', 'PUC Certificate'),
+                    onDelete: () =>
+                        _handleDocumentDelete('puc', 'PUC Certificate'),
                   );
                 },
               ),
@@ -3854,6 +3896,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
     bool hasError = false,
     VoidCallback? onUpload,
     VoidCallback? onView,
+    VoidCallback? onDelete,
   }) {
     return Container(
       key: tileKey,
@@ -3942,7 +3985,28 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                     ),
                   ),
                 ),
-                SizedBox(width: (8).w),
+                if (onDelete != null) ...[
+                  SizedBox(width: (6).w),
+                  GestureDetector(
+                    key: ValueKey('doc_${docKey}_delete_button'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onDelete,
+                    child: Container(
+                      width: (24).w,
+                      height: (24).w,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEE2E2),
+                        borderRadius: BorderRadius.circular((6).r),
+                      ),
+                      child: Icon(
+                        Icons.delete_outline_rounded,
+                        size: (15).sp,
+                        color: const Color(0xFFEF4444),
+                      ),
+                    ),
+                  ),
+                ],
+                SizedBox(width: (6).w),
                 GestureDetector(
                   key: ValueKey('doc_${docKey}_checkmark'),
                   behavior: HitTestBehavior.opaque,
@@ -4237,6 +4301,8 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                 final listingProvider =
                     context.watch<OwnerVehicleListingProvider>();
                 final isConfirmed = listingProvider.confirmedAccuracy;
+                final isSubmitting = listingProvider.isSubmitting;
+                final canSubmit = isConfirmed && !isSubmitting;
                 return SizedBox(
                   height: (48).h,
                   child: ElevatedButton(
@@ -4249,25 +4315,59 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                         borderRadius: BorderRadius.circular((12).r),
                       ),
                     ),
-                    onPressed: isConfirmed
-                        ? () {
+                    onPressed: canSubmit
+                        ? () async {
                             final provider = context
                                 .read<OwnerVehicleListingProvider>();
-                            if (!provider.validateStep3OnSubmit()) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    provider.step3ValidationError ??
-                                        'Please upload all required documents (*).',
-                                  ),
-                                  backgroundColor:
-                                      FormValidationHelper.errorBorderColor,
-                                  duration: const Duration(seconds: 2),
-                                ),
-                              );
+                            if (!provider.beginListingSubmission()) {
                               return;
                             }
-                            _showSuccessDialog();
+                            try {
+                              final int? failingStep =
+                                  provider.validateAllStepsForReviewSubmit(
+                                vehicleName: _vehicleNameController.text,
+                                regNumber: _regNumberController.text,
+                              );
+                              if (failingStep != null) {
+                                final String errorMessage;
+                                if (failingStep == 3) {
+                                  errorMessage = provider.step3ValidationError ??
+                                      'Please upload all required documents (*).';
+                                } else if (failingStep == 1) {
+                                  errorMessage = provider.step1ValidationError ??
+                                      'Please complete all required vehicle details (*).';
+                                  _goToStep(1);
+                                } else {
+                                  errorMessage = provider.step2ValidationError ??
+                                      'Please complete all required services and photos (*).';
+                                  _goToStep(2);
+                                }
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(errorMessage),
+                                    backgroundColor:
+                                        FormValidationHelper.errorBorderColor,
+                                    duration: const Duration(seconds: 2),
+                                  ),
+                                );
+                                return;
+                              }
+
+                              final payload = provider.buildSubmitReviewPayload(
+                                vehicleName: _vehicleNameController.text,
+                                regNumber: _regNumberController.text,
+                              );
+                              if (payload == null) {
+                                return;
+                              }
+                              provider.recordSubmittedPendingListing(
+                                vehicleName: _vehicleNameController.text,
+                                regNumber: _regNumberController.text,
+                              );
+                              await _showSuccessDialog();
+                            } finally {
+                              provider.finishListingSubmission();
+                            }
                           }
                         : null,
                     child: Row(

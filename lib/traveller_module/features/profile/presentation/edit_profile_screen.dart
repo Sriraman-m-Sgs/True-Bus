@@ -373,9 +373,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
             // Scrollable Content
             Expanded(
-              child: SingleChildScrollView(
-                physics: const BouncingScrollPhysics(),
-                padding: EdgeInsets.symmetric(horizontal: (20).w),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: ScreenUtil.maxContentWidth,
+                  ),
+                  child: SingleChildScrollView(
+                    physics: const BouncingScrollPhysics(),
+                    padding: EdgeInsets.symmetric(horizontal: (20).w),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -542,6 +547,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
                     SizedBox(height: (24).h),
                   ],
+                ),
+              ),
                 ),
               ),
             ),

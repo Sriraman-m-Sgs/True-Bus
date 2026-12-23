@@ -215,12 +215,12 @@ void main() {
       expect(find.text('Diesel'), findsOneWidget);
       expect(find.text('Yes'), findsOneWidget);
 
-      // Service Areas & Trip Types
+      // Service Areas & Suitable For
       expect(find.text('Service Areas'), findsOneWidget);
       expect(find.text('Coimbatore'), findsOneWidget);
       expect(find.text('Ooty'), findsOneWidget);
       expect(find.text('Madurai'), findsOneWidget);
-      expect(find.text('Trip Types'), findsOneWidget);
+      expect(find.text('Suitable For'), findsOneWidget);
       expect(find.text('One Way'), findsOneWidget);
       expect(find.text('Outstation'), findsOneWidget);
       expect(find.text('Round Trip'), findsNothing);
@@ -262,7 +262,7 @@ void main() {
       expect(find.text('No amenities listed'), findsOneWidget);
       expect(find.text('LED TV Audio'), findsNothing);
       expect(find.text('Service Areas'), findsOneWidget);
-      expect(find.text('Trip Types'), findsOneWidget);
+      expect(find.text('Suitable For'), findsOneWidget);
       expect(find.text('Not specified'), findsWidgets);
     },
   );
@@ -323,7 +323,9 @@ void main() {
       expect(find.text('Available'), findsOneWidget);
       expect(find.text('AC Facility Type'), findsOneWidget);
       expect(find.text('Dual Chiller'), findsOneWidget);
-      expect(find.text('Suitable For'), findsNothing);
+      expect(find.text('Suitable For'), findsOneWidget);
+      expect(find.text('Family Trips'), findsNothing);
+      expect(find.text('Corporate Tours'), findsNothing);
 
       final customerOn = CustomerVehicleModel.fromOwnerPreview(previewOn);
       await tester.pumpWidget(
@@ -343,13 +345,14 @@ void main() {
       expect(find.text('2+1'), findsOneWidget);
       expect(find.text('Diesel'), findsOneWidget);
       expect(find.text('Yes'), findsOneWidget);
-      expect(find.text('AC Facility'), findsOneWidget);
-      expect(find.text('Available'), findsOneWidget);
+      expect(find.text('AC Facility'), findsNothing);
       expect(find.text('AC Facility Type'), findsOneWidget);
       expect(find.text('Dual Chiller'), findsOneWidget);
-      expect(find.text('Suitable For'), findsNothing);
+      expect(find.text('Suitable For'), findsOneWidget);
+      expect(find.text('Family Trips'), findsNothing);
+      expect(find.text('Corporate Tours'), findsNothing);
 
-      // Deselect AC -> Preview & Details both show 'No' for AC Facility and omit 'Dual Chiller'
+      // Deselect AC -> Preview shows 'No' and Details hides AC chip & AC Facility Type (and no AC Facility availability row)
       ownerProvider.toggleAmenity('AC');
       final previewOff = OwnerListingPreviewData.fromListingState(
         ownerProvider,
@@ -377,8 +380,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('AC Facility'), findsOneWidget);
-      expect(find.text('No'), findsOneWidget);
+      expect(find.text('AC Facility'), findsNothing);
+      expect(find.text('AC Facility Type'), findsNothing);
+      expect(find.text('No'), findsNothing);
       expect(find.text('Dual Chiller'), findsNothing);
 
       // 2. Same vehicle displayed consistently across Home -> Details and Catalog -> Details
@@ -441,7 +445,9 @@ void main() {
       expect(find.text('Diesel'), findsOneWidget);
       expect(find.text('Yes'), findsOneWidget);
       expect(find.text('Single Chiller'), findsOneWidget);
-      expect(find.text('Suitable For'), findsNothing);
+      expect(find.text('Suitable For'), findsOneWidget);
+      expect(find.text('Family Trips'), findsNothing);
+      expect(find.text('Corporate Tours'), findsNothing);
 
       Navigator.of(tester.element(find.byType(VehicleDetailsScreen))).pop();
       await tester.pumpAndSettle();
@@ -462,7 +468,9 @@ void main() {
       expect(find.text('Diesel'), findsOneWidget);
       expect(find.text('Yes'), findsOneWidget);
       expect(find.text('Single Chiller'), findsOneWidget);
-      expect(find.text('Suitable For'), findsNothing);
+      expect(find.text('Suitable For'), findsOneWidget);
+      expect(find.text('Family Trips'), findsNothing);
+      expect(find.text('Corporate Tours'), findsNothing);
 
       // 3. Missing specification values on structured vehicle do not fabricate placeholders
       final sparseVehicle = CustomerVehicleModel.fromMap({
@@ -482,11 +490,216 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('AC Facility'), findsOneWidget);
-      expect(find.text('No'), findsOneWidget);
+      expect(find.text('AC Facility'), findsNothing);
+      expect(find.text('AC Facility Type'), findsNothing);
+      expect(find.text('No'), findsNothing);
       expect(find.text('Diesel'), findsNothing);
       expect(find.text('Dual Chiller'), findsNothing);
-      expect(find.text('Suitable For'), findsNothing);
+      expect(find.text('Suitable For'), findsOneWidget);
+      expect(find.text('Family Trips'), findsNothing);
+      expect(find.text('Corporate Tours'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'VehicleDetailsScreen hides Owner private documents, avoids false Verified claims on pending listings, and respects Demo and Admin-verified flags',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      FlutterSecureStorage.setMockInitialValues({});
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        FlutterSecureStorage.setMockInitialValues({});
+      });
+
+      final provider = OwnerVehicleListingProvider();
+      addTearDown(provider.dispose);
+      provider.setVehicleType('Luxury Bus');
+      provider.setSeatingCapacity('45');
+      provider.setMfgYear('2024');
+      provider.setLuggageSpace('Yes');
+      provider.setFuelType('Diesel');
+      provider.setSeatingConfiguration('Seater');
+      provider.setSeatingLayout('2+2');
+      provider.validateAndUploadDocument(
+        docKey: 'rc',
+        fileNameOrPath: 'owner_private_rc_secret.pdf',
+        fileSizeBytes: 1024,
+      );
+      provider.validateAndUploadDocument(
+        docKey: 'insurance',
+        fileNameOrPath: 'owner_private_ins.png',
+        fileSizeBytes: 1024,
+      );
+
+      final preview = OwnerListingPreviewData.fromListingState(
+        provider,
+        vehicleName: 'Scania Unverified Coach',
+        regNumber: 'TN 37 AB 5555',
+      );
+      final pendingVehicle = CustomerVehicleModel.fromOwnerPreview(preview);
+
+      // 1. Unverified Owner-derived listing: no 'Verified' badge, no RC/Permit rows, no filenames/paths leaked
+      await tester.pumpWidget(
+        wrapWithProviders(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: VehicleDetailsScreen(vehicle: pendingVehicle),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Verification Pending'), findsOneWidget);
+      expect(find.text('Verified'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('customer_pending_verification_notice')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('owner_private_rc_secret'), findsNothing);
+      expect(find.textContaining('owner_private_ins'), findsNothing);
+      expect(find.text('Vehicle RC'), findsNothing);
+      expect(find.text('Tourist Permit'), findsNothing);
+
+      // 2. Demo vehicle: Demo Preview notice only
+      final demoVehicle = CustomerVehicleModel(
+        vehicleName: 'Demo Tourist Bus',
+        category: 'Bus',
+        isDemo: true,
+        isDocumentsVerified: true,
+      );
+      await tester.pumpWidget(
+        wrapWithProviders(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: VehicleDetailsScreen(vehicle: demoVehicle),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Demo Preview'), findsOneWidget);
+      expect(find.text('Verified'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('customer_demo_docs_notice')),
+        findsOneWidget,
+      );
+
+      // 3. Incomplete listing claiming isDocumentsVerified: true must NOT display Verified (cannot bypass completeness)
+      final incompleteClaimedVerified = CustomerVehicleModel(
+        vehicleName: 'Incomplete Claimed Coach',
+        category: 'Bus',
+        isDemo: false,
+        isDocumentsVerified: true,
+      );
+      await tester.pumpWidget(
+        wrapWithProviders(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: VehicleDetailsScreen(vehicle: incompleteClaimedVerified),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Verified'), findsNothing);
+      expect(find.text('Verification Pending'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('customer_admin_verified_notice')),
+        findsNothing,
+      );
+
+      // 4. Complete Admin-verified vehicle: shows Verified status notice & RC/Insurance/Fitness without leaking filenames/URLs
+      final verifiedVehicle = CustomerVehicleModel(
+        vehicleName: 'Admin Approved Coach',
+        vehicleType: 'Luxury Bus',
+        category: 'Bus',
+        regNumber: 'TN 38 AD 1111',
+        seatingCapacity: 45,
+        mfgYear: 2025,
+        luggageSpace: 'Yes',
+        fuelType: 'Diesel',
+        seatingConfiguration: 'Seater',
+        seatingLayout: '2+2',
+        hasAc: true,
+        acFacilityType: 'Dual Chiller',
+        amenities: const ['AC', 'Reclining'],
+        exteriorPhoto: 'Assets/traveller_module/images/bus_example_1.png',
+        interiorPhoto: 'Assets/traveller_module/images/bus_example_2.png',
+        serviceAreas: const ['Coimbatore'],
+        tripTypes: const ['Round Trip'],
+        isDemo: false,
+        isDocumentsVerified: true,
+        rcVerified: true,
+        insuranceVerified: true,
+        fitnessVerified: true,
+      );
+      await tester.pumpWidget(
+        wrapWithProviders(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: VehicleDetailsScreen(vehicle: verifiedVehicle),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Verified'), findsNWidgets(4));
+      expect(
+        find.byKey(const ValueKey('customer_admin_verified_notice')),
+        findsOneWidget,
+      );
+      expect(find.text('Vehicle Status: Verified'), findsOneWidget);
+      expect(find.text('Document Verification: Completed'), findsOneWidget);
+      expect(find.text('Compliance Status: Verified'), findsOneWidget);
+      expect(find.text('Vehicle RC'), findsOneWidget);
+      expect(find.text('Insurance Certificate'), findsOneWidget);
+      expect(find.text('Fitness Certificate'), findsOneWidget);
+      expect(find.textContaining('.pdf'), findsNothing);
+
+      // Partial per-document verification (missing Insurance) must NOT display overall Verified status
+      final partialVerifiedVehicle = CustomerVehicleModel(
+        vehicleName: 'Partial Verified Coach',
+        vehicleType: 'Luxury Bus',
+        category: 'Bus',
+        regNumber: 'TN 38 PV 2222',
+        seatingCapacity: 45,
+        mfgYear: 2025,
+        luggageSpace: 'Yes',
+        fuelType: 'Diesel',
+        seatingConfiguration: 'Seater',
+        seatingLayout: '2+2',
+        hasAc: true,
+        acFacilityType: 'Dual Chiller',
+        amenities: const ['AC', 'Reclining'],
+        exteriorPhoto: 'Assets/traveller_module/images/bus_example_1.png',
+        interiorPhoto: 'Assets/traveller_module/images/bus_example_2.png',
+        serviceAreas: const ['Coimbatore'],
+        tripTypes: const ['Round Trip'],
+        isDemo: false,
+        isDocumentsVerified: true,
+        rcVerified: true,
+        insuranceVerified: false,
+        fitnessVerified: true,
+      );
+      expect(partialVerifiedVehicle.isVerifiedListing, isFalse);
+      await tester.pumpWidget(
+        wrapWithProviders(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: VehicleDetailsScreen(vehicle: partialVerifiedVehicle),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Verified'), findsNothing);
+      expect(find.text('Verification Pending'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('customer_admin_verified_notice')),
+        findsNothing,
+      );
     },
   );
 }

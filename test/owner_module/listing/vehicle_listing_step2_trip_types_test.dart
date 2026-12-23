@@ -215,7 +215,7 @@ void main() {
 
       expect(find.byType(OwnerListingPreviewScreen), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('Trip Types'),
+        find.text('Suitable For'),
         200,
         scrollable: find
             .descendant(
@@ -363,7 +363,7 @@ void main() {
       expect(find.text('Coimbatore'), findsOneWidget);
       expect(find.text('madurai'), findsOneWidget);
       expect(find.text('Ooty'), findsNothing);
-      expect(find.text('Trip Types'), findsOneWidget);
+      expect(find.text('Suitable For'), findsOneWidget);
       expect(find.text('One Way'), findsOneWidget);
       expect(find.text('Outstation'), findsOneWidget);
       expect(find.text('Local Trip'), findsNothing);

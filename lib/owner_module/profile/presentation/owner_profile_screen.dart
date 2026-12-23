@@ -9,6 +9,7 @@ import 'package:true_travels/features/common/providers/theme_provider.dart';
 import 'package:true_travels/login_screen/login_screen.dart';
 import 'package:true_travels/owner_module/home/presentation/widgets/owner_bottom_navigation_bar.dart';
 import 'package:true_travels/owner_module/subscription/presentation/owner_subscription_screen.dart';
+import 'package:true_travels/owner_module/subscription/providers/owner_subscription_provider.dart';
 import 'package:true_travels/traveller_module/features/profile/domain/user_profile_service.dart';
 import 'package:true_travels/traveller_module/features/profile/presentation/edit_profile_screen.dart';
 import 'package:true_travels/utils/screen_util.dart';
@@ -105,8 +106,8 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
                     isDark,
                   ),
                   _buildFaqItem(
-                    'What does the Pro Plan include?',
-                    'The Pro Plan provides unlimited vehicle listings, priority customer support, and advanced booking tools.',
+                    'What do the Listing Plans include?',
+                    'Listing plans (Starter Plan, Growing Fleet, Operator Plus) preview fleet visibility tiers and priority support tools. Official pricing and limits await company confirmation.',
                     isDark,
                   ),
                 ],
@@ -378,13 +379,18 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
         return Dialog(
           backgroundColor: Colors.white,
           elevation: 0,
-          insetPadding: EdgeInsets.symmetric(horizontal: (28).w),
+          insetPadding: EdgeInsets.symmetric(horizontal: (24).w, vertical: (16).h),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular((24).r),
           ),
-          child: Padding(
-            padding: EdgeInsets.fromLTRB((20).w, (24).h, (20).w, (20).h),
-            child: Column(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 380.0,
+              maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+            ),
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB((20).w, (24).h, (20).w, (20).h),
+              child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -497,12 +503,16 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
                                 size: (17).sp,
                               ),
                               SizedBox(width: (6).w),
-                              Text(
-                                'Logout',
-                                style: GoogleFonts.poppins(
-                                  fontSize: (13.5).sp,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.white,
+                              Flexible(
+                                child: Text(
+                                  'Logout',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.poppins(
+                                    fontSize: (13.5).sp,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.white,
+                                  ),
                                 ),
                               ),
                             ],
@@ -515,6 +525,7 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
               ],
             ),
           ),
+        ),
         );
       },
     );
@@ -1004,15 +1015,27 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
                           Row(
                             children: [
                               Flexible(
-                                child: Text(
-                                  'Pro Plan',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: GoogleFonts.poppins(
-                                    fontSize: (14).sp,
-                                    fontWeight: FontWeight.w700,
-                                    color: darkTextColor,
-                                  ),
+                                child: Builder(
+                                  builder: (context) {
+                                    String planTitle = 'Growing Fleet';
+                                    try {
+                                      planTitle = context
+                                          .watch<OwnerSubscriptionProvider>()
+                                          .currentPlan;
+                                    } on ProviderNotFoundException {
+                                      planTitle = 'Growing Fleet';
+                                    }
+                                    return Text(
+                                      planTitle,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.poppins(
+                                        fontSize: (14).sp,
+                                        fontWeight: FontWeight.w700,
+                                        color: darkTextColor,
+                                      ),
+                                    );
+                                  },
                                 ),
                               ),
                               SizedBox(width: (5).w),
@@ -1038,7 +1061,7 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
                           ),
                           SizedBox(height: (7).h),
                           Text(
-                            'Valid till Nov 22, 2026',
+                            'Valid till: 31 Dec 2026',
                             style: GoogleFonts.poppins(
                               fontSize: (10.5).sp,
                               fontWeight: FontWeight.w400,

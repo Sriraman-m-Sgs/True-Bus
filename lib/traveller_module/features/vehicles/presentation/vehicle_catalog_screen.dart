@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
@@ -25,6 +26,14 @@ class VehicleCatalogScreen extends StatefulWidget {
 class _VehicleCatalogScreenState extends State<VehicleCatalogScreen> {
   static const Color cyanBrand = Color(0xFF00BDD6);
   static const Color darkTextColor = Color(0xFF1E2022);
+  final ScrollController _scrollController = ScrollController();
+  String? _lastCategory;
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -32,7 +41,27 @@ class _VehicleCatalogScreenState extends State<VehicleCatalogScreen> {
     final homeProvider = context.watch<TravellerHomeProvider>();
     final String? activeCategory =
         homeProvider.selectedCatalogCategory ?? widget.initialCategory;
+    if (activeCategory != _lastCategory) {
+      _lastCategory = activeCategory;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            _scrollController.hasClients &&
+            _scrollController.offset > 0) {
+          _scrollController.jumpTo(0);
+        }
+      });
+    }
     final vehicles = homeProvider.filterVehiclesByCategory(activeCategory);
+    final double screenWidth = MediaQuery.sizeOf(context).width;
+    final bool useGrid = screenWidth >= 600.0;
+    final double textScale =
+        MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.6);
+    final double cardHeight =
+        (280).h + (textScale > 1.15 ? (textScale - 1.15) * 90.0 : 0.0);
+    final double systemBottom = MediaQuery.paddingOf(context).bottom;
+    final double bottomClearance = widget.onBack != null
+        ? math.max((84).h, systemBottom + (16).h)
+        : (20).h + systemBottom;
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -80,35 +109,112 @@ class _VehicleCatalogScreenState extends State<VehicleCatalogScreen> {
                 horizontal: (16).w,
                 vertical: (4).h,
               ),
-              child: Text(
-                'Available Fleet',
-                style: GoogleFonts.poppins(
-                  fontSize: (18).sp,
-                  fontWeight: FontWeight.w700,
-                  color: darkTextColor,
-                ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Available Fleet',
+                      style: GoogleFonts.poppins(
+                        fontSize: (18).sp,
+                        fontWeight: FontWeight.w700,
+                        color: darkTextColor,
+                      ),
+                    ),
+                  ),
+                  if ((activeCategory != null &&
+                          activeCategory.trim().isNotEmpty) ||
+                      homeProvider.hasActiveAdvancedFilters)
+                    GestureDetector(
+                      key: const ValueKey('catalog_active_filter_chip'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        homeProvider.clearCatalogCategoryFilter();
+                        homeProvider.resetFilters();
+                      },
+                      child: Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: (10).w,
+                          vertical: (4).h,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE0F7FA),
+                          borderRadius: BorderRadius.circular((16).r),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              activeCategory != null &&
+                                      activeCategory.trim().isNotEmpty
+                                  ? activeCategory.trim()
+                                  : 'Filtered',
+                              style: GoogleFonts.poppins(
+                                fontSize: (11).sp,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF007A87),
+                              ),
+                            ),
+                            SizedBox(width: (4).w),
+                            Icon(
+                              Icons.close_rounded,
+                              size: (14).sp,
+                              color: const Color(0xFF007A87),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
             SizedBox(height: (8).h),
             Expanded(
               child: vehicles.isEmpty
                   ? _buildEmptyCategoryState(activeCategory)
-                  : ListView.separated(
-                      physics: const ClampingScrollPhysics(),
-                      padding: EdgeInsets.only(
-                        left: (16).w,
-                        right: (16).w,
-                        top: (4).h,
-                        bottom: (20).h + MediaQuery.paddingOf(context).bottom,
-                      ),
-                      itemCount: vehicles.length,
-                      separatorBuilder: (context, index) =>
-                          SizedBox(height: (16).h),
-                      itemBuilder: (context, index) {
-                        final item = vehicles[index];
-                        return _buildVehicleCard(item);
-                      },
-                    ),
+                  : (useGrid
+                      ? GridView.builder(
+                          controller: _scrollController,
+                          key: const ValueKey('vehicle_catalog_responsive_grid'),
+                          physics: const ClampingScrollPhysics(),
+                          padding: EdgeInsets.only(
+                            left: (16).w,
+                            right: (16).w,
+                            top: (4).h,
+                            bottom: bottomClearance,
+                          ),
+                          gridDelegate:
+                              SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            crossAxisSpacing: (16).w,
+                            mainAxisSpacing: (16).h,
+                            mainAxisExtent: cardHeight,
+                          ),
+                          itemCount: vehicles.length,
+                          itemBuilder: (context, index) => _buildVehicleCard(
+                            vehicles[index],
+                            cardHeight: cardHeight,
+                          ),
+                        )
+                      : ListView.separated(
+                          controller: _scrollController,
+                          physics: const ClampingScrollPhysics(),
+                          padding: EdgeInsets.only(
+                            left: (16).w,
+                            right: (16).w,
+                            top: (4).h,
+                            bottom: bottomClearance,
+                          ),
+                          itemCount: vehicles.length,
+                          separatorBuilder: (context, index) =>
+                              SizedBox(height: (16).h),
+                          itemBuilder: (context, index) {
+                            final item = vehicles[index];
+                            return _buildVehicleCard(
+                              item,
+                              cardHeight: cardHeight,
+                            );
+                          },
+                        )),
             ),
           ],
         ),
@@ -204,7 +310,10 @@ class _VehicleCatalogScreenState extends State<VehicleCatalogScreen> {
     );
   }
 
-  Widget _buildVehicleCard(Map<String, dynamic> item) {
+  Widget _buildVehicleCard(
+    Map<String, dynamic> item, {
+    double? cardHeight,
+  }) {
     final CustomerVehicleModel vehicle = CustomerVehicleModel.fromMap(item);
     final List<Map<String, String>> tags = vehicle.tags.isNotEmpty
         ? vehicle.tags
@@ -250,7 +359,7 @@ class _VehicleCatalogScreenState extends State<VehicleCatalogScreen> {
       behavior: HitTestBehavior.opaque,
       onTap: openVehicleDetails,
       child: Container(
-        height: (280).h,
+        height: cardHeight ?? (280).h,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular((18).r),
         boxShadow: [
@@ -296,13 +405,18 @@ class _VehicleCatalogScreenState extends State<VehicleCatalogScreen> {
                       vehicle.description ??
                       'Comfortable travel for your group journey.';
                   final String specs = tags.map((t) => t['label']!).join(' · ');
-                  final bool isFav = wishlistProvider.items.containsKey(title);
+                  final bool isFav = wishlistProvider.isVehicleWishlisted(
+                    vehicleId: vehicle.vehicleId,
+                    title: title,
+                    imageAsset: imageAsset,
+                  );
 
                   return GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: () {
                       wishlistProvider.toggle(
                         WishlistItem(
+                          vehicleId: vehicle.vehicleId,
                           title: title,
                           imageAsset: imageAsset,
                           rating: rating,

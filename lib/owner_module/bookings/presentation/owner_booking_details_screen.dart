@@ -3,12 +3,15 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:true_travels/owner_module/home/presentation/owner_home_screen.dart';
 import 'package:true_travels/owner_module/home/providers/owner_dashboard_provider.dart';
+import 'package:true_travels/traveller_module/features/booking/providers/booking_provider.dart';
 import 'package:true_travels/utils/app_theme.dart';
 import 'package:true_travels/utils/screen_util.dart';
 
 /// Screen for Booking Request Details matching Figma "Android Large - 28"
 class OwnerBookingDetailsScreen extends StatefulWidget {
-  const OwnerBookingDetailsScreen({super.key});
+  final String? tripPurpose;
+
+  const OwnerBookingDetailsScreen({super.key, this.tripPurpose});
 
   @override
   State<OwnerBookingDetailsScreen> createState() =>
@@ -19,6 +22,7 @@ class _OwnerBookingDetailsScreenState extends State<OwnerBookingDetailsScreen> {
   static const Color darkText = Color(0xFF1E2022);
   static const Color subText = Color(0xFF64748B);
   static const Color cyanBrand = Color(0xFF00BDD6);
+  bool _isActionInFlight = false;
 
   void _handleAccept() {
     _showAcceptBottomSheet(context);
@@ -40,12 +44,18 @@ class _OwnerBookingDetailsScreenState extends State<OwnerBookingDetailsScreen> {
       builder: (dialogContext) {
         return Dialog(
           backgroundColor: Colors.white,
+          insetPadding: EdgeInsets.symmetric(horizontal: (24).w, vertical: (16).h),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular((20).r),
           ),
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: (24).w, vertical: (28).h),
-            child: Column(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 360.0,
+              maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+            ),
+            child: SingleChildScrollView(
+              padding: EdgeInsets.symmetric(horizontal: (24).w, vertical: (28).h),
+              child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Image.asset(
@@ -80,6 +90,7 @@ class _OwnerBookingDetailsScreenState extends State<OwnerBookingDetailsScreen> {
               ],
             ),
           ),
+        ),
         );
       },
     );
@@ -530,6 +541,8 @@ class _OwnerBookingDetailsScreenState extends State<OwnerBookingDetailsScreen> {
                                 ),
                               ),
                               onPressed: () {
+                                if (_isActionInFlight) return;
+                                _isActionInFlight = true;
                                 final reasonTitle =
                                     declineReasons[selectedReasonIndex]['title']
                                         as String?;
@@ -541,6 +554,7 @@ class _OwnerBookingDetailsScreenState extends State<OwnerBookingDetailsScreen> {
                                   context: context,
                                   message: 'Booking Request Declined',
                                   onComplete: () {
+                                    _isActionInFlight = false;
                                     if (mounted) {
                                       Navigator.of(context).pop(false);
                                     }
@@ -1201,6 +1215,8 @@ class _OwnerBookingDetailsScreenState extends State<OwnerBookingDetailsScreen> {
                                 ),
                               ),
                               onPressed: () {
+                                if (_isActionInFlight) return;
+                                _isActionInFlight = true;
                                 context
                                     .read<OwnerDashboardProvider>()
                                     .approveBookingRequest();
@@ -1209,7 +1225,11 @@ class _OwnerBookingDetailsScreenState extends State<OwnerBookingDetailsScreen> {
                                   context: context,
                                   message: 'Booking Request Confirmed!',
                                   onComplete: () {
+                                    _isActionInFlight = false;
                                     if (mounted) {
+                                      context
+                                          .read<OwnerDashboardProvider>()
+                                          .switchToHome();
                                       Navigator.of(context).pushAndRemoveUntil(
                                         MaterialPageRoute(
                                           builder: (context) =>
@@ -1828,8 +1848,21 @@ class _OwnerBookingDetailsScreenState extends State<OwnerBookingDetailsScreen> {
     );
   }
 
-  /// 3. Trip Information Card (2x2 Grid)
+  /// 3. Trip Information Card (2x2 Grid + Customer Trip Purpose)
   Widget _buildTripInformationCard() {
+    String? providerPurpose;
+    try {
+      providerPurpose = context.watch<BookingProvider>().selectedTripPurpose;
+    } on ProviderNotFoundException {
+      providerPurpose = null;
+    }
+    final String? trimmedPurpose =
+        (widget.tripPurpose ?? providerPurpose)?.trim();
+    final String resolvedPurpose =
+        (trimmedPurpose != null && trimmedPurpose.isNotEmpty)
+            ? trimmedPurpose
+            : 'Not specified';
+
     return Container(
       padding: EdgeInsets.all((14).w),
       decoration: BoxDecoration(
@@ -1894,6 +1927,14 @@ class _OwnerBookingDetailsScreenState extends State<OwnerBookingDetailsScreen> {
               ),
               SizedBox(width: (10).w),
               Expanded(child: _buildInfoBox('Trip Type', 'One Way')),
+            ],
+          ),
+          SizedBox(height: (8).h),
+          Row(
+            children: [
+              Expanded(
+                child: _buildInfoBox('Trip Purpose', resolvedPurpose),
+              ),
             ],
           ),
         ],
@@ -2334,8 +2375,52 @@ class _OwnerBookingDetailsScreenState extends State<OwnerBookingDetailsScreen> {
     );
   }
 
-  /// Bottom Action Bar: Decline & Accept Buttons
+  /// Bottom Action Bar: Decline & Accept Buttons (or read-only status once decided)
   Widget _buildBottomActionBar(double bottomPadding) {
+    final status = context.watch<OwnerDashboardProvider>().bookingRequestStatus;
+    if (status != 'pending') {
+      final bool isApproved = status == 'approved';
+      return Container(
+        key: const ValueKey('owner_booking_decision_banner'),
+        padding: EdgeInsets.fromLTRB(
+          (16).w,
+          (12).h,
+          (16).w,
+          (12).h + bottomPadding,
+        ),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          border: const Border(
+            top: BorderSide(color: Color(0xFFF1F5F9), width: 1.0),
+          ),
+        ),
+        child: Container(
+          width: double.infinity,
+          height: (44).h,
+          decoration: BoxDecoration(
+            color: isApproved
+                ? const Color(0xFFDCFCE7)
+                : const Color(0xFFFEE2E2),
+            borderRadius: BorderRadius.circular((22).r),
+          ),
+          child: Center(
+            child: Text(
+              isApproved
+                  ? 'Booking Request Approved'
+                  : 'Booking Request Declined',
+              style: GoogleFonts.poppins(
+                fontSize: (13.5).sp,
+                fontWeight: FontWeight.w700,
+                color: isApproved
+                    ? const Color(0xFF15803D)
+                    : const Color(0xFFDC2626),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Container(
       padding: EdgeInsets.fromLTRB(
         (16).w,

@@ -1,12 +1,15 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:true_travels/features/common/validation/form_validation_helper.dart';
+import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
 
 /// Manages shared multi-step Traveller booking, contact, fare, payment, and invoice state.
 class BookingProvider extends ChangeNotifier {
   static const int defaultPaymentSeconds = 14 * 60 + 58;
 
   // Selected Vehicle
+  String? _vehicleId;
+  CustomerVehicleModel? _vehicle;
   String? _vehicleTitle;
   String? _vehicleImage;
   String? _vehicleSpecs;
@@ -43,6 +46,8 @@ class BookingProvider extends ChangeNotifier {
   // Step 5: Booking Details / Invoice
   bool _isDownloadingInvoice = false;
 
+  String? get vehicleId => _vehicleId;
+  CustomerVehicleModel? get vehicle => _vehicle;
   String? get vehicleTitle => _vehicleTitle;
   String? get vehicleImage => _vehicleImage;
   String? get vehicleSpecs => _vehicleSpecs;
@@ -80,10 +85,14 @@ class BookingProvider extends ChangeNotifier {
   }
 
   void setVehicleDetails({
+    String? vehicleId,
+    CustomerVehicleModel? vehicle,
     String? title,
     String? image,
     String? specs,
   }) {
+    _vehicleId = vehicleId ?? vehicle?.vehicleId;
+    _vehicle = vehicle;
     _vehicleTitle = title;
     _vehicleImage = image;
     _vehicleSpecs = specs;
@@ -147,6 +156,8 @@ class BookingProvider extends ChangeNotifier {
   /// Validates Step 1 (BookingScreen) mandatory fields on button click only.
   /// Optional fields (`tripPurpose`, `specialRequirements`) never block or highlight.
   bool validateAndSaveTripDetails({
+    String? vehicleId,
+    CustomerVehicleModel? vehicle,
     String? vehicleTitle,
     String? vehicleImage,
     String? vehicleSpecs,
@@ -155,6 +166,11 @@ class BookingProvider extends ChangeNotifier {
     required String passengerCount,
     required String specialRequirements,
   }) {
+    if (vehicleId != null) _vehicleId = vehicleId;
+    if (vehicle != null) {
+      _vehicle = vehicle;
+      _vehicleId ??= vehicle.vehicleId;
+    }
     if (vehicleTitle != null) _vehicleTitle = vehicleTitle;
     if (vehicleImage != null) _vehicleImage = vehicleImage;
     if (vehicleSpecs != null) _vehicleSpecs = vehicleSpecs;

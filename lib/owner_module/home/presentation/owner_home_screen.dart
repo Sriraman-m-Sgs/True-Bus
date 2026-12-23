@@ -8,9 +8,11 @@ import 'package:true_travels/owner_module/bookings/presentation/owner_confirmed_
 import 'package:true_travels/owner_module/home/providers/owner_dashboard_provider.dart';
 import 'package:true_travels/owner_module/home/presentation/widgets/owner_bottom_navigation_bar.dart';
 import 'package:true_travels/owner_module/listing/presentation/list_vehicle_screen.dart';
+import 'package:true_travels/owner_module/listing/presentation/listing_workspace_screen.dart';
 import 'package:true_travels/owner_module/profile/presentation/owner_profile_screen.dart';
 import 'package:true_travels/owner_module/slots/presentation/owner_manage_slots_screen.dart';
 import 'package:true_travels/owner_module/subscription/presentation/owner_subscription_screen.dart';
+import 'package:true_travels/owner_module/subscription/providers/owner_subscription_provider.dart';
 import 'package:true_travels/utils/screen_util.dart';
 
 /// Owner Home Screen matching Figma "onwer home ..." reference design (Frame)
@@ -53,19 +55,21 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
       child: Scaffold(
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         extendBody: true,
-        bottomNavigationBar: OwnerBottomNavigationBar(
-          currentIndex: currentNavIndex,
-          onTap: (index) {
-            context.read<OwnerDashboardProvider>().setNavIndex(index);
-          },
-          onAddTap: () {
-            Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (context) => const ListVehicleScreen(),
+        bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
+            ? null
+            : OwnerBottomNavigationBar(
+                currentIndex: currentNavIndex,
+                onTap: (index) {
+                  context.read<OwnerDashboardProvider>().setNavIndex(index);
+                },
+                onAddTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (context) => const ListVehicleScreen(),
+                    ),
+                  );
+                },
               ),
-            );
-          },
-        ),
         body: currentNavIndex == 1
             ? OwnerBookingsScreen(
                 onBack: () =>
@@ -115,20 +119,32 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
                         _buildHeroHeader(statusBarHeight),
 
                         // 2. 4-Box Metrics Container (overlapping hero section)
-                        Transform.translate(
-                          offset: Offset(0, -(56).h),
-                          child: Padding(
-                            padding: EdgeInsets.symmetric(horizontal: (16).w),
-                            child: _buildMetricsContainer(),
+                        Center(
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: ScreenUtil.maxContentWidth,
+                            ),
+                            child: Transform.translate(
+                              offset: Offset(0, -(56).h),
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(horizontal: (16).w),
+                                child: _buildMetricsContainer(),
+                              ),
+                            ),
                           ),
                         ),
 
-                        // 3. Booking Request Card
-                        Transform.translate(
-                          offset: Offset(0, -(30).h),
-                          child: Padding(
-                            padding: EdgeInsets.symmetric(horizontal: (16).w),
-                            child: Column(
+                        // 3. Booking Request Card & Dashboard Sections
+                        Center(
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: ScreenUtil.maxContentWidth,
+                            ),
+                            child: Transform.translate(
+                              offset: Offset(0, -(30).h),
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(horizontal: (16).w),
+                                child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 SizedBox(height: (20).h),
@@ -153,6 +169,8 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
                                 // Bottom clearance for scroll down and empty white space
                                 SizedBox(height: (130).h),
                               ],
+                            ),
+                              ),
                             ),
                           ),
                         ),
@@ -205,19 +223,8 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
             top: statusBarHeight + (10).h,
             left: (16).w,
             child: GestureDetector(
-              onTap: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      'Owner Menu opened',
-                      style: GoogleFonts.poppins(fontWeight: FontWeight.w500),
-                    ),
-                    backgroundColor: cyanBrand,
-                    behavior: SnackBarBehavior.floating,
-                    duration: const Duration(seconds: 1),
-                  ),
-                );
-              },
+              key: const ValueKey('owner_home_menu_button'),
+              onTap: _showQuickMenuSheet,
               child: Container(
                 width: (36).w,
                 height: (36).w,
@@ -333,34 +340,65 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
                   Row(
                     children: [
                       Expanded(
-                        child: _buildMetricTile(
-                          title: 'Active Vehicles',
-                          value: '7',
-                          badgeText: '7/8 ACTIVE',
-                          badgeColor: const Color(0xFFE0F2FE),
-                          badgeTextColor: const Color(0xFF0369A1),
-                          assetsanime: 'Assets/owner_module/owner_homescreen_assets/animate_icon_3.png',
-                          assetPath: 'Assets/traveller_module/home_assets/main_van_icon.png',
-                          icon: Icons.directions_bus_outlined,
-                          iconColor: const Color(0xFF0284C7),
-                          iconBgColor: const Color(0xFFE0F2FE),
-                          //waveColor: const Color.fromARGB(255, 0, 122, 184),
+                        child: GestureDetector(
+                          key: const ValueKey('owner_metric_active_vehicles'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const ListingWorkspaceScreen(),
+                              ),
+                            );
+                          },
+                          child: _buildMetricTile(
+                            title: 'Active Vehicles',
+                            value: '7',
+                            badgeText: '7/8 ACTIVE',
+                            badgeColor: const Color(0xFFE0F2FE),
+                            badgeTextColor: const Color(0xFF0369A1),
+                            assetsanime:
+                                'Assets/owner_module/owner_homescreen_assets/animate_icon_3.png',
+                            assetPath:
+                                'Assets/traveller_module/home_assets/main_van_icon.png',
+                            icon: Icons.directions_bus_outlined,
+                            iconColor: const Color(0xFF0284C7),
+                            iconBgColor: const Color(0xFFE0F2FE),
+                            //waveColor: const Color.fromARGB(255, 0, 122, 184),
+                          ),
                         ),
                       ),
                       SizedBox(width: (10).w),
                       Expanded(
-                        child: _buildMetricTile(
-                          title: 'Upcoming Trips',
-                          value: '3',
-                          badgeText: '3 TRIPS TODAY',
-                          badgeColor: const Color(0xFFFEF3C7),
-                          badgeTextColor: const Color(0xFFB45309),
-                          assetsanime: 'Assets/owner_module/owner_homescreen_assets/animate_icon_4.png',
-                          assetPath: 'Assets/traveller_module/my_enqury_Assets/time_icon_1.png',
-                          icon: Icons.calendar_month_outlined,
-                          iconColor: const Color(0xFFF59E0B),
-                          iconBgColor: const Color(0xFFFEF3C7),
-                          //waveColor: const Color.fromARGB(255, 255, 162, 0),
+                        child: GestureDetector(
+                          key: const ValueKey('owner_metric_upcoming_trips'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            context
+                                .read<OwnerDashboardProvider>()
+                                .setNavIndex(1);
+                          },
+                          child: Builder(
+                            builder: (context) {
+                              final confirmedCount = context
+                                  .watch<OwnerDashboardProvider>()
+                                  .confirmedTripsCount;
+                              return _buildMetricTile(
+                                title: 'Upcoming Trips',
+                                value: '$confirmedCount',
+                                badgeText: '$confirmedCount TRIPS TODAY',
+                                badgeColor: const Color(0xFFFEF3C7),
+                                badgeTextColor: const Color(0xFFB45309),
+                                assetsanime:
+                                    'Assets/owner_module/owner_homescreen_assets/animate_icon_4.png',
+                                assetPath:
+                                    'Assets/traveller_module/my_enqury_Assets/time_icon_1.png',
+                                icon: Icons.calendar_month_outlined,
+                                iconColor: const Color(0xFFF59E0B),
+                                iconBgColor: const Color(0xFFFEF3C7),
+                                //waveColor: const Color.fromARGB(255, 255, 162, 0),
+                              );
+                            },
+                          ),
                         ),
                       ),
                     ],
@@ -528,8 +566,28 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
     );
   }
 
-  /// 3. "Booking Request" Card matching Figma
+  /// 3. "Booking Request" Card synchronized with [OwnerDashboardProvider]
   Widget _buildBookingRequestCard() {
+    final dashboardProvider = context.watch<OwnerDashboardProvider>();
+    final String status = dashboardProvider.bookingRequestStatus;
+    final String? declineReason = dashboardProvider.declineReason;
+    final bool isApproved = status == 'approved';
+    final bool isDeclined = status == 'declined';
+
+    final String statusLabel = isApproved
+        ? 'Approved'
+        : (isDeclined ? 'Declined' : 'Pending Review');
+    final Color statusBg = isApproved
+        ? const Color(0xFFDCFCE7)
+        : (isDeclined
+            ? const Color(0xFFFEE2E2)
+            : const Color(0xFFFEF3C7));
+    final Color statusTextColor = isApproved
+        ? const Color(0xFF15803D)
+        : (isDeclined
+            ? const Color(0xFFDC2626)
+            : const Color(0xFF78350F));
+
     return Container(
       padding: EdgeInsets.all((14).w),
       decoration: BoxDecoration(
@@ -547,7 +605,7 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header: Booking Request icon + Title + Pending (14:32m) pill
+          // Header: Booking Request icon + Title + Live Status Pill
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -584,31 +642,33 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
               ),
               SizedBox(width: (8).w),
               Container(
+                key: const ValueKey('owner_home_booking_request_status'),
                 padding: EdgeInsets.symmetric(
                   horizontal: (8).w,
                   vertical: (3).h,
                 ),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFEF3C7),
+                  color: statusBg,
                   borderRadius: BorderRadius.circular((12).r),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Opacity(
-                      opacity: 0.0,
-                      child: SizedBox(
-                        width: 0,
-                        height: 0,
-                        child: Text('Pending (14:32m)'),
+                    if (!isApproved && !isDeclined)
+                      const Opacity(
+                        opacity: 0.0,
+                        child: SizedBox(
+                          width: 0,
+                          height: 0,
+                          child: Text('Pending (14:32m)'),
+                        ),
                       ),
-                    ),
                     Text(
-                      'Pending Review',
+                      statusLabel,
                       style: GoogleFonts.poppins(
                         fontSize: (10).sp,
                         fontWeight: FontWeight.w600,
-                        color: const Color(0xFF78350F),
+                        color: statusTextColor,
                       ),
                     ),
                   ],
@@ -720,6 +780,21 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
                         ),
                       ],
                     ),
+                    if (isDeclined &&
+                        declineReason != null &&
+                        declineReason.trim().isNotEmpty) ...[
+                      SizedBox(height: (3).h),
+                      Text(
+                        'Reason: ${declineReason.trim()}',
+                        style: GoogleFonts.poppins(
+                          fontSize: (10).sp,
+                          fontWeight: FontWeight.w500,
+                          color: const Color(0xFFDC2626),
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -734,7 +809,7 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
             height: (38).h,
             child: ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFFEF3C7),
+                backgroundColor: statusBg,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular((20).r),
@@ -758,12 +833,20 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
                       child: Text('View Details'),
                     ),
                   ),
-                  Text(
-                    'Review Now',
-                    style: GoogleFonts.poppins(
-                      fontSize: (12.5).sp,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF78350F),
+                  Flexible(
+                    child: Text(
+                      isApproved
+                          ? 'View Approved Details'
+                          : (isDeclined
+                              ? 'View Declined Request'
+                              : 'Review Now'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                        fontSize: (12.5).sp,
+                        fontWeight: FontWeight.w600,
+                        color: statusTextColor,
+                      ),
                     ),
                   ),
                 ],
@@ -999,7 +1082,7 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
       },
       child: Container(
         width: double.infinity,
-        height: (71).h,
+        constraints: BoxConstraints(minHeight: (71).h),
         decoration: BoxDecoration(
           color: const Color(0xFFE8FFEF),
           borderRadius: BorderRadius.circular((16).r),
@@ -1007,14 +1090,15 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular((15).r),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            mainAxisAlignment: MainAxisAlignment.start,
-            children: [
-              // Left: Half-round background shape connected to top, bottom, and left width edges
-              Container(
-                width: (90).w,
-                height: (71).h,
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisAlignment: MainAxisAlignment.start,
+              children: [
+                // Left: Half-round background shape connected to top, bottom, and left width edges
+                Container(
+                  width: (90).w,
+                  constraints: BoxConstraints(minHeight: (71).h),
                 decoration: BoxDecoration(
                   color: const Color(0xFFE8FFEF),
                   borderRadius: BorderRadius.horizontal(
@@ -1082,51 +1166,133 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
               // Right: "Go →" Pill Button
               Padding(
                 padding: EdgeInsets.only(right: (12).w),
-                child: Container(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: (13).w,
-                    vertical: (5).h,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular((16).r),
-                    border: Border.all(
-                      color: const Color(0xFFCBD5E1),
-                      width: 0.8,
+                child: Center(
+                  child: Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: (13).w,
+                      vertical: (5).h,
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.04),
-                        blurRadius: (4).r,
-                        offset: Offset(0, (1).h),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular((16).r),
+                      border: Border.all(
+                        color: const Color(0xFFCBD5E1),
+                        width: 0.8,
                       ),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'Go',
-                        style: GoogleFonts.poppins(
-                          fontSize: (11.5).sp,
-                          fontWeight: FontWeight.w600,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.04),
+                          blurRadius: (4).r,
+                          offset: Offset(0, (1).h),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Go',
+                          style: GoogleFonts.poppins(
+                            fontSize: (11.5).sp,
+                            fontWeight: FontWeight.w600,
+                            color: cyanBrand,
+                          ),
+                        ),
+                        SizedBox(width: (3).w),
+                        Icon(
+                          Icons.arrow_forward_rounded,
+                          size: (12).sp,
                           color: cyanBrand,
                         ),
-                      ),
-                      SizedBox(width: (3).w),
-                      Icon(
-                        Icons.arrow_forward_rounded,
-                        size: (12).sp,
-                        color: cyanBrand,
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
             ],
           ),
         ),
+        ),
       ),
+    );
+  }
+
+  void _showQuickMenuSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular((20).r)),
+      ),
+      builder: (sheetCtx) {
+        return SafeArea(
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: (16).w, vertical: (14).h),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Owner Quick Actions',
+                  style: GoogleFonts.poppins(
+                    fontSize: (15).sp,
+                    fontWeight: FontWeight.w700,
+                    color: darkText,
+                  ),
+                ),
+                SizedBox(height: (8).h),
+                ListTile(
+                  key: const ValueKey('owner_menu_fleet_item'),
+                  leading: const Icon(Icons.directions_bus_outlined, color: cyanBrand),
+                  title: Text('My Fleet & Enquiries', style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const ListingWorkspaceScreen()),
+                    );
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.calendar_today_outlined, color: cyanBrand),
+                  title: Text('Bookings', style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    context.read<OwnerDashboardProvider>().setNavIndex(1);
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.event_available_outlined, color: cyanBrand),
+                  title: Text('Manage Slots', style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    context.read<OwnerDashboardProvider>().setNavIndex(2);
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.workspace_premium_outlined, color: cyanBrand),
+                  title: Text('Subscription Plans', style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const OwnerSubscriptionScreen()),
+                    );
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.add_circle_outline_rounded, color: cyanBrand),
+                  title: Text('List New Vehicle', style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const ListVehicleScreen()),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -1152,12 +1318,21 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
                 color: const Color(0xFF009CA6),
               ),
               child: InkWell(
-                onTap: () {},
-                child: Text(
-                  "List Now",
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
+                key: const ValueKey('owner_home_list_now_button'),
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const ListVehicleScreen(),
+                    ),
+                  );
+                },
+                child: const Center(
+                  child: Text(
+                    'List Now',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
               ),
@@ -1182,8 +1357,8 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
       },
       child: Container(
         width: double.infinity,
-        height: (68).h,
-        padding: EdgeInsets.symmetric(horizontal: (12).w),
+        constraints: BoxConstraints(minHeight: (68).h),
+        padding: EdgeInsets.symmetric(horizontal: (12).w, vertical: (10).h),
         decoration: BoxDecoration(
           gradient: const LinearGradient(
             begin: Alignment.centerLeft,
@@ -1222,21 +1397,21 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  Wrap(
+                    spacing: (6).w,
+                    runSpacing: (4).h,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Flexible(
-                        child: Text(
-                          'You Listing Plan',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.poppins(
-                            fontSize: (13).sp,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
-                          ),
+                      Text(
+                        'You Listing Plan',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                          fontSize: (13).sp,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
                         ),
                       ),
-                      SizedBox(width: (6).w),
                       Container(
                         padding: EdgeInsets.symmetric(
                           horizontal: (6).w,
@@ -1258,15 +1433,22 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
                     ],
                   ),
                   SizedBox(height: (2).h),
-                  Text(
-                    'Valid till: 31 Dec 2026',
-                    style: GoogleFonts.poppins(
-                      fontSize: (9.5).sp,
-                      fontWeight: FontWeight.w500,
-                      color: const Color(0xFF1E293B).withValues(alpha: 0.85),
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  Builder(
+                    builder: (context) {
+                      final activePlan = context
+                          .watch<OwnerSubscriptionProvider>()
+                          .currentPlan;
+                      return Text(
+                        '$activePlan · Valid till: 31 Dec 2026',
+                        style: GoogleFonts.poppins(
+                          fontSize: (9.5).sp,
+                          fontWeight: FontWeight.w500,
+                          color: const Color(0xFF1E293B).withValues(alpha: 0.85),
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      );
+                    },
                   ),
                 ],
               ),

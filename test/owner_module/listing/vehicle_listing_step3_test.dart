@@ -2,11 +2,14 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:true_travels/utils/app_theme.dart';
 import 'package:true_travels/features/common/validation/form_validation_helper.dart';
+import 'package:true_travels/owner_module/home/presentation/owner_home_screen.dart';
 import 'package:true_travels/owner_module/listing/presentation/document_preview_dialog.dart';
+import 'package:true_travels/owner_module/listing/presentation/owner_listing_preview_screen.dart';
 import 'package:true_travels/owner_module/listing/providers/owner_vehicle_listing_provider.dart';
 import 'package:true_travels/owner_module/listing/services/document_picker_service.dart';
 import 'package:true_travels/owner_module/listing/presentation/list_vehicle_screen.dart';
@@ -1330,6 +1333,228 @@ void main() {
       await performEdgeSwipeBack();
       expect(find.text('List Vehicles'), findsNothing);
       expect(find.text('Open Listing'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Phase 3 regression: Step 3 Fitness * indicator, UI document delete/re-upload, Preview sync, zero-byte/5MB rejection, duplicate-submit guard, and honest local submission',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      FlutterSecureStorage.setMockInitialValues({});
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        FlutterSecureStorage.setMockInitialValues({});
+      });
+
+      final fakePicker = FakeDocumentPickerService();
+
+      await tester.pumpWidget(
+        wrapWithProviders(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: ListVehicleScreen(
+              documentPickerService: fakePicker,
+              placesApiKeyLoader: () async => 'test-places-key',
+              serviceAreaPlaceApiProvider: FakePlaceApiProvider(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final provider = Provider.of<OwnerVehicleListingProvider>(
+        tester.element(find.byType(ListVehicleScreen)),
+        listen: false,
+      );
+
+      // Complete Step 1 & navigate to Step 2 -> Step 3
+      await tester.enterText(
+        find.byKey(const ValueKey('vehicle_name_input')),
+        'Volvo B11R Phase 3',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('reg_number_input')),
+        'TN 09 AB 4321',
+      );
+      provider.setVehicleType('Luxury Bus');
+      provider.setSeatingCapacity('45');
+      provider.setMfgYear('2024');
+      provider.setLuggageSpace('Yes');
+      provider.setFuelType('Diesel');
+      provider.setSeatingConfiguration('Seater');
+      provider.setSeatingLayout('2+2');
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Next: Services & Photos'));
+      await tester.tap(find.text('Next: Services & Photos'));
+      await tester.pumpAndSettle();
+      expect(provider.currentStep, 2);
+
+      await tester.ensureVisible(find.text('Next: Documents'));
+      await tester.tap(find.text('Next: Documents'));
+      await tester.pumpAndSettle();
+      expect(provider.currentStep, 3);
+
+      // Verify Fitness Certificate shows mandatory asterisk label
+      expect(find.text('Registration Certificate (RC) *'), findsOneWidget);
+      expect(find.text('Insurance Certificate *'), findsOneWidget);
+      expect(find.text('Fitness Certificate *'), findsOneWidget);
+
+      // Reject 0-byte / unreadable document without adding or overwriting existing files
+      expect(
+        provider.applyPickedDocument(
+          'rc',
+          PickedDocumentData(
+            fileName: 'empty_rc.pdf',
+            fileSizeBytes: 0,
+            bytes: Uint8List(0),
+          ),
+        ),
+        isNotNull,
+      );
+      expect(
+        provider.applyPickedDocument(
+          'rc',
+          const PickedDocumentData.error('Corrupted PDF stream'),
+        ),
+        'Corrupted PDF stream',
+      );
+      expect(provider.uploadedDocuments.contains('rc'), isFalse);
+
+      // Upload all 3 mandatory docs (RC, Insurance, Fitness) + optional Permit
+      final samplePdfBytes = Uint8List.fromList(utf8.encode('%PDF-1.4\n%test\n'));
+      expect(
+        provider.validateAndUploadDocument(
+          docKey: 'rc',
+          fileNameOrPath: 'phase3_rc.pdf',
+          bytes: samplePdfBytes,
+          fileSizeBytes: samplePdfBytes.length,
+        ),
+        isNull,
+      );
+      expect(
+        provider.validateAndUploadDocument(
+          docKey: 'insurance',
+          fileNameOrPath: 'phase3_ins.png',
+          bytes: kValidPngBytes,
+          fileSizeBytes: kValidPngBytes.length,
+        ),
+        isNull,
+      );
+      expect(
+        provider.validateAndUploadDocument(
+          docKey: 'fitness',
+          fileNameOrPath: 'phase3_fit.jpg',
+          bytes: kValidPngBytes,
+          fileSizeBytes: kValidPngBytes.length,
+        ),
+        isNull,
+      );
+      expect(
+        provider.validateAndUploadDocument(
+          docKey: 'permit',
+          fileNameOrPath: 'phase3_permit.pdf',
+          bytes: samplePdfBytes,
+          fileSizeBytes: samplePdfBytes.length,
+        ),
+        isNull,
+      );
+      await tester.pumpAndSettle();
+
+      // Tapping UI Delete button on Fitness removes it immediately without affecting RC/Insurance/Permit
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('doc_fitness_delete_button')),
+      );
+      await tester.tap(find.byKey(const ValueKey('doc_fitness_delete_button')));
+      await tester.pumpAndSettle();
+      ScaffoldMessenger.of(
+        tester.element(find.byType(ListVehicleScreen)),
+      ).clearSnackBars();
+      await tester.pumpAndSettle();
+
+      expect(provider.uploadedDocuments.contains('fitness'), isFalse);
+      expect(provider.getSelectedDocument('fitness'), isNull);
+      expect(
+        find.byKey(const ValueKey('doc_fitness_delete_button')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('doc_fitness_upload_button')),
+        findsOneWidget,
+      );
+      expect(provider.uploadedDocuments, {'rc', 'insurance', 'permit'});
+
+      // Preview reflects deleted Fitness ('Not uploaded') and uploaded RC/Insurance/Permit
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('listing_preview_button')),
+      );
+      await tester.tap(find.byKey(const ValueKey('listing_preview_button')));
+      await tester.pumpAndSettle();
+      expect(find.byType(OwnerListingPreviewScreen), findsOneWidget);
+      expect(find.text('Uploaded'), findsNWidgets(3));
+      expect(find.text('Not uploaded'), findsNWidgets(2));
+      await tester.tap(find.byKey(const ValueKey('owner_preview_back_button')));
+      await tester.pumpAndSettle();
+
+      // Confirmation checkbox + Submit while Fitness missing blocks submission & highlights doc_fitness
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('listing_confirm_checkbox')),
+      );
+      await tester.tap(find.byKey(const ValueKey('listing_confirm_checkbox')));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('listing_submit_button')),
+      );
+      await tester.tap(find.byKey(const ValueKey('listing_submit_button')));
+      await tester.pumpAndSettle();
+      expect(provider.step3InvalidFields, {'doc_fitness'});
+      expect(provider.isSubmitting, isFalse);
+
+      // Re-upload Fitness via UI gallery picker -> Preview updates to 4 Uploaded / 1 Not uploaded
+      fakePicker.nextGalleryResult = PickedDocumentData(
+        fileName: 'fitness_reuploaded.jpg',
+        bytes: kValidPngBytes,
+        fileSizeBytes: kValidPngBytes.length,
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('doc_fitness_upload_button')),
+      );
+      await tester.tap(find.byKey(const ValueKey('doc_fitness_upload_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('upload_option_gallery')));
+      await tester.pumpAndSettle();
+      ScaffoldMessenger.of(
+        tester.element(find.byType(ListVehicleScreen)),
+      ).clearSnackBars();
+      await tester.pumpAndSettle();
+
+      expect(provider.uploadedDocuments.contains('fitness'), isTrue);
+
+      // Submit passes Step 1+2+3 checks, locks duplicate taps during dialog, shows truthful copy, and routes cleanly
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('listing_submit_button')),
+      );
+      await tester.tap(find.byKey(const ValueKey('listing_submit_button')));
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text('Saved Locally – Review Pending'), findsOneWidget);
+      expect(find.text('Listing Submitted!'), findsNothing);
+      expect(provider.isSubmitting, isTrue);
+      expect(
+        tester
+            .widget<ElevatedButton>(
+              find.byKey(const ValueKey('listing_submit_button')),
+            )
+            .onPressed,
+        isNull,
+      );
+
+      await tester.pump(const Duration(milliseconds: 2000));
+      await tester.pumpAndSettle();
+      expect(provider.isSubmitting, isFalse);
+      expect(find.byType(OwnerHomeScreen), findsOneWidget);
     },
   );
 }

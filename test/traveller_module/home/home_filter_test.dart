@@ -6,6 +6,7 @@ import 'package:true_travels/features/common/providers/profile_provider.dart';
 import 'package:true_travels/features/common/providers/theme_provider.dart';
 import 'package:true_travels/traveller_module/features/booking/providers/booking_provider.dart';
 import 'package:true_travels/traveller_module/features/enquiries/providers/enquiry_provider.dart';
+import 'package:true_travels/traveller_module/features/vehicles/presentation/vehicle_catalog_screen.dart';
 import 'package:true_travels/traveller_module/features/vehicles/presentation/vehicle_details_screen.dart';
 import 'package:true_travels/traveller_module/features/wishlist/providers/wishlist_provider.dart';
 import 'package:true_travels/traveller_module/home_screen/providers/traveller_home_provider.dart';
@@ -341,6 +342,64 @@ void main() {
         find.byKey(const ValueKey('home_category_urbania')),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'Phase 4 Journey 2 & 6: Catalog active category chip clears category/filters back to full fleet and round-trips cleanly',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final homeProvider = TravellerHomeProvider();
+      addTearDown(homeProvider.dispose);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<AuthProvider>(create: (_) => AuthProvider()),
+            ChangeNotifierProvider<ThemeProvider>(create: (_) => ThemeProvider()),
+            ChangeNotifierProvider<ProfileProvider>(create: (_) => ProfileProvider()),
+            ChangeNotifierProvider<WishlistProvider>(create: (_) => WishlistProvider()),
+            ChangeNotifierProvider<TravellerHomeProvider>.value(value: homeProvider),
+            ChangeNotifierProvider<EnquiryProvider>(create: (_) => EnquiryProvider()),
+            ChangeNotifierProvider<BookingProvider>(create: (_) => BookingProvider()),
+          ],
+          child: const MaterialApp(home: HomeScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Open Urbania category -> VehicleCatalogScreen shows clearable 'Urbania' chip + filtered vehicles
+      await tester.ensureVisible(find.byKey(const ValueKey('home_category_urbania')));
+      await tester.tap(find.byKey(const ValueKey('home_category_urbania')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(VehicleCatalogScreen), findsOneWidget);
+      expect(find.byKey(const ValueKey('catalog_active_filter_chip')), findsOneWidget);
+      expect(find.text('Force Urbania 10 Seater'), findsOneWidget);
+      expect(find.text('Tourist Bus'), findsNothing);
+
+      // Tap active chip inside Catalog -> restores complete fleet without needing empty state
+      await tester.tap(find.byKey(const ValueKey('catalog_active_filter_chip')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('catalog_active_filter_chip')), findsNothing);
+      expect(homeProvider.filteredCatalogVehicles.length, 8);
+      expect(find.text('Tourist Bus'), findsWidgets);
+      await tester.scrollUntilVisible(
+        find.text('Force Urbania 10 Seater'),
+        300,
+        scrollable: find.descendant(
+          of: find.byType(VehicleCatalogScreen),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      expect(find.text('Force Urbania 10 Seater'), findsOneWidget);
     },
   );
 }

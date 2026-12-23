@@ -2,12 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:true_travels/features/common/services/firestore_service.dart';
 import 'package:true_travels/features/common/validation/form_validation_helper.dart';
+import 'package:true_travels/owner_module/bookings/presentation/owner_bookings_screen.dart';
+import 'package:true_travels/owner_module/listing/presentation/list_vehicle_screen.dart';
 import 'package:true_travels/owner_module/listing/presentation/listing_workspace_screen.dart';
+import 'package:true_travels/owner_module/listing/presentation/owner_listing_preview_screen.dart';
 import 'package:true_travels/owner_module/slots/presentation/owner_manage_slots_screen.dart';
 import 'package:true_travels/owner_module/slots/providers/owner_slot_provider.dart';
 import 'package:true_travels/owner_module/home/presentation/owner_home_screen.dart';
 import 'package:true_travels/owner_module/subscription/presentation/owner_subscription_screen.dart';
+import 'package:true_travels/owner_module/subscription/providers/owner_subscription_provider.dart';
 import '../../helpers/test_helpers.dart';
 
 void main() {
@@ -265,6 +270,175 @@ void main() {
       await tester.tap(find.text('Save Slots'));
       await tester.pumpAndSettle();
       expect(slotProvider.selectedTab, 0);
+    },
+  );
+
+  testWidgets(
+    'Phase 5 Journeys 1-3 & 5-7: Dashboard -> Fleet Management -> Preview, Edit Vehicle, Availability/Slot updates -> Bookings, List Now, and Subscription plan sync',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1.0;
+      FlutterSecureStorage.setMockInitialValues({});
+      FirestoreService.resetMockState();
+      addTearDown(() {
+        FirestoreService.resetMockState();
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        FlutterSecureStorage.setMockInitialValues({});
+      });
+
+      await tester.pumpWidget(
+        wrapWithProviders(const MaterialApp(home: OwnerHomeScreen())),
+      );
+      await tester.pumpAndSettle();
+
+      // Journey 7a: Dashboard List Now CTA opens ListVehicleScreen and returns cleanly
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('owner_home_list_now_button')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('owner_home_list_now_button')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(ListVehicleScreen), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('listing_appbar_back_button')));
+      await tester.pumpAndSettle();
+      expect(find.byType(OwnerHomeScreen), findsOneWidget);
+
+      // Journey 6: Dashboard -> Subscription -> Switch to Starter Plan updates banner, cards & Dashboard
+      await tester.ensureVisible(find.text('You Listing Plan'));
+      await tester.tap(find.text('You Listing Plan'));
+      await tester.pumpAndSettle();
+      expect(find.byType(OwnerSubscriptionScreen), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('subscription_backend_pending_note')),
+        findsOneWidget,
+      );
+
+      await tester.scrollUntilVisible(find.text('Choose Plan'), 150);
+      await tester.tap(find.text('Choose Plan'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(
+                const ValueKey('subscription_current_plan_banner_title'),
+              ),
+            )
+            .data,
+        'Starter Plan',
+      );
+      final subCtx = tester.element(find.byType(OwnerSubscriptionScreen));
+      expect(
+        Provider.of<OwnerSubscriptionProvider>(subCtx, listen: false)
+            .currentPlan,
+        'Starter Plan',
+      );
+
+      // Return to Dashboard -> reflects Starter Plan
+      await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Starter Plan · Valid till: 31 Dec 2026'),
+        findsOneWidget,
+      );
+
+      // Journey 1: Dashboard -> Fleet Management (Active Vehicles tile) -> Preview -> Back
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('owner_metric_active_vehicles')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('owner_metric_active_vehicles')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(ListingWorkspaceScreen), findsOneWidget);
+      expect(find.text('Force Urbania 12 Seater Luxury'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Force Urbania 12 Seater Luxury'));
+      await tester.tap(find.text('Force Urbania 12 Seater Luxury'));
+      await tester.pumpAndSettle();
+      expect(find.byType(OwnerListingPreviewScreen), findsOneWidget);
+      expect(find.text('Verified Documents'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('owner_preview_back_button')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ListingWorkspaceScreen), findsOneWidget);
+
+      // Journey 2: Edit Vehicle -> Save -> Updated Listing in Fleet Management
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('workspace_edit_button_veh_owner_01')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('workspace_edit_button_veh_owner_01')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Edit Vehicle (Step 1 of 4)'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('wizard_make_model_input')),
+        'Force Urbania Updated 2026',
+      );
+      await tester.tap(find.text('Next Step'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Next Step'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Next Step'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save Changes'));
+      await tester.pumpAndSettle();
+      expect(find.text('Force Urbania Updated 2026'), findsOneWidget);
+
+      // Journey 3: Toggle availability status -> Paused badge appears, then jump to Manage Slots & back to Bookings
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('workspace_toggle_status_veh_owner_01')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('workspace_toggle_status_veh_owner_01')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Paused'), findsOneWidget);
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('workspace_slots_button_veh_owner_01')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('workspace_slots_button_veh_owner_01')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(OwnerManageSlotsScreen), findsOneWidget);
+
+      // Apply Time Slots for TN 43 E 9921 -> appears as 3rd Active vehicle in Vehicle-wise Slots
+      final slotCtx = tester.element(find.byType(OwnerManageSlotsScreen));
+      final slotProvider = Provider.of<OwnerSlotProvider>(
+        slotCtx,
+        listen: false,
+      );
+      slotProvider.setSelectedVehicleIndex(2); // TN 43 E 9921
+      slotProvider.setSelectedTab(1);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Save Slots'));
+      await tester.tap(find.text('Save Slots'));
+      await tester.pumpAndSettle();
+      expect(find.text('3 Active'), findsOneWidget);
+      expect(find.text('TN 43 E 9921'), findsOneWidget);
+
+      // Journey 5: Slot Management -> Bookings screen via AppBar action -> Back
+      await tester.tap(
+        find.byKey(const ValueKey('slots_view_bookings_button')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(OwnerBookingsScreen), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+      await tester.pumpAndSettle();
+      expect(find.byType(OwnerManageSlotsScreen), findsOneWidget);
+
+      // Return through Manage Slots -> Fleet Workspace -> Owner Dashboard
+      await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('workspace_back_button')),
+      );
+      await tester.tap(find.byKey(const ValueKey('workspace_back_button')));
+      await tester.pumpAndSettle();
+      expect(find.byType(OwnerHomeScreen), findsOneWidget);
     },
   );
 }

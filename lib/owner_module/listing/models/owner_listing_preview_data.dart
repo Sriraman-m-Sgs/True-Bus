@@ -349,6 +349,7 @@ class OwnerListingPreviewData {
       seatingLayout: resolvedLayout.isEmpty ? null : resolvedLayout,
       acFacilityType:
           resolvedAcFacility.isEmpty ? null : resolvedAcFacility,
+      verificationStatus: 'Verification Pending',
     );
   }
 }

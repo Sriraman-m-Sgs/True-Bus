@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
 import 'package:true_travels/traveller_module/features/vehicles/presentation/vehicle_details_screen.dart';
 import 'package:true_travels/traveller_module/features/wishlist/providers/wishlist_provider.dart';
+import 'package:true_travels/traveller_module/home_screen/providers/traveller_home_provider.dart';
 import 'package:true_travels/utils/screen_util.dart';
 
 class WishlistScreen extends StatefulWidget {
@@ -60,8 +61,11 @@ class _WishlistScreenState extends State<WishlistScreen> {
 
           if (list.isEmpty) {
             return Center(
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: (32).w),
+              child: SingleChildScrollView(
+                padding: EdgeInsets.symmetric(
+                  horizontal: (32).w,
+                  vertical: (16).h,
+                ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -128,11 +132,17 @@ class _WishlistScreenState extends State<WishlistScreen> {
             );
           }
 
-          return ListView.separated(
-            padding: EdgeInsets.symmetric(horizontal: (16).w, vertical: (16).h),
-            physics: const BouncingScrollPhysics(),
-            itemCount: list.length,
-            separatorBuilder: (context, index) => SizedBox(height: (14).h),
+          return Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: ScreenUtil.maxContentWidth),
+              child: ListView.separated(
+                padding: EdgeInsets.symmetric(
+                  horizontal: (16).w,
+                  vertical: (16).h,
+                ),
+                physics: const BouncingScrollPhysics(),
+                itemCount: list.length,
+                separatorBuilder: (context, index) => SizedBox(height: (14).h),
             itemBuilder: (context, index) {
               final item = list[index];
 
@@ -203,7 +213,7 @@ class _WishlistScreenState extends State<WishlistScreen> {
                                 onTap: () {
                                   context
                                       .read<WishlistProvider>()
-                                      .remove(item.title);
+                                      .removeItem(item);
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(
                                       content: Text(
@@ -244,19 +254,60 @@ class _WishlistScreenState extends State<WishlistScreen> {
                                 ),
                               ),
                               SizedBox(width: (8).w),
-                              Icon(
-                                Icons.check_circle_rounded,
-                                size: (11).sp,
-                                color: greenVerified,
-                              ),
-                              SizedBox(width: (3).w),
-                              Text(
-                                'Verified',
-                                style: GoogleFonts.poppins(
-                                  fontSize: (10).sp,
-                                  fontWeight: FontWeight.w600,
-                                  color: greenVerified,
-                                ),
+                              Builder(
+                                builder: (context) {
+                                  CustomerVehicleModel? resolvedVehicle =
+                                      item.vehicle;
+                                  if (resolvedVehicle == null &&
+                                      item.resolvedVehicleId != null) {
+                                    try {
+                                      resolvedVehicle = context
+                                          .read<TravellerHomeProvider>()
+                                          .findVehicleById(
+                                            item.resolvedVehicleId,
+                                          );
+                                    } on ProviderNotFoundException {
+                                      resolvedVehicle = null;
+                                    }
+                                  }
+                                  final bool isDemoItem =
+                                      resolvedVehicle?.isDemo == true;
+                                  final bool isVerifiedItem = !isDemoItem &&
+                                      resolvedVehicle != null &&
+                                      resolvedVehicle.isVerifiedListing;
+                                  final Color badgeColor = isVerifiedItem
+                                      ? greenVerified
+                                      : subTextColor;
+                                  final IconData badgeIcon = isDemoItem
+                                      ? Icons.info_outline_rounded
+                                      : (isVerifiedItem
+                                          ? Icons.check_circle_rounded
+                                          : Icons.hourglass_top_rounded);
+                                  final String badgeLabel = isDemoItem
+                                      ? 'Demo'
+                                      : (isVerifiedItem
+                                          ? 'Verified'
+                                          : 'Pending');
+                                  return Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        badgeIcon,
+                                        size: (11).sp,
+                                        color: badgeColor,
+                                      ),
+                                      SizedBox(width: (3).w),
+                                      Text(
+                                        badgeLabel,
+                                        style: GoogleFonts.poppins(
+                                          fontSize: (10).sp,
+                                          fontWeight: FontWeight.w600,
+                                          color: badgeColor,
+                                        ),
+                                      ),
+                                    ],
+                                  );
+                                },
                               ),
                             ],
                           ),
@@ -273,7 +324,20 @@ class _WishlistScreenState extends State<WishlistScreen> {
                           SizedBox(height: (8).h),
                           GestureDetector(
                             onTap: () {
-                              final linkedVehicle = item.vehicle;
+                              CustomerVehicleModel? linkedVehicle =
+                                  item.vehicle;
+                              if (linkedVehicle == null &&
+                                  item.resolvedVehicleId != null) {
+                                try {
+                                  linkedVehicle =
+                                      Provider.of<TravellerHomeProvider>(
+                                    context,
+                                    listen: false,
+                                  ).findVehicleById(item.resolvedVehicleId);
+                                } on ProviderNotFoundException {
+                                  linkedVehicle = null;
+                                }
+                              }
                               Navigator.of(context).push(
                                 MaterialPageRoute(
                                   builder: (_) => VehicleDetailsScreen(
@@ -317,6 +381,8 @@ class _WishlistScreenState extends State<WishlistScreen> {
                 ),
               );
             },
+          ),
+            ),
           );
         },
       ),

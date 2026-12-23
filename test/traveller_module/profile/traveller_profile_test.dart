@@ -299,4 +299,78 @@ void main() {
       expect(find.text('Done'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'Phase 4 Journey 5: Customer Profile -> Edit Profile validates invalid inputs, saves updates to ProfileProvider, and displays updated profile details',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      FlutterSecureStorage.setMockInitialValues({});
+      UserProfileService.updateProfile(
+        name: 'Suresh Menon',
+        phone: '+91 9876543210',
+        location: 'Madurai',
+        email: 'suresh@truebus.in',
+      );
+      addTearDown(() {
+        UserProfileService.reset();
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        FlutterSecureStorage.setMockInitialValues({});
+      });
+
+      await tester.pumpWidget(
+        wrapWithProviders(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: Builder(
+              builder: (context) {
+                ScreenUtil.init(context);
+                return const ProfileScreen();
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Edit Profile'));
+      await tester.pumpAndSettle();
+      expect(find.byType(EditProfileScreen), findsOneWidget);
+
+      // Prefilled initial values
+      final fields = tester.widgetList<TextField>(find.byType(TextField)).toList();
+      expect(fields[0].controller?.text, 'Suresh Menon');
+      expect(fields[2].controller?.text, 'Madurai');
+      expect(fields[3].controller?.text, 'suresh@truebus.in');
+
+      // Validation rejects empty name and stays on EditProfileScreen
+      await tester.enterText(find.byType(TextField).at(0), '   ');
+      await tester.ensureVisible(find.text('Done'));
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      expect(find.byType(EditProfileScreen), findsOneWidget);
+
+      // Validation rejects invalid email and stays on EditProfileScreen
+      await tester.enterText(find.byType(TextField).at(0), 'Ramesh Iyer');
+      await tester.enterText(find.byType(TextField).at(2), 'Coimbatore');
+      await tester.enterText(find.byType(TextField).at(3), 'not-an-email');
+      await tester.ensureVisible(find.text('Done'));
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      expect(find.byType(EditProfileScreen), findsOneWidget);
+
+      // Valid submission saves locally and updates ProfileScreen upon pop
+      await tester.enterText(find.byType(TextField).at(3), 'ramesh@truebus.in');
+      await tester.ensureVisible(find.text('Done'));
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(EditProfileScreen), findsNothing);
+      expect(find.byType(ProfileScreen), findsOneWidget);
+      expect(find.text('Ramesh Iyer'), findsOneWidget);
+      expect(find.text('Coimbatore'), findsOneWidget);
+      expect(find.text('ramesh@truebus.in'), findsOneWidget);
+    },
+  );
 }

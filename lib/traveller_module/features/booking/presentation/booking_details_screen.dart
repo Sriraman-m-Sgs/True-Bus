@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:true_travels/traveller_module/features/booking/providers/booking_provider.dart';
+import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
+import 'package:true_travels/traveller_module/features/vehicles/presentation/vehicle_details_screen.dart';
 import 'package:true_travels/utils/screen_util.dart';
 
 class BookingDetailsScreen extends StatefulWidget {
@@ -23,7 +25,10 @@ class BookingDetailsScreen extends StatefulWidget {
   final String? paymentStatus;
   final String? paymentMode;
   final String? transactionId;
+  final String? tripPurpose;
+  final CustomerVehicleModel? vehicle;
   final double? rating;
+  final bool showDefaultBillingFallback;
 
   const BookingDetailsScreen({
     super.key,
@@ -41,7 +46,10 @@ class BookingDetailsScreen extends StatefulWidget {
     this.paymentStatus = 'Paid',
     this.paymentMode = 'UPI',
     this.transactionId = 'UPI786543218',
+    this.tripPurpose,
+    this.vehicle,
     this.rating = 4.5,
+    this.showDefaultBillingFallback = true,
   });
 
   @override
@@ -280,6 +288,23 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
     );
   }
 
+  String? _nonEmpty(String? raw) {
+    final trimmed = raw?.trim() ?? '';
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  bool get _hasFareDetails =>
+      _nonEmpty(widget.vehicleFare) != null ||
+      _nonEmpty(widget.taxesAndCharges) != null ||
+      _nonEmpty(widget.totalPaid) != null ||
+      widget.showDefaultBillingFallback;
+
+  bool get _hasPaymentDetails =>
+      _nonEmpty(widget.paymentStatus) != null ||
+      _nonEmpty(widget.paymentMode) != null ||
+      _nonEmpty(widget.transactionId) != null ||
+      widget.showDefaultBillingFallback;
+
   @override
   Widget build(BuildContext context) {
     ScreenUtil.init(context);
@@ -334,15 +359,19 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
                         // 2. Booking Information Card
                         _buildBookingInfoCard(context),
 
-                        SizedBox(height: (14).h),
+                        if (_hasFareDetails) ...[
+                          SizedBox(height: (14).h),
 
-                        // 3. Fare Details Card
-                        _buildFareDetailsCard(),
+                          // 3. Fare Details Card
+                          _buildFareDetailsCard(),
+                        ],
 
-                        SizedBox(height: (14).h),
+                        if (_hasPaymentDetails) ...[
+                          SizedBox(height: (14).h),
 
-                        // 4. Payment Information Card
-                        _buildPaymentInfoCard(context),
+                          // 4. Payment Information Card
+                          _buildPaymentInfoCard(context),
+                        ],
 
                         SizedBox(height: (16).h),
                       ],
@@ -362,7 +391,42 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
 
   /// 1. Vehicle Summary Card with enlarged bus photo and share_icon_5.png
   Widget _buildVehicleSummaryCard() {
-    return Container(
+    final String resolvedImage =
+        widget.vehicle?.primaryPhoto ??
+        widget.imageAsset ??
+        'Assets/traveller_module/my_enqury_Assets/booking_image_1.jpg';
+    final bool canOpenVehicleDetails =
+        widget.vehicle != null || !widget.showDefaultBillingFallback;
+
+    void openVehicleDetails() {
+      if (!canOpenVehicleDetails) return;
+      final CustomerVehicleModel? v = widget.vehicle;
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => v != null
+              ? VehicleDetailsScreen(
+                  vehicle: v,
+                  initialTitle: v.vehicleName.isNotEmpty
+                      ? v.vehicleName
+                      : widget.title,
+                  initialRating:
+                      v.rating ?? (widget.rating ?? 4.5).toStringAsFixed(1),
+                  initialImage: v.primaryPhoto ?? resolvedImage,
+                )
+              : VehicleDetailsScreen(
+                  initialTitle: widget.title,
+                  initialRating: (widget.rating ?? 4.5).toStringAsFixed(1),
+                  initialImage: resolvedImage,
+                ),
+        ),
+      );
+    }
+
+    return GestureDetector(
+      key: const ValueKey('booking_details_vehicle_card'),
+      behavior: HitTestBehavior.opaque,
+      onTap: canOpenVehicleDetails ? openVehicleDetails : null,
+      child: Container(
       width: double.infinity,
       padding: EdgeInsets.all((12).w),
       decoration: BoxDecoration(
@@ -389,11 +453,10 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular((10).r),
-              child: Image.asset(
-                widget.imageAsset ??
-                    'Assets/traveller_module/my_enqury_Assets/booking_image_1.jpg',
+              child: CustomerVehicleModel.buildPhotoWidget(
+                resolvedImage,
                 fit: BoxFit.cover,
-                errorBuilder: (_, error, stackTrace) => Container(
+                errorBuilder: () => Container(
                   color: const Color(0xFFF1F5F9),
                   child: Icon(
                     Icons.directions_bus_rounded,
@@ -473,7 +536,7 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
                     SizedBox(width: (6).w),
                     Expanded(
                       child: Text(
-                        '05 Dec 2026',
+                        widget.travelDate ?? '24 Nov 2026',
                         style: GoogleFonts.poppins(
                           fontSize: (12).sp,
                           fontWeight: FontWeight.w400,
@@ -552,6 +615,7 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
           ),
         ],
       ),
+    ),
     );
   }
 
@@ -678,49 +742,87 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
             ),
           ),
 
-          SizedBox(height: (10).h),
+          // Seats Booked (only when populated or standalone defaults enabled)
+          if (_nonEmpty(widget.seatsBooked) != null ||
+              widget.showDefaultBillingFallback) ...[
+            SizedBox(height: (10).h),
+            _buildInfoRow(
+              label: 'Seats Booked',
+              value: _nonEmpty(widget.seatsBooked) ?? '28 Seats',
+              valueWeight: FontWeight.w500,
+            ),
+          ],
 
-          // Seats Booked
-          _buildInfoRow(
-            label: 'Seats Booked',
-            value: widget.seatsBooked ?? '28 Seats',
-            valueWeight: FontWeight.w500,
-          ),
+          if (_nonEmpty(widget.tripPurpose) != null) ...[
+            SizedBox(height: (10).h),
+            _buildInfoRow(
+              label: 'Trip Purpose',
+              value: _nonEmpty(widget.tripPurpose)!,
+              valueWeight: FontWeight.w500,
+            ),
+          ],
 
           SizedBox(height: (10).h),
 
           // Booking Status
           _buildInfoRow(
             label: 'Booking Status',
-            valueWidget: Container(
-              padding: EdgeInsets.symmetric(horizontal: (6).w, vertical: (2).h),
-              decoration: BoxDecoration(
-                color: greenSuccessBg,
-                borderRadius: BorderRadius.circular((12).r),
-                border: Border.all(color: greenSuccessBorder, width: 0.8),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: (5).w,
-                    height: (5).w,
-                    decoration: const BoxDecoration(
-                      color: greenSuccess,
-                      shape: BoxShape.circle,
+            valueWidget: Builder(
+              builder: (context) {
+                final String statusText =
+                    _nonEmpty(widget.bookingStatus) ?? 'Confirmed';
+                final bool isCompletedStatus =
+                    statusText.trim().toLowerCase() == 'completed';
+                return Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: (6).w,
+                    vertical: (2).h,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isCompletedStatus
+                        ? const Color(0xFFE0F7FA)
+                        : greenSuccessBg,
+                    borderRadius: BorderRadius.circular((12).r),
+                    border: Border.all(
+                      color: isCompletedStatus
+                          ? const Color(0xFFB2EBF2)
+                          : greenSuccessBorder,
+                      width: 0.8,
                     ),
                   ),
-                  SizedBox(width: (3.5).w),
-                  Text(
-                    widget.bookingStatus ?? 'Confirmed',
-                    style: GoogleFonts.poppins(
-                      fontSize: (10).sp,
-                      fontWeight: FontWeight.w600,
-                      color: greenSuccess,
-                    ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (isCompletedStatus)
+                        Icon(
+                          Icons.check_circle_outline_rounded,
+                          size: (11).sp,
+                          color: const Color(0xFF00A3B4),
+                        )
+                      else
+                        Container(
+                          width: (5).w,
+                          height: (5).w,
+                          decoration: const BoxDecoration(
+                            color: greenSuccess,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      SizedBox(width: (3.5).w),
+                      Text(
+                        statusText,
+                        style: GoogleFonts.poppins(
+                          fontSize: (10).sp,
+                          fontWeight: FontWeight.w600,
+                          color: isCompletedStatus
+                              ? const Color(0xFF00A3B4)
+                              : greenSuccess,
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                );
+              },
             ),
           ),
         ],
@@ -787,70 +889,79 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
             ],
           ),
 
-          SizedBox(height: (14).h),
-
           // Vehicle Fare
-          _buildInfoRow(
-            label: 'Vehicle Fare',
-            value: widget.vehicleFare ?? '₹ 28,000',
-            valueWeight: FontWeight.w700,
-          ),
-
-          SizedBox(height: (10).h),
+          if (_nonEmpty(widget.vehicleFare) != null ||
+              widget.showDefaultBillingFallback) ...[
+            SizedBox(height: (14).h),
+            _buildInfoRow(
+              label: 'Vehicle Fare',
+              value: _nonEmpty(widget.vehicleFare) ?? '₹ 28,000',
+              valueWeight: FontWeight.w700,
+            ),
+          ],
 
           // Taxes & Charges
-          _buildInfoRow(
-            label: 'Taxes & Charges',
-            value: widget.taxesAndCharges ?? '₹ 2,800',
-            valueWeight: FontWeight.w700,
-          ),
-
-          SizedBox(height: (12).h),
+          if (_nonEmpty(widget.taxesAndCharges) != null ||
+              widget.showDefaultBillingFallback) ...[
+            SizedBox(height: (10).h),
+            _buildInfoRow(
+              label: 'Taxes & Charges',
+              value: _nonEmpty(widget.taxesAndCharges) ?? '₹ 2,800',
+              valueWeight: FontWeight.w700,
+            ),
+          ],
 
           // Highlight Total Paid Banner
-          Container(
-            padding: EdgeInsets.symmetric(horizontal: (10).w, vertical: (10).h),
-            decoration: BoxDecoration(
-              color: const Color(0xFFD4F6F9),
-              borderRadius: BorderRadius.circular((10).r),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.receipt_rounded,
-                        size: (15).sp,
-                        color: cyanBrandDark,
-                      ),
-                      SizedBox(width: (6).w),
-                      Flexible(
-                        child: Text(
-                          'Total Paid',
-                          style: GoogleFonts.poppins(
-                            fontSize: (12.5).sp,
-                            fontWeight: FontWeight.w700,
-                            color: cyanBrandDark,
-                          ),
-                          overflow: TextOverflow.ellipsis,
+          if (_nonEmpty(widget.totalPaid) != null ||
+              widget.showDefaultBillingFallback) ...[
+            SizedBox(height: (12).h),
+            Container(
+              padding: EdgeInsets.symmetric(
+                horizontal: (10).w,
+                vertical: (10).h,
+              ),
+              decoration: BoxDecoration(
+                color: const Color(0xFFD4F6F9),
+                borderRadius: BorderRadius.circular((10).r),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.receipt_rounded,
+                          size: (15).sp,
+                          color: cyanBrandDark,
                         ),
-                      ),
-                    ],
+                        SizedBox(width: (6).w),
+                        Flexible(
+                          child: Text(
+                            'Total Paid',
+                            style: GoogleFonts.poppins(
+                              fontSize: (12.5).sp,
+                              fontWeight: FontWeight.w700,
+                              color: cyanBrandDark,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                Text(
-                  widget.totalPaid ?? '₹ 30,800',
-                  style: GoogleFonts.poppins(
-                    fontSize: (14.5).sp,
-                    fontWeight: FontWeight.w700,
-                    color: cyanBrandDark,
+                  Text(
+                    _nonEmpty(widget.totalPaid) ?? '₹ 30,800',
+                    style: GoogleFonts.poppins(
+                      fontSize: (14.5).sp,
+                      fontWeight: FontWeight.w700,
+                      color: cyanBrandDark,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -915,107 +1026,116 @@ class _BookingDetailsScreenState extends State<BookingDetailsScreen> {
             ],
           ),
 
-          SizedBox(height: (14).h),
-
           // Payment Status
-          _buildInfoRow(
-            label: 'Payment Status',
-            valueWidget: Container(
-              padding: EdgeInsets.symmetric(horizontal: (6).w, vertical: (2).h),
-              decoration: BoxDecoration(
-                color: greenSuccessBg,
-                borderRadius: BorderRadius.circular((12).r),
-                border: Border.all(color: greenSuccessBorder, width: 0.8),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.check_rounded,
-                    size: 11,
-                    color: greenSuccess,
-                  ),
-                  SizedBox(width: (3).w),
-                  Text(
-                    widget.paymentStatus ?? 'Paid',
-                    style: GoogleFonts.poppins(
-                      fontSize: (10).sp,
-                      fontWeight: FontWeight.w600,
-                      color: greenSuccess,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          SizedBox(height: (10).h),
-
-          // Payment Mode
-          _buildInfoRow(
-            label: 'Payment Mode',
-            valueWidget: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: (6).w,
-                  height: (6).w,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFF00A3B4),
-                    shape: BoxShape.circle,
-                  ),
+          if (_nonEmpty(widget.paymentStatus) != null ||
+              widget.showDefaultBillingFallback) ...[
+            SizedBox(height: (14).h),
+            _buildInfoRow(
+              label: 'Payment Status',
+              valueWidget: Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: (6).w,
+                  vertical: (2).h,
                 ),
-                SizedBox(width: (5).w),
-                Text(
-                  widget.paymentMode ?? 'UPI',
-                  style: GoogleFonts.poppins(
-                    fontSize: (12).sp,
-                    fontWeight: FontWeight.w600,
-                    color: darkTextColor,
-                  ),
+                decoration: BoxDecoration(
+                  color: greenSuccessBg,
+                  borderRadius: BorderRadius.circular((12).r),
+                  border: Border.all(color: greenSuccessBorder, width: 0.8),
                 ),
-              ],
-            ),
-          ),
-
-          SizedBox(height: (10).h),
-
-          // Transaction ID + Copy Action
-          _buildInfoRow(
-            label: 'Transaction ID',
-            valueWidget: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => _copyToClipboard(
-                widget.transactionId ?? 'UPI786543218',
-                'Transaction ID',
-              ),
-              child: Padding(
-                padding: EdgeInsets.symmetric(vertical: (2).h),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Flexible(
-                      child: Text(
-                        widget.transactionId ?? 'UPI786543218',
-                        style: GoogleFonts.poppins(
-                          fontSize: (11.5).sp,
-                          fontWeight: FontWeight.w700,
-                          color: darkTextColor,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                    const Icon(
+                      Icons.check_rounded,
+                      size: 11,
+                      color: greenSuccess,
                     ),
-                    SizedBox(width: (6).w),
-                    Icon(
-                      Icons.copy_rounded,
-                      size: (14).sp,
-                      color: cyanBrand,
+                    SizedBox(width: (3).w),
+                    Text(
+                      _nonEmpty(widget.paymentStatus) ?? 'Paid',
+                      style: GoogleFonts.poppins(
+                        fontSize: (10).sp,
+                        fontWeight: FontWeight.w600,
+                        color: greenSuccess,
+                      ),
                     ),
                   ],
                 ),
               ),
             ),
-          ),
+          ],
+
+          // Payment Mode
+          if (_nonEmpty(widget.paymentMode) != null ||
+              widget.showDefaultBillingFallback) ...[
+            SizedBox(height: (10).h),
+            _buildInfoRow(
+              label: 'Payment Mode',
+              valueWidget: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: (6).w,
+                    height: (6).w,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFF00A3B4),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  SizedBox(width: (5).w),
+                  Text(
+                    _nonEmpty(widget.paymentMode) ?? 'UPI',
+                    style: GoogleFonts.poppins(
+                      fontSize: (12).sp,
+                      fontWeight: FontWeight.w600,
+                      color: darkTextColor,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          // Transaction ID + Copy Action
+          if (_nonEmpty(widget.transactionId) != null ||
+              widget.showDefaultBillingFallback) ...[
+            SizedBox(height: (10).h),
+            _buildInfoRow(
+              label: 'Transaction ID',
+              valueWidget: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => _copyToClipboard(
+                  _nonEmpty(widget.transactionId) ?? 'UPI786543218',
+                  'Transaction ID',
+                ),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: (2).h),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          _nonEmpty(widget.transactionId) ?? 'UPI786543218',
+                          style: GoogleFonts.poppins(
+                            fontSize: (11.5).sp,
+                            fontWeight: FontWeight.w700,
+                            color: darkTextColor,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      SizedBox(width: (6).w),
+                      Icon(
+                        Icons.copy_rounded,
+                        size: (14).sp,
+                        color: cyanBrand,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

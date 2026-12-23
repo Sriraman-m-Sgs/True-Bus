@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import 'package:true_travels/traveller_module/features/booking/presentation/booking_details_screen.dart';
 import 'package:true_travels/traveller_module/features/enquiries/providers/enquiry_provider.dart';
 import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
-import 'package:true_travels/traveller_module/features/vehicles/presentation/vehicle_details_screen.dart';
 import 'package:true_travels/traveller_module/home_screen/providers/traveller_home_provider.dart';
 import 'package:true_travels/utils/screen_util.dart';
 
@@ -44,44 +43,49 @@ class _MyEnquiryScreenState extends State<MyEnquiryScreen> {
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SafeArea(
         bottom: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(height: (8).h),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: ScreenUtil.maxContentWidth),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(height: (8).h),
 
-            // Top Bar: Back Arrow + "My bookings"
-            _buildTopAppBar(),
+                // Top Bar: Back Arrow + "My bookings"
+                _buildTopAppBar(),
 
-            SizedBox(height: (12).h),
+                SizedBox(height: (12).h),
 
-            // Header Section: "My Bookings" title + "4 Trips" pill + subtitle
-            _buildHeaderSection(),
+                // Header Section: "My Bookings" title + "4 Trips" pill + subtitle
+                _buildHeaderSection(),
 
-            SizedBox(height: (14).h),
+                SizedBox(height: (14).h),
 
-            // Filter Chips Row: All (4), Upcoming (3), Completed (1)
-            _buildFilterChipsRow(),
+                // Filter Chips Row: All (4), Upcoming (3), Completed (1)
+                _buildFilterChipsRow(),
 
-            SizedBox(height: (14).h),
+                SizedBox(height: (14).h),
 
-            // Booking List & Concierge Banner
-            Expanded(
-              child: ListView(
-                physics: const BouncingScrollPhysics(),
-                padding: EdgeInsets.only(bottom: (130).h),
-                children: [
-                  ...filteredTrips.map((item) => _buildBookingCard(item)),
+                // Booking List & Concierge Banner
+                Expanded(
+                  child: ListView(
+                    physics: const BouncingScrollPhysics(),
+                    padding: EdgeInsets.only(bottom: (130).h),
+                    children: [
+                      ...filteredTrips.map((item) => _buildBookingCard(item)),
 
-                  if (filteredTrips.isEmpty) _buildEmptyState(),
+                      if (filteredTrips.isEmpty) _buildEmptyState(),
 
-                  SizedBox(height: (6).h),
+                      SizedBox(height: (6).h),
 
-                  // 328 × 72 Hug Concierge Help Banner
-                  _buildConciergeBanner(),
-                ],
-              ),
+                      // 328 × 72 Hug Concierge Help Banner
+                      _buildConciergeBanner(),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -142,15 +146,20 @@ class _MyEnquiryScreenState extends State<MyEnquiryScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Text(
-                'My Bookings',
-                style: GoogleFonts.poppins(
-                  fontSize: (20).sp,
-                  fontWeight: FontWeight.w700,
-                  color: darkTextColor,
-                  letterSpacing: -0.3,
+              Expanded(
+                child: Text(
+                  'My Bookings',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.poppins(
+                    fontSize: (20).sp,
+                    fontWeight: FontWeight.w700,
+                    color: darkTextColor,
+                    letterSpacing: -0.3,
+                  ),
                 ),
               ),
+              SizedBox(width: (8).w),
               Container(
                 padding: EdgeInsets.symmetric(
                   horizontal: (10).w,
@@ -301,63 +310,45 @@ class _MyEnquiryScreenState extends State<MyEnquiryScreen> {
     final bool isConfirmed = item.status == 'Confirmed';
 
     void navigateToDetails() {
-      if (item.title == 'Tourist Bus') {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => BookingDetailsScreen(
-              bookingId: 'TTB426873',
-              title: item.title,
-              imageAsset: item.imageAsset,
-              travelDate: '24 Nov 2026',
-              route: item.route,
-              seatCapacity: item.seatCapacity,
-              seatsBooked: '28 Seats',
-              bookingStatus: item.status,
-              vehicleFare: '₹ 28,000',
-              taxesAndCharges: '₹ 2,800',
-              totalPaid: '₹ 30,800',
-              paymentStatus: 'Paid',
-              paymentMode: 'UPI',
-              transactionId: 'UPI786543218',
-              rating: item.rating,
-            ),
-          ),
-        );
-      } else {
-        CustomerVehicleModel? linkedVehicle = item.vehicle;
-        if (linkedVehicle == null &&
-            item.vehicleId != null &&
-            item.vehicleId!.trim().isNotEmpty) {
-          try {
-            linkedVehicle = Provider.of<TravellerHomeProvider>(
-              context,
-              listen: false,
-            ).findVehicleById(item.vehicleId);
-          } on ProviderNotFoundException {
-            linkedVehicle = null;
-          }
+      CustomerVehicleModel? linkedVehicle = item.vehicle;
+      if (linkedVehicle == null &&
+          item.vehicleId != null &&
+          item.vehicleId!.trim().isNotEmpty) {
+        try {
+          linkedVehicle = Provider.of<TravellerHomeProvider>(
+            context,
+            listen: false,
+          ).findVehicleById(item.vehicleId);
+        } on ProviderNotFoundException {
+          linkedVehicle = null;
         }
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => linkedVehicle != null
-                ? VehicleDetailsScreen(
-                    vehicle: linkedVehicle,
-                    initialTitle: linkedVehicle.vehicleName.isNotEmpty
-                        ? linkedVehicle.vehicleName
-                        : item.title,
-                    initialRating:
-                        linkedVehicle.rating ?? item.rating.toStringAsFixed(1),
-                    initialImage: linkedVehicle.primaryPhoto ?? item.imageAsset,
-                  )
-                : VehicleDetailsScreen(
-                    initialTitle: item.title,
-                    initialRating: item.rating.toStringAsFixed(1),
-                  ),
-          ),
-        );
       }
+
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => BookingDetailsScreen(
+            bookingId: item.id,
+            title: item.title,
+            imageAsset: linkedVehicle?.primaryPhoto ?? item.imageAsset,
+            travelDate: item.date,
+            route: item.route,
+            seatCapacity: item.seatCapacity,
+            seatsBooked: item.seatsBooked,
+            bookingStatus: item.status,
+            vehicleFare: item.vehicleFare,
+            taxesAndCharges: item.taxesAndCharges,
+            totalPaid: item.totalPaid,
+            paymentStatus: item.paymentStatus,
+            paymentMode: item.paymentMode,
+            transactionId: item.transactionId,
+            tripPurpose: item.tripPurpose,
+            vehicle: linkedVehicle,
+            rating: item.rating,
+            showDefaultBillingFallback: false,
+          ),
+        ),
+      );
     }
 
     return GestureDetector(
@@ -387,7 +378,7 @@ class _MyEnquiryScreenState extends State<MyEnquiryScreen> {
           children: [
             // Left Vehicle Image with overlaid status badge
             SizedBox(
-              width: (144).w,
+              width: MediaQuery.sizeOf(context).width < 350 ? (116).w : (144).w,
               height: (165).h,
               child: Stack(
                 children: [
@@ -395,7 +386,9 @@ class _MyEnquiryScreenState extends State<MyEnquiryScreen> {
                     borderRadius: BorderRadius.circular((12).r),
                     child: CustomerVehicleModel.buildPhotoWidget(
                       item.vehicle?.primaryPhoto ?? item.imageAsset,
-                      width: (145).w,
+                      width: MediaQuery.sizeOf(context).width < 350
+                          ? (116).w
+                          : (145).w,
                       height: (165).h,
                       fit: BoxFit.cover,
                       errorBuilder: () => Container(
@@ -631,6 +624,33 @@ class _MyEnquiryScreenState extends State<MyEnquiryScreen> {
                       ),
                     ],
                   ),
+
+                  if (item.tripPurpose != null &&
+                      item.tripPurpose!.trim().isNotEmpty) ...[
+                    SizedBox(height: (8).h),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.event_note_outlined,
+                          size: (13).sp,
+                          color: const Color(0xFF00A3B4),
+                        ),
+                        SizedBox(width: (6).w),
+                        Expanded(
+                          child: Text(
+                            'Purpose: ${item.tripPurpose!.trim()}',
+                            style: GoogleFonts.poppins(
+                              fontSize: (11).sp,
+                              fontWeight: FontWeight.w500,
+                              color: const Color(0xFF0F766E),
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
 
                   SizedBox(height: (16).h),
 

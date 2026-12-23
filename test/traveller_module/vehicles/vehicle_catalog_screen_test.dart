@@ -139,18 +139,28 @@ void main() {
         equals(const ['Premium Travel Van']),
       );
 
-      // Filtering by Fuel Type returns empty because demo records omit fuelType
+      // Filtering by Diesel returns only the verified approved dummy vehicle; Petrol returns empty
       homeProvider.applyFilters(
         vehicleType: 'All',
         capacity: 'Any',
         amenities: const {'All'},
         fuelType: 'Diesel',
       );
+      expect(
+        homeProvider.filteredCatalogVehicles.map((e) => e['title']),
+        equals(const ['Scania Metrolink Executive']),
+      );
+      homeProvider.applyFilters(
+        vehicleType: 'All',
+        capacity: 'Any',
+        amenities: const {'All'},
+        fuelType: 'Petrol',
+      );
       expect(homeProvider.filteredCatalogVehicles, isEmpty);
 
-      // Reset All restores full 7-vehicle catalog (3 existing + 4 demo)
+      // Reset All restores full 8-vehicle catalog (3 existing + 1 verified dummy + 4 demo)
       homeProvider.resetFilters();
-      expect(homeProvider.filteredCatalogVehicles.length, 7);
+      expect(homeProvider.filteredCatalogVehicles.length, 8);
 
       await tester.pumpWidget(
         MultiProvider(

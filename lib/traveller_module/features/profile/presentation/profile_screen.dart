@@ -372,13 +372,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
         return Dialog(
           backgroundColor: Colors.white,
           elevation: 0,
-          insetPadding: EdgeInsets.symmetric(horizontal: (28).w),
+          insetPadding: EdgeInsets.symmetric(horizontal: (24).w, vertical: (16).h),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular((24).r),
           ),
-          child: Padding(
-            padding: EdgeInsets.fromLTRB((20).w, (24).h, (20).w, (20).h),
-            child: Column(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 380.0,
+              maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+            ),
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB((20).w, (24).h, (20).w, (20).h),
+              child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -504,12 +509,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 size: (17).sp,
                               ),
                               SizedBox(width: (6).w),
-                              Text(
-                                'Logout',
-                                style: GoogleFonts.poppins(
-                                  fontSize: (13.5).sp,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.white,
+                              Flexible(
+                                child: Text(
+                                  'Logout',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.poppins(
+                                    fontSize: (13.5).sp,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.white,
+                                  ),
                                 ),
                               ),
                             ],
@@ -522,6 +531,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ],
             ),
           ),
+        ),
         );
       },
     );

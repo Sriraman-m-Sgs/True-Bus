@@ -228,6 +228,155 @@ void main() {
       expect(emptyMap.effectiveHasAc, isNull);
       expect(emptyMap.acFacilityType, isNull);
       expect(emptyMap.suitableFor, isEmpty);
+      expect(emptyMap.isDocumentsVerified, isFalse);
+    },
+  );
+
+  test(
+    'CustomerVehicleModel strips all Owner private verification documents and defaults verification to admin-pending false',
+    () {
+      final provider = OwnerVehicleListingProvider();
+      addTearDown(provider.dispose);
+
+      provider.setVehicleType('Luxury Bus');
+      provider.setSeatingCapacity('45');
+      provider.setMfgYear('2024');
+      provider.setLuggageSpace('Yes');
+      provider.setFuelType('Diesel');
+      provider.setSeatingConfiguration('Sleeper');
+      provider.setSeatingLayout('2+1');
+      provider.toggleAmenity('AC');
+      provider.setAcFacilityType('Dual Chiller');
+      provider.addServiceDistrict('Coimbatore');
+      provider.toggleTripType('Local Trip');
+
+      expect(
+        provider.validateAndUploadDocument(
+          docKey: 'rc',
+          fileNameOrPath: '/private/owner_secret_rc_tn38.pdf',
+          filePath: '/private/owner_secret_rc_tn38.pdf',
+          fileSizeBytes: 2048,
+        ),
+        isNull,
+      );
+      expect(
+        provider.validateAndUploadDocument(
+          docKey: 'insurance',
+          fileNameOrPath: '/private/owner_secret_insurance.png',
+          filePath: '/private/owner_secret_insurance.png',
+          fileSizeBytes: 4096,
+        ),
+        isNull,
+      );
+      expect(
+        provider.validateAndUploadDocument(
+          docKey: 'fitness',
+          fileNameOrPath: '/private/owner_secret_fitness.jpg',
+          filePath: '/private/owner_secret_fitness.jpg',
+          fileSizeBytes: 4096,
+        ),
+        isNull,
+      );
+
+      final preview = OwnerListingPreviewData.fromListingState(
+        provider,
+        vehicleName: 'Volvo Privacy Coach',
+        regNumber: 'TN 38 XY 7788',
+      );
+      expect(preview.documents['rc']?.isUploaded, isTrue);
+
+      final customerModel = CustomerVehicleModel.fromOwnerPreview(preview);
+      expect(customerModel.vehicleName, 'Volvo Privacy Coach');
+      expect(customerModel.fuelType, 'Diesel');
+      expect(customerModel.seatingConfiguration, 'Sleeper');
+      expect(customerModel.seatingLayout, '2+1');
+      expect(customerModel.effectiveHasAc, isTrue);
+      expect(customerModel.acFacilityType, 'Dual Chiller');
+      expect(customerModel.serviceAreas, contains('Coimbatore'));
+      expect(customerModel.tripTypes, containsAll(['One Way', 'Local Trip']));
+      // Admin verification is strictly backend/admin-controlled, never auto-true from Owner uploads
+      expect(customerModel.isDocumentsVerified, isFalse);
+
+      // Admin-verified backend payload maps isDocumentsVerified = true (never Demo)
+      final verifiedMap = CustomerVehicleModel.fromMap({
+        'title': 'Admin Approved Coach',
+        'verification_status': 'verified',
+      });
+      expect(verifiedMap.isDocumentsVerified, isTrue);
+
+      final demoVerifiedAttempt = CustomerVehicleModel.fromMap({
+        'title': 'Demo Guarded',
+        'isDemo': true,
+        'isDocumentsVerified': true,
+      });
+      expect(demoVerifiedAttempt.isDocumentsVerified, isFalse);
+    },
+  );
+
+  test(
+    'CustomerVehicleModel toMap, copyWith, custom AC Facility Type backend resolution, and completeness invariants round-trip cleanly',
+    () {
+      // Backend map with acFacilityType: 'Other' + customAcFacilityType
+      final backendOtherAc = CustomerVehicleModel.fromMap({
+        'vehicle_id': 'backend_custom_ac_01',
+        'title': 'BharatBenz Custom Climate',
+        'ownerVehicleType': 'Luxury Bus',
+        'category': 'Bus',
+        'reg_number': 'tn 38 bk 9090',
+        'seating_capacity': 40,
+        'mfg_year': 2025,
+        'luggage_space': 'Yes',
+        'fuel_type': 'Diesel',
+        'seating_configuration': 'Seater',
+        'seating_layout': '2+2',
+        'has_ac': true,
+        'ac_facility_type': 'Other',
+        'custom_ac_facility_type': 'Roof Mounted Dual Unit',
+        'amenities': ['AC', 'Wi-Fi', 'TV', 'Music'],
+        'exterior_photo': 'Assets/traveller_module/images/bus_example_1.png',
+        'interior_photo': 'Assets/traveller_module/images/bus_example_2.png',
+        'service_areas': ['Coimbatore', 'Salem'],
+        'trip_types': ['One Way', 'Round Trip'],
+        'status': 'approved',
+        'is_documents_verified': true,
+        'rc_verified': true,
+        'insurance_verified': true,
+        'fitness_verified': true,
+      });
+
+      expect(backendOtherAc.acFacilityType, 'Roof Mounted Dual Unit');
+      expect(backendOtherAc.luggageSpace, 'Yes');
+      expect(backendOtherAc.amenities, equals(const ['AC', 'Wi-Fi', 'TV', 'Music']));
+      expect(backendOtherAc.isVerifiedListing, isTrue);
+
+      // toMap() -> fromMap() round-trip preserves all public fields & omits private document paths
+      final serialized = backendOtherAc.toMap();
+      expect(serialized.containsKey('documents'), isFalse);
+      expect(serialized.containsKey('rc'), isFalse);
+      final roundTripped = CustomerVehicleModel.fromMap(serialized);
+      expect(roundTripped.vehicleName, backendOtherAc.vehicleName);
+      expect(roundTripped.acFacilityType, 'Roof Mounted Dual Unit');
+      expect(roundTripped.luggageSpace, 'Yes');
+      expect(roundTripped.amenities, backendOtherAc.amenities);
+      expect(roundTripped.isVerifiedListing, isTrue);
+
+      // copyWith() preserves invariants & disables verified status if mandatory fields become incomplete
+      final acOffCopy = roundTripped.copyWith(hasAc: false, amenities: const ['TV', 'Music']);
+      expect(acOffCopy.effectiveHasAc, isFalse);
+      expect(acOffCopy.amenities, equals(const ['TV', 'Music']));
+      expect(acOffCopy.luggageSpace, 'Yes');
+
+      final incompleteCopy = roundTripped.copyWith(serviceAreas: const []);
+      expect(incompleteCopy.hasCompleteMandatoryInfo, isFalse);
+      expect(incompleteCopy.isVerifiedListing, isFalse);
+
+      // Backend map sending unresolved acFacilityType: 'Other' without custom value is incomplete for verified listing
+      final unresolvedOtherAc = CustomerVehicleModel.fromMap({
+        ...serialized,
+        'acFacilityType': 'Other',
+      });
+      expect(unresolvedOtherAc.hasCompleteMandatoryInfo, isFalse);
+      expect(unresolvedOtherAc.isVerifiedListing, isFalse);
     },
   );
 }

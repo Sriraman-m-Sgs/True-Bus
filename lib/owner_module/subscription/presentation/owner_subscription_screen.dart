@@ -76,9 +76,12 @@ class _OwnerSubscriptionScreenState extends State<OwnerSubscriptionScreen> {
         centerTitle: false,
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
-          physics: const BouncingScrollPhysics(),
-          child: Column(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: ScreenUtil.maxContentWidth),
+            child: SingleChildScrollView(
+              physics: const BouncingScrollPhysics(),
+              child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SizedBox(height: (4).h),
@@ -160,8 +163,45 @@ class _OwnerSubscriptionScreenState extends State<OwnerSubscriptionScreen> {
               // 5. Plan 3: Operator Plus
               _buildOperatorPlusCard(),
 
+              SizedBox(height: (14).h),
+
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: (16).w),
+                child: Container(
+                  key: const ValueKey('subscription_backend_pending_note'),
+                  width: double.infinity,
+                  padding: EdgeInsets.all((12).w),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular((12).r),
+                    border: Border.all(color: cardBorder),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.info_outline_rounded,
+                        size: (16).sp,
+                        color: subText,
+                      ),
+                      SizedBox(width: (8).w),
+                      Expanded(
+                        child: Text(
+                          'Frontend plan preview only — billing, vehicle limits, and server activation await backend confirmation.',
+                          style: GoogleFonts.poppins(
+                            fontSize: (10.5).sp,
+                            color: subText,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
               SizedBox(height: (32).h),
             ],
+          ),
+        ),
           ),
         ),
       ),
@@ -172,7 +212,7 @@ class _OwnerSubscriptionScreenState extends State<OwnerSubscriptionScreen> {
   Widget _buildCurrentPlanBanner() {
     return Container(
       margin: EdgeInsets.symmetric(horizontal: (16).w),
-      height: (128).h,
+      constraints: BoxConstraints(minHeight: (128).h),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           begin: Alignment.topLeft,
@@ -257,9 +297,10 @@ class _OwnerSubscriptionScreenState extends State<OwnerSubscriptionScreen> {
                     ),
                   ),
 
-                  // Title: "Growing Fleet"
+                  // Title: active plan from OwnerSubscriptionProvider
                   Text(
-                    'Growing Fleet',
+                    context.watch<OwnerSubscriptionProvider>().currentPlan,
+                    key: const ValueKey('subscription_current_plan_banner_title'),
                     style: GoogleFonts.poppins(
                       fontSize: (14).sp,
                       fontWeight: FontWeight.w700,
@@ -281,12 +322,16 @@ class _OwnerSubscriptionScreenState extends State<OwnerSubscriptionScreen> {
                         ),
                       ),
                       SizedBox(width: (5).w),
-                      Text(
-                        'Valid till: 31 Dec 2026',
-                        style: GoogleFonts.poppins(
-                          fontSize: (9.5).sp,
-                          fontWeight: FontWeight.w500,
-                          color: subText,
+                      Flexible(
+                        child: Text(
+                          'Valid till: 31 Dec 2026',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                            fontSize: (9.5).sp,
+                            fontWeight: FontWeight.w500,
+                            color: subText,
+                          ),
                         ),
                       ),
                     ],
@@ -301,12 +346,16 @@ class _OwnerSubscriptionScreenState extends State<OwnerSubscriptionScreen> {
                         color: cyanBrand,
                       ),
                       SizedBox(width: (5).w),
-                      Text(
-                        '3 / 5 Vehicles Listed',
-                        style: GoogleFonts.poppins(
-                          fontSize: (9.5).sp,
-                          fontWeight: FontWeight.w500,
-                          color: subText,
+                      Flexible(
+                        child: Text(
+                          '3 / 5 Vehicles Listed',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                            fontSize: (9.5).sp,
+                            fontWeight: FontWeight.w500,
+                            color: subText,
+                          ),
                         ),
                       ),
                     ],
@@ -322,13 +371,18 @@ class _OwnerSubscriptionScreenState extends State<OwnerSubscriptionScreen> {
 
   /// Card 1: Starter Plan
   Widget _buildStarterPlanCard() {
+    final bool isCurrent =
+        context.watch<OwnerSubscriptionProvider>().currentPlan == 'Starter Plan';
     return Container(
       margin: EdgeInsets.symmetric(horizontal: (16).w),
       padding: EdgeInsets.all((14).w),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: isCurrent ? const Color(0xFFF7FEE7) : Colors.white,
         borderRadius: BorderRadius.circular((16).r),
-        border: Border.all(color: cardBorder, width: 1.0),
+        border: Border.all(
+          color: isCurrent ? const Color(0xFFD9F99D) : cardBorder,
+          width: isCurrent ? 1.5 : 1.0,
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.03),
@@ -454,32 +508,38 @@ class _OwnerSubscriptionScreenState extends State<OwnerSubscriptionScreen> {
 
           SizedBox(height: (14).h),
 
-          // Action Button: "Choose Plan ->"
+          // Action Button: "Choose Plan ->" / "Current Plan ->"
           GestureDetector(
             onTap: () => _onPlanAction('Starter Plan'),
             child: Container(
               height: (40).h,
               width: double.infinity,
               decoration: BoxDecoration(
-                color: const Color(0xFFCCFBF1),
+                color: isCurrent
+                    ? const Color(0xFFCCFF00)
+                    : const Color(0xFFCCFBF1),
                 borderRadius: BorderRadius.circular((20).r),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Text(
-                    'Choose Plan',
+                    isCurrent ? 'Current Plan' : 'Choose Plan',
                     style: GoogleFonts.poppins(
                       fontSize: (12).sp,
                       fontWeight: FontWeight.w700,
-                      color: const Color(0xFF007A8A),
+                      color: isCurrent
+                          ? const Color(0xFF1E293B)
+                          : const Color(0xFF007A8A),
                     ),
                   ),
                   SizedBox(width: (5).w),
                   Icon(
                     Icons.arrow_forward_rounded,
                     size: (13).sp,
-                    color: const Color(0xFF007A8A),
+                    color: isCurrent
+                        ? const Color(0xFF1E293B)
+                        : const Color(0xFF007A8A),
                   ),
                 ],
               ),
@@ -492,13 +552,19 @@ class _OwnerSubscriptionScreenState extends State<OwnerSubscriptionScreen> {
 
   /// Card 2: Growing Fleet (Recommended / Current Plan)
   Widget _buildGrowingFleetCard() {
+    final bool isCurrent =
+        context.watch<OwnerSubscriptionProvider>().currentPlan ==
+            'Growing Fleet';
     return Container(
       margin: EdgeInsets.symmetric(horizontal: (16).w),
       padding: EdgeInsets.all((14).w),
       decoration: BoxDecoration(
-        color: const Color(0xFFF7FEE7),
+        color: isCurrent ? const Color(0xFFF7FEE7) : Colors.white,
         borderRadius: BorderRadius.circular((16).r),
-        border: Border.all(color: const Color(0xFFD9F99D), width: 1.5),
+        border: Border.all(
+          color: isCurrent ? const Color(0xFFD9F99D) : cardBorder,
+          width: 1.5,
+        ),
         boxShadow: [
           BoxShadow(
             color: limeBrand.withValues(alpha: 0.1),
@@ -658,39 +724,47 @@ class _OwnerSubscriptionScreenState extends State<OwnerSubscriptionScreen> {
 
           SizedBox(height: (14).h),
 
-          // Action Button: "Current Plan ->"
+          // Action Button: "Current Plan ->" / "Select Plan ->"
           GestureDetector(
             onTap: () => _onPlanAction('Growing Fleet'),
             child: Container(
               height: (40).h,
               width: double.infinity,
               decoration: BoxDecoration(
-                color: const Color(0xFFCCFF00),
+                color: isCurrent
+                    ? const Color(0xFFCCFF00)
+                    : const Color(0xFFCCFBF1),
                 borderRadius: BorderRadius.circular((20).r),
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFF84CC16).withValues(alpha: 0.25),
-                    blurRadius: (6).r,
-                    offset: Offset(0, (2).h),
-                  ),
-                ],
+                boxShadow: isCurrent
+                    ? [
+                        BoxShadow(
+                          color: const Color(0xFF84CC16).withValues(alpha: 0.25),
+                          blurRadius: (6).r,
+                          offset: Offset(0, (2).h),
+                        ),
+                      ]
+                    : null,
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Text(
-                    'Current Plan',
+                    isCurrent ? 'Current Plan' : 'Select Plan',
                     style: GoogleFonts.poppins(
                       fontSize: (12).sp,
                       fontWeight: FontWeight.w700,
-                      color: const Color(0xFF1E293B),
+                      color: isCurrent
+                          ? const Color(0xFF1E293B)
+                          : const Color(0xFF007A8A),
                     ),
                   ),
                   SizedBox(width: (5).w),
                   Icon(
                     Icons.arrow_forward_rounded,
                     size: (13).sp,
-                    color: const Color(0xFF1E293B),
+                    color: isCurrent
+                        ? const Color(0xFF1E293B)
+                        : const Color(0xFF007A8A),
                   ),
                 ],
               ),
@@ -703,13 +777,19 @@ class _OwnerSubscriptionScreenState extends State<OwnerSubscriptionScreen> {
 
   /// Card 3: Operator Plus
   Widget _buildOperatorPlusCard() {
+    final bool isCurrent =
+        context.watch<OwnerSubscriptionProvider>().currentPlan ==
+            'Operator Plus';
     return Container(
       margin: EdgeInsets.symmetric(horizontal: (16).w),
       padding: EdgeInsets.all((14).w),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: isCurrent ? const Color(0xFFF7FEE7) : Colors.white,
         borderRadius: BorderRadius.circular((16).r),
-        border: Border.all(color: cardBorder, width: 1.0),
+        border: Border.all(
+          color: isCurrent ? const Color(0xFFD9F99D) : cardBorder,
+          width: isCurrent ? 1.5 : 1.0,
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.03),
@@ -837,18 +917,21 @@ class _OwnerSubscriptionScreenState extends State<OwnerSubscriptionScreen> {
 
           SizedBox(height: (14).h),
 
-          // Action Button: "Upgrade Plan ->"
+          // Action Button: "Upgrade Plan ->" / "Current Plan ->"
           GestureDetector(
             onTap: () => _onPlanAction('Operator Plus'),
             child: Container(
               height: (40).h,
               width: double.infinity,
               decoration: BoxDecoration(
-                color: cyanBrand,
+                color: isCurrent ? const Color(0xFFCCFF00) : cyanBrand,
                 borderRadius: BorderRadius.circular((20).r),
                 boxShadow: [
                   BoxShadow(
-                    color: cyanBrand.withValues(alpha: 0.3),
+                    color: (isCurrent
+                            ? const Color(0xFF84CC16)
+                            : cyanBrand)
+                        .withValues(alpha: 0.3),
                     blurRadius: (6).r,
                     offset: Offset(0, (2).h),
                   ),
@@ -858,18 +941,18 @@ class _OwnerSubscriptionScreenState extends State<OwnerSubscriptionScreen> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Text(
-                    'Upgrade Plan',
+                    isCurrent ? 'Current Plan' : 'Upgrade Plan',
                     style: GoogleFonts.poppins(
                       fontSize: (12).sp,
                       fontWeight: FontWeight.w700,
-                      color: Colors.white,
+                      color: isCurrent ? const Color(0xFF1E293B) : Colors.white,
                     ),
                   ),
                   SizedBox(width: (5).w),
                   Icon(
                     Icons.arrow_forward_rounded,
                     size: (13).sp,
-                    color: Colors.white,
+                    color: isCurrent ? const Color(0xFF1E293B) : Colors.white,
                   ),
                 ],
               ),

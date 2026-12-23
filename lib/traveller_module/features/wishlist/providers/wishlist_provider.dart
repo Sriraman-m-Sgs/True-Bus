@@ -17,8 +17,24 @@ class WishlistProvider extends ChangeNotifier {
     return WishlistService.isWishlisted(titleOrAsset);
   }
 
+  bool isVehicleWishlisted({
+    String? vehicleId,
+    String? title,
+    String? imageAsset,
+  }) {
+    return WishlistService.isVehicleWishlisted(
+      vehicleId: vehicleId,
+      title: title,
+      imageAsset: imageAsset,
+    );
+  }
+
   void toggle(WishlistItem item) {
     WishlistService.toggle(item);
+  }
+
+  void removeItem(WishlistItem item) {
+    WishlistService.removeItem(item);
   }
 
   void remove(String titleOrAsset) {

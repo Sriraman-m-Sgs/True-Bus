@@ -662,6 +662,50 @@ class OwnerVehicleListingProvider extends ChangeNotifier {
     return invalid.isEmpty;
   }
 
+  /// Validates Step 3, then verifies Step 1 and Step 2 remain complete before
+  /// allowing final review handoff. Returns `null` when all steps are valid,
+  /// otherwise returns the failing step number (`3`, `1`, or `2`).
+  int? validateAllStepsForReviewSubmit({
+    required String vehicleName,
+    required String regNumber,
+    bool isPermitRequired = false,
+    bool isPucRequired = false,
+    int? maxYear,
+  }) {
+    if (!validateStep3OnSubmit(
+      isPermitRequired: isPermitRequired,
+      isPucRequired: isPucRequired,
+    )) {
+      return 3;
+    }
+    if (!validateStep1OnSubmit(
+      vehicleName: vehicleName,
+      regNumber: regNumber,
+      maxYear: maxYear,
+    )) {
+      return 1;
+    }
+    if (!validateStep2OnSubmit()) {
+      return 2;
+    }
+    return null;
+  }
+
+  /// Acquires an in-flight submission guard to prevent duplicate submit taps.
+  bool beginListingSubmission() {
+    if (_isSubmitting) return false;
+    _isSubmitting = true;
+    notifyListeners();
+    return true;
+  }
+
+  /// Releases the in-flight submission guard.
+  void finishListingSubmission() {
+    if (!_isSubmitting) return;
+    _isSubmitting = false;
+    notifyListeners();
+  }
+
   /// Validates and stores an actual document picked via camera, gallery, or file browser.
   /// Returns `null` on success; returns an error message without altering any
   /// existing document state when validation fails or file cannot be read.
@@ -1384,6 +1428,32 @@ class OwnerVehicleListingProvider extends ChangeNotifier {
     return FirestoreService.toggleVehicleStatus(vehicleId, currentStatus);
   }
 
+  /// Records a newly submitted listing inside the Owner fleet as
+  /// `'under_review'` / `'Verification Pending'` without marking it verified or
+  /// exposing it to Customer discovery.
+  VehicleModel recordSubmittedPendingListing({
+    required String vehicleName,
+    String? regNumber,
+  }) {
+    final trimmedName = vehicleName.trim();
+    final trimmedReg = (regNumber ?? '').trim().toUpperCase();
+    final displayName = trimmedName.isNotEmpty
+        ? trimmedName
+        : (trimmedReg.isNotEmpty ? trimmedReg : _vehicleType.trim());
+    final String primaryPhoto = _photos
+        .map((p) => (p['path'] ?? '').trim())
+        .firstWhere((p) => p.isNotEmpty, orElse: () => '');
+    return FirestoreService.addSubmittedOwnerListing(
+      name: displayName,
+      category: _vehicleType.trim(),
+      capacity: seatingCapacityInt ?? 0,
+      serviceDistricts: List<String>.unmodifiable(_serviceDistricts),
+      tripTypes: _selectedTripTypes.toList(growable: false),
+      amenities: selectedAmenities.toList(growable: false),
+      imageUrl: primaryPhoto.isNotEmpty ? primaryPhoto : null,
+    );
+  }
+
   Future<void> respondToEnquiry({
     required String enquiryId,
   }) {
@@ -1406,6 +1476,35 @@ class OwnerVehicleListingProvider extends ChangeNotifier {
     notifyListeners();
     try {
       await FirestoreService.createVehicleListing(
+        name: name,
+        category: category,
+        capacity: capacity,
+        indicativeRate: indicativeRate,
+        serviceDistricts: serviceDistricts,
+        tripTypes: tripTypes,
+        amenities: amenities,
+      );
+    } finally {
+      _isSubmitting = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> updateWorkspaceListing({
+    required String vehicleId,
+    required String name,
+    required String category,
+    required int capacity,
+    required String indicativeRate,
+    required List<String> serviceDistricts,
+    required List<String> tripTypes,
+    required List<String> amenities,
+  }) async {
+    _isSubmitting = true;
+    notifyListeners();
+    try {
+      await FirestoreService.updateVehicleListing(
+        vehicleId: vehicleId,
         name: name,
         category: category,
         capacity: capacity,

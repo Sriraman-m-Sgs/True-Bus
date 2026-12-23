@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
 import 'package:true_travels/owner_module/bookings/presentation/owner_booking_details_screen.dart';
+import 'package:true_travels/owner_module/bookings/presentation/owner_bookings_screen.dart';
+import 'package:true_travels/owner_module/home/presentation/owner_home_screen.dart';
+import 'package:true_travels/owner_module/home/providers/owner_dashboard_provider.dart';
 import '../../helpers/test_helpers.dart';
 
 void main() {
@@ -119,6 +123,69 @@ void main() {
       await tester.tap(find.text('Keep Request'));
       await tester.pumpAndSettle();
       expect(find.text('Decline Booking Request?'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Phase 5 Journey 4: OwnerDashboard <-> OwnerBookings <-> OwnerBookingDetails synchronizes Accept decision and prevents duplicate approval',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      FlutterSecureStorage.setMockInitialValues({});
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        FlutterSecureStorage.setMockInitialValues({});
+      });
+
+      await tester.pumpWidget(
+        wrapWithProviders(const MaterialApp(home: OwnerHomeScreen())),
+      );
+      await tester.pumpAndSettle();
+
+      // Switch to Bookings tab on Dashboard
+      await tester.tap(find.byKey(const ValueKey('owner_metric_upcoming_trips')));
+      await tester.pumpAndSettle();
+      expect(find.byType(OwnerBookingsScreen), findsOneWidget);
+      expect(find.text('Pending Review'), findsOneWidget);
+
+      // Navigate into Booking Request details and approve
+      await tester.tap(find.text('View details').first);
+      await tester.pumpAndSettle();
+      expect(find.byType(OwnerBookingDetailsScreen), findsOneWidget);
+
+      await tester.tap(find.text('✓ Accept'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Confirm & Accept'));
+      await tester.tap(find.text('Confirm & Accept'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1900));
+      await tester.pumpAndSettle();
+
+      // Returned to OwnerHomeScreen with updated count & Approved badge
+      expect(find.byType(OwnerHomeScreen), findsOneWidget);
+      final dashProvider = Provider.of<OwnerDashboardProvider>(
+        tester.element(find.byType(OwnerHomeScreen)),
+        listen: false,
+      );
+      expect(dashProvider.bookingRequestStatus, 'approved');
+      expect(dashProvider.confirmedTripsCount, 4);
+      expect(find.text('4'), findsOneWidget);
+      expect(find.text('Approved'), findsOneWidget);
+
+      // Verify OwnerBookingsScreen reflects Approved and reopening Details shows decision banner (no Accept/Decline buttons)
+      dashProvider.setNavIndex(1);
+      await tester.pumpAndSettle();
+      expect(find.text('Approved'), findsOneWidget);
+      await tester.tap(find.text('View details').first);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('owner_booking_decision_banner')),
+        findsOneWidget,
+      );
+      expect(find.text('Booking Request Approved'), findsOneWidget);
+      expect(find.text('✓ Accept'), findsNothing);
+      expect(find.text('✕ Decline'), findsNothing);
     },
   );
 }

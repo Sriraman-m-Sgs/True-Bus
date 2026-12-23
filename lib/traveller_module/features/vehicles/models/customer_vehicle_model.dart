@@ -37,6 +37,15 @@ class CustomerVehicleModel {
   final String? description;
   final String? priceText;
   final bool isDemo;
+  /// True only when a backend/admin verification record explicitly marks the
+  /// vehicle's compliance documents as verified. Never populated by local Owner drafts.
+  final bool isDocumentsVerified;
+  /// Safe public document verification flags (boolean status only, never private paths/URLs).
+  final bool rcVerified;
+  final bool insuranceVerified;
+  final bool fitnessVerified;
+  final String? approvalStatus;
+  final String? verificationStatus;
   final String? featureIcon;
   final String? feature;
   final List<Map<String, String>> features;
@@ -70,6 +79,12 @@ class CustomerVehicleModel {
     String? description,
     String? priceText,
     this.isDemo = false,
+    this.isDocumentsVerified = false,
+    bool? rcVerified,
+    bool? insuranceVerified,
+    bool? fitnessVerified,
+    String? approvalStatus,
+    String? verificationStatus,
     String? featureIcon,
     String? feature,
     List<Map<String, String>> features = const <Map<String, String>>[],
@@ -86,6 +101,8 @@ class CustomerVehicleModel {
         seatingConfiguration = _cleanOptionalString(seatingConfiguration),
         seatingLayout = _cleanOptionalString(seatingLayout),
         acFacilityType = _cleanOptionalString(acFacilityType),
+        approvalStatus = _cleanOptionalString(approvalStatus),
+        verificationStatus = _cleanOptionalString(verificationStatus),
         amenities = _dedupeStrings(amenities),
         exteriorPhoto = _cleanOptionalString(exteriorPhoto),
         interiorPhoto = _cleanOptionalString(interiorPhoto),
@@ -105,6 +122,10 @@ class CustomerVehicleModel {
         features = List<Map<String, String>>.unmodifiable(features),
         tags = List<Map<String, String>>.unmodifiable(tags),
         suitableFor = _dedupeStrings(suitableFor),
+        rcVerified = !isDemo && (rcVerified ?? isDocumentsVerified),
+        insuranceVerified =
+            !isDemo && (insuranceVerified ?? isDocumentsVerified),
+        fitnessVerified = !isDemo && (fitnessVerified ?? isDocumentsVerified),
         hasExplicitGallery = hasExplicitGallery ??
             (_cleanOptionalString(exteriorPhoto) != null ||
                 _cleanOptionalString(interiorPhoto) != null ||
@@ -118,6 +139,155 @@ class CustomerVehicleModel {
       ]);
 
   String? get primaryPhoto => allPhotos.isNotEmpty ? allPhotos.first : null;
+
+  static const Set<String> _blockedDiscoveryStates = <String>{
+    'pending',
+    'under_review',
+    'under review',
+    'verification_pending',
+    'verification pending',
+    'rejected',
+    'declined',
+    'paused',
+    'draft',
+    'unverified',
+  };
+
+  /// Returns `true` only when every Step 1 & Step 2 mandatory vehicle
+  /// specification field required by Owner Vehicle Listing is populated.
+  bool get hasCompleteMandatoryInfo {
+    final bool hasType =
+        (vehicleType != null && vehicleType!.isNotEmpty) ||
+        (category != null && category!.isNotEmpty);
+    final bool hasStep1 =
+        hasType &&
+        vehicleName.isNotEmpty &&
+        regNumber != null &&
+        regNumber!.isNotEmpty &&
+        seatingCapacity != null &&
+        seatingCapacity! > 0 &&
+        mfgYear != null &&
+        mfgYear! > 0 &&
+        luggageSpace != null &&
+        luggageSpace!.isNotEmpty &&
+        fuelType != null &&
+        fuelType!.isNotEmpty &&
+        seatingConfiguration != null &&
+        seatingConfiguration!.isNotEmpty &&
+        seatingLayout != null &&
+        seatingLayout!.isNotEmpty &&
+        (effectiveHasAc != true ||
+            (acFacilityType != null &&
+                acFacilityType!.isNotEmpty &&
+                acFacilityType!.toLowerCase() != 'other'));
+
+    final bool hasStep2 =
+        exteriorPhoto != null &&
+        exteriorPhoto!.isNotEmpty &&
+        interiorPhoto != null &&
+        interiorPhoto!.isNotEmpty &&
+        serviceAreas.isNotEmpty &&
+        tripTypes.isNotEmpty;
+
+    return hasStep1 && hasStep2;
+  }
+
+  /// Returns `true` only when this listing is non-demo, not blocked/pending,
+  /// explicitly document-verified (including individual RC, Insurance & Fitness),
+  /// AND has complete Step 1 & Step 2 mandatory information. Never treats the
+  /// aggregate [isDocumentsVerified] flag alone as proof of completeness.
+  bool get isVerifiedListing {
+    if (isDemo) return false;
+    final String rawApproval = (approvalStatus ?? '').trim().toLowerCase();
+    final String rawVerification =
+        (verificationStatus ?? '').trim().toLowerCase();
+    if (_blockedDiscoveryStates.contains(rawApproval) ||
+        _blockedDiscoveryStates.contains(rawVerification)) {
+      return false;
+    }
+    if (rawApproval.isNotEmpty && rawApproval != 'approved') {
+      return false;
+    }
+    return isDocumentsVerified &&
+        rcVerified &&
+        insuranceVerified &&
+        fitnessVerified &&
+        hasCompleteMandatoryInfo;
+  }
+
+  /// Returns `true` only when a raw vehicle record is eligible for Customer
+  /// discovery: never pending, under review, paused, draft, unverified, or
+  /// rejected; any listing claiming approved/verified status (or when
+  /// [requireExplicitApproval] is `true`) must pass full completeness &
+  /// individual RC/Insurance/Fitness verification checks.
+  static bool isCustomerDiscoverableMap(
+    Map<String, dynamic> map, {
+    bool requireExplicitApproval = false,
+  }) {
+    final String rawApproval =
+        (map['status'] ?? map['approval_status'] ?? map['approvalStatus'] ?? '')
+            .toString()
+            .trim()
+            .toLowerCase();
+    final String rawVerification =
+        (map['verification_status'] ??
+                map['verificationStatus'] ??
+                map['verification_badge'] ??
+                map['verificationBadge'] ??
+                '')
+            .toString()
+            .trim()
+            .toLowerCase();
+
+    if (_blockedDiscoveryStates.contains(rawApproval) ||
+        _blockedDiscoveryStates.contains(rawVerification)) {
+      return false;
+    }
+
+    if (map['isDemo'] == true) {
+      return true;
+    }
+
+    final Object? rawVerifiedFlag =
+        map['isDocumentsVerified'] ?? map['is_documents_verified'];
+    if (rawVerifiedFlag == false) {
+      return false;
+    }
+
+    final bool hasVerifiedDocs =
+        rawVerifiedFlag == true ||
+        rawVerification == 'verified' ||
+        rawVerification == 'verified documents';
+    final bool hasApprovedStatus = rawApproval == 'approved';
+
+    if (requireExplicitApproval) {
+      return hasApprovedStatus &&
+          hasVerifiedDocs &&
+          CustomerVehicleModel.fromMap(map).isVerifiedListing;
+    }
+    if (rawApproval.isNotEmpty) {
+      return hasApprovedStatus &&
+          hasVerifiedDocs &&
+          CustomerVehicleModel.fromMap(map).isVerifiedListing;
+    }
+    if (rawVerification.isNotEmpty || rawVerifiedFlag != null) {
+      return hasVerifiedDocs && CustomerVehicleModel.fromMap(map).isVerifiedListing;
+    }
+    return true;
+  }
+
+  /// Whether this typed model represents an eligible Customer discovery entry.
+  bool get isCustomerDiscoverable {
+    final String rawApproval = (approvalStatus ?? '').trim().toLowerCase();
+    final String rawVerification =
+        (verificationStatus ?? '').trim().toLowerCase();
+    if (_blockedDiscoveryStates.contains(rawApproval) ||
+        _blockedDiscoveryStates.contains(rawVerification)) {
+      return false;
+    }
+    if (isDemo) return true;
+    return isVerifiedListing;
+  }
 
   /// Resolves AC availability strictly from explicit flags, AC Facility Type,
   /// or AC items present inside [amenities], returning `null` if unknown.
@@ -269,6 +439,69 @@ class CustomerVehicleModel {
     final String? interior = _cleanOptionalString(
       (map['interiorPhoto'] ?? map['interior_photo'])?.toString(),
     );
+    final String? rawAcFacility = _cleanOptionalString(
+      (map['acFacilityType'] ?? map['ac_facility_type'])?.toString(),
+    );
+    final String? customAcFacility = _cleanOptionalString(
+      (map['customAcFacilityType'] ??
+              map['custom_ac_facility_type'] ??
+              map['otherAcFacilityType'] ??
+              map['other_ac_facility_type'])
+          ?.toString(),
+    );
+    final String? resolvedAcFacility =
+        rawAcFacility != null &&
+            rawAcFacility.toLowerCase() == 'other' &&
+            customAcFacility != null
+        ? customAcFacility
+        : rawAcFacility;
+
+    final bool resolvedIsDocumentsVerified =
+        map['isDemo'] != true &&
+        !_blockedDiscoveryStates.contains(
+          (map['status'] ??
+                  map['approval_status'] ??
+                  map['approvalStatus'] ??
+                  '')
+              .toString()
+              .trim()
+              .toLowerCase(),
+        ) &&
+        !_blockedDiscoveryStates.contains(
+          (map['verification_status'] ??
+                  map['verificationStatus'] ??
+                  map['verification_badge'] ??
+                  map['verificationBadge'] ??
+                  '')
+              .toString()
+              .trim()
+              .toLowerCase(),
+        ) &&
+        (map['isDocumentsVerified'] == true ||
+            map['is_documents_verified'] == true ||
+            map['verification_status']?.toString().trim().toLowerCase() ==
+                'verified' ||
+            map['verification_badge']?.toString().trim().toLowerCase() ==
+                'verified documents');
+
+    bool resolveDocFlag(List<String> keys) {
+      if (!resolvedIsDocumentsVerified) return false;
+      for (final key in keys) {
+        final raw = map[key];
+        if (raw is bool) return raw;
+        if (raw is String) {
+          final normalized = raw.trim().toLowerCase();
+          if (normalized == 'true' || normalized == 'verified') return true;
+          if (normalized == 'false' ||
+              normalized == 'pending' ||
+              normalized == 'rejected' ||
+              normalized == 'unverified') {
+            return false;
+          }
+        }
+      }
+      return resolvedIsDocumentsVerified;
+    }
 
     return CustomerVehicleModel(
       vehicleId: _cleanOptionalString(
@@ -317,9 +550,7 @@ class CustomerVehicleModel {
       hasAc: map['hasAc'] is bool
           ? map['hasAc'] as bool
           : (map['has_ac'] is bool ? map['has_ac'] as bool : null),
-      acFacilityType: _cleanOptionalString(
-        (map['acFacilityType'] ?? map['ac_facility_type'])?.toString(),
-      ),
+      acFacilityType: resolvedAcFacility,
       amenities: parsedAmenities,
       hasExplicitAmenities: hasAmenitiesList,
       exteriorPhoto: exterior,
@@ -343,6 +574,38 @@ class CustomerVehicleModel {
         (map['priceText'] ?? map['price_text'])?.toString(),
       ),
       isDemo: map['isDemo'] == true,
+      approvalStatus: _cleanOptionalString(
+        (map['status'] ?? map['approval_status'] ?? map['approvalStatus'])
+            ?.toString(),
+      ),
+      verificationStatus: _cleanOptionalString(
+        (map['verification_status'] ??
+                map['verificationStatus'] ??
+                map['verification_badge'] ??
+                map['verificationBadge'])
+            ?.toString(),
+      ),
+      isDocumentsVerified: resolvedIsDocumentsVerified,
+      rcVerified: resolveDocFlag(const <String>[
+        'rcVerified',
+        'rc_verified',
+        'isRcVerified',
+        'is_rc_verified',
+      ]),
+      insuranceVerified: resolveDocFlag(const <String>[
+        'insuranceVerified',
+        'insurance_verified',
+        'isInsuranceVerified',
+        'is_insurance_verified',
+      ]),
+      fitnessVerified: resolveDocFlag(const <String>[
+        'fitnessVerified',
+        'fitness_verified',
+        'isFitnessVerified',
+        'is_fitness_verified',
+        'fcVerified',
+        'fc_verified',
+      ]),
       featureIcon: _cleanOptionalString(map['featureIcon']?.toString()),
       feature: _cleanOptionalString(map['feature']?.toString()),
       features: featuresList,
@@ -398,8 +661,137 @@ class CustomerVehicleModel {
       description: preview.description,
       priceText: preview.priceText,
       isDemo: false,
+      isDocumentsVerified: false,
+      rcVerified: false,
+      insuranceVerified: false,
+      fitnessVerified: false,
       suitableFor: preview.suitableFor ?? const <String>[],
     );
+  }
+
+  /// Creates an updated copy while keeping normalization and verification invariants intact.
+  CustomerVehicleModel copyWith({
+    String? vehicleId,
+    String? vehicleName,
+    String? vehicleType,
+    String? category,
+    String? regNumber,
+    int? seatingCapacity,
+    int? mfgYear,
+    String? luggageSpace,
+    String? fuelType,
+    String? seatingConfiguration,
+    String? seatingLayout,
+    bool? hasAc,
+    String? acFacilityType,
+    List<String>? amenities,
+    String? exteriorPhoto,
+    String? interiorPhoto,
+    List<String>? additionalPhotos,
+    List<String>? serviceAreas,
+    List<String>? tripTypes,
+    String? rating,
+    String? reviews,
+    String? description,
+    String? priceText,
+    bool? isDemo,
+    bool? isDocumentsVerified,
+    bool? rcVerified,
+    bool? insuranceVerified,
+    bool? fitnessVerified,
+    String? approvalStatus,
+    String? verificationStatus,
+    String? featureIcon,
+    String? feature,
+    List<Map<String, String>>? features,
+    List<Map<String, String>>? tags,
+    List<String>? suitableFor,
+    bool? hasExplicitAmenities,
+    bool? hasExplicitGallery,
+  }) {
+    return CustomerVehicleModel(
+      vehicleId: vehicleId ?? this.vehicleId,
+      vehicleName: vehicleName ?? this.vehicleName,
+      vehicleType: vehicleType ?? this.vehicleType,
+      category: category ?? this.category,
+      regNumber: regNumber ?? this.regNumber,
+      seatingCapacity: seatingCapacity ?? this.seatingCapacity,
+      mfgYear: mfgYear ?? this.mfgYear,
+      luggageSpace: luggageSpace ?? this.luggageSpace,
+      fuelType: fuelType ?? this.fuelType,
+      seatingConfiguration: seatingConfiguration ?? this.seatingConfiguration,
+      seatingLayout: seatingLayout ?? this.seatingLayout,
+      hasAc: hasAc ?? this.hasAc,
+      acFacilityType: acFacilityType ?? this.acFacilityType,
+      amenities: amenities ?? this.amenities,
+      exteriorPhoto: exteriorPhoto ?? this.exteriorPhoto,
+      interiorPhoto: interiorPhoto ?? this.interiorPhoto,
+      additionalPhotos: additionalPhotos ?? this.additionalPhotos,
+      serviceAreas: serviceAreas ?? this.serviceAreas,
+      tripTypes: tripTypes ?? this.tripTypes,
+      rating: rating ?? this.rating,
+      reviews: reviews ?? this.reviews,
+      description: description ?? this.description,
+      priceText: priceText ?? this.priceText,
+      isDemo: isDemo ?? this.isDemo,
+      isDocumentsVerified: isDocumentsVerified ?? this.isDocumentsVerified,
+      rcVerified: rcVerified ?? this.rcVerified,
+      insuranceVerified: insuranceVerified ?? this.insuranceVerified,
+      fitnessVerified: fitnessVerified ?? this.fitnessVerified,
+      approvalStatus: approvalStatus ?? this.approvalStatus,
+      verificationStatus: verificationStatus ?? this.verificationStatus,
+      featureIcon: featureIcon ?? this.featureIcon,
+      feature: feature ?? this.feature,
+      features: features ?? this.features,
+      tags: tags ?? this.tags,
+      suitableFor: suitableFor ?? this.suitableFor,
+      hasExplicitAmenities: hasExplicitAmenities ?? this.hasExplicitAmenities,
+      hasExplicitGallery: hasExplicitGallery ?? this.hasExplicitGallery,
+    );
+  }
+
+  /// Serializes public Customer vehicle fields (never private document paths/bytes/URLs).
+  Map<String, dynamic> toMap() {
+    return <String, dynamic>{
+      if (vehicleId != null) 'vehicle_id': vehicleId,
+      'title': vehicleName,
+      'vehicleName': vehicleName,
+      if (vehicleType != null) 'ownerVehicleType': vehicleType,
+      if (category != null) 'category': category,
+      if (regNumber != null) 'regNumber': regNumber,
+      if (seatingCapacity != null) 'seatingCapacity': seatingCapacity,
+      if (mfgYear != null) 'mfgYear': mfgYear,
+      if (luggageSpace != null) 'luggageSpace': luggageSpace,
+      if (fuelType != null) 'fuelType': fuelType,
+      if (seatingConfiguration != null)
+        'seatingConfiguration': seatingConfiguration,
+      if (seatingLayout != null) 'seatingLayout': seatingLayout,
+      if (hasAc != null) 'hasAc': hasAc,
+      if (acFacilityType != null) 'acFacilityType': acFacilityType,
+      if (hasExplicitAmenities) 'amenities': amenities,
+      if (exteriorPhoto != null) 'exteriorPhoto': exteriorPhoto,
+      if (interiorPhoto != null) 'interiorPhoto': interiorPhoto,
+      if (additionalPhotos.isNotEmpty) 'additionalPhotos': additionalPhotos,
+      if (serviceAreas.isNotEmpty) 'serviceAreas': serviceAreas,
+      if (tripTypes.isNotEmpty) 'tripTypes': tripTypes,
+      if (rating != null) 'rating': rating,
+      if (reviews != null) 'reviews': reviews,
+      if (description != null) 'description': description,
+      if (priceText != null) 'priceText': priceText,
+      'isDemo': isDemo,
+      'isDocumentsVerified': isDocumentsVerified,
+      'rcVerified': rcVerified,
+      'insuranceVerified': insuranceVerified,
+      'fitnessVerified': fitnessVerified,
+      if (approvalStatus != null) 'status': approvalStatus,
+      if (verificationStatus != null)
+        'verification_status': verificationStatus,
+      if (featureIcon != null) 'featureIcon': featureIcon,
+      if (feature != null) 'feature': feature,
+      if (features.isNotEmpty) 'features': features,
+      if (tags.isNotEmpty) 'tags': tags,
+      if (suitableFor.isNotEmpty) 'suitableFor': suitableFor,
+    };
   }
 
   static String? _cleanOptionalString(String? value) {

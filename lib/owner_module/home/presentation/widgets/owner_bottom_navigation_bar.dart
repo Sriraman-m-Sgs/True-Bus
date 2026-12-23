@@ -339,8 +339,10 @@ class _OwnerBottomNavigationBarState extends State<OwnerBottomNavigationBar> {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => widget.onTap(index),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
         children: [
           // Animated Icon with elevation slide, scale pop & smooth cross-fade between filled and outline states
           AnimatedSlide(
@@ -420,6 +422,7 @@ class _OwnerBottomNavigationBarState extends State<OwnerBottomNavigationBar> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

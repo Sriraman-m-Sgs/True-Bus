@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:provider/provider.dart';
 import 'package:true_travels/owner_module/bookings/presentation/owner_booking_details_screen.dart';
 import 'package:true_travels/owner_module/bookings/presentation/owner_confirmed_trip_details_screen.dart';
 import 'package:true_travels/owner_module/home/presentation/widgets/owner_bottom_navigation_bar.dart';
+import 'package:true_travels/owner_module/home/providers/owner_dashboard_provider.dart';
 import 'package:true_travels/utils/screen_util.dart';
 
 /// Screen for Owner Bookings Tab matching Figma "Android Large - 31"
@@ -36,23 +38,31 @@ class OwnerBookingsScreen extends StatelessWidget {
 
         // 2. Scrollable Cards List
         Expanded(
-          child: SingleChildScrollView(
-            physics: const ClampingScrollPhysics(),
-            padding: EdgeInsets.symmetric(horizontal: (16).w, vertical: (12).h),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Card 1: Booking Request
-                _buildBookingRequestCard(context),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: ScreenUtil.maxContentWidth),
+              child: SingleChildScrollView(
+                physics: const ClampingScrollPhysics(),
+                padding: EdgeInsets.symmetric(
+                  horizontal: (16).w,
+                  vertical: (12).h,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Card 1: Booking Request
+                    _buildBookingRequestCard(context),
 
-                SizedBox(height: (16).h),
+                    SizedBox(height: (16).h),
 
-                // Card 2: Upcoming Trip
-                _buildUpcomingTripCard(context),
+                    // Card 2: Upcoming Trip
+                    _buildUpcomingTripCard(context),
 
-                // Bottom spacer for comfortable scrolling above the bottom navigation bar
-                SizedBox(height: (100).h),
-              ],
+                    // Bottom spacer for comfortable scrolling above the bottom navigation bar
+                    SizedBox(height: (100).h),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
@@ -126,8 +136,26 @@ class OwnerBookingsScreen extends StatelessWidget {
     );
   }
 
-  /// Card 1: "Booking Request" with orange calendar icon, Pending Review badge & View details button
+  /// Card 1: "Booking Request" synchronized with [OwnerDashboardProvider.bookingRequestStatus]
   Widget _buildBookingRequestCard(BuildContext context) {
+    final dashboardProvider = context.watch<OwnerDashboardProvider>();
+    final String status = dashboardProvider.bookingRequestStatus;
+    final String? declineReason = dashboardProvider.declineReason;
+
+    final String statusLabel = status == 'approved'
+        ? 'Approved'
+        : (status == 'declined' ? 'Declined' : 'Pending Review');
+    final Color statusBgColor = status == 'approved'
+        ? const Color(0xFFDCFCE7)
+        : (status == 'declined'
+            ? const Color(0xFFFEE2E2)
+            : const Color(0xFFFEF3C7));
+    final Color statusTextColor = status == 'approved'
+        ? const Color(0xFF16A34A)
+        : (status == 'declined'
+            ? const Color(0xFFDC2626)
+            : const Color(0xFFD97706));
+
     return Container(
       padding: EdgeInsets.all((14).w),
       decoration: BoxDecoration(
@@ -148,7 +176,7 @@ class OwnerBookingsScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header: Orange Calendar Icon + "Booking Request" + "Pending Review" Badge
+          // Header: Orange Calendar Icon + "Booking Request" + Live Status Badge
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -185,20 +213,21 @@ class OwnerBookingsScreen extends StatelessWidget {
               ),
               SizedBox(width: (8).w),
               Container(
+                key: const ValueKey('bookings_request_status_badge'),
                 padding: EdgeInsets.symmetric(
                   horizontal: (10).w,
                   vertical: (4).h,
                 ),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFEF3C7),
+                  color: statusBgColor,
                   borderRadius: BorderRadius.circular((12).r),
                 ),
                 child: Text(
-                  'Pending Review',
+                  statusLabel,
                   style: GoogleFonts.poppins(
                     fontSize: (10).sp,
                     fontWeight: FontWeight.w600,
-                    color: const Color(0xFFD97706),
+                    color: statusTextColor,
                   ),
                 ),
               ),
@@ -213,6 +242,20 @@ class OwnerBookingsScreen extends StatelessWidget {
             dateTime: 'Nov 22, 2026 · 07:00 AM',
             vehicleSpecs: 'Tempo Traveller · 17 Seats',
           ),
+
+          if (status == 'declined' &&
+              declineReason != null &&
+              declineReason.trim().isNotEmpty) ...[
+            SizedBox(height: (8).h),
+            Text(
+              'Reason: ${declineReason.trim()}',
+              style: GoogleFonts.poppins(
+                fontSize: (10.5).sp,
+                color: const Color(0xFFDC2626),
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
 
           SizedBox(height: (14).h),
 

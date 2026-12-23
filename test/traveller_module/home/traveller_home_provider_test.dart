@@ -55,7 +55,7 @@ void main() {
       );
       expect(homeProvider.selectedVehicleType, 'Tourist Bus');
       expect(homeProvider.selectedAmenities, contains('Air Conditioned'));
-      expect(homeProvider.filteredHomeVehicles.length, 2);
+      expect(homeProvider.filteredHomeVehicles.length, 3);
 
       homeProvider.clearSearchQuery();
       expect(homeProvider.searchQuery, isEmpty);
@@ -66,16 +66,26 @@ void main() {
         TravellerHomeProvider.categoryBus,
       );
 
-      // Missing attributes (e.g. Fuel Type: Diesel) must NOT be fabricated
+      // Verified approved dummy vehicle matches Diesel; unpopulated Petrol returns empty without fabrication
       homeProvider.applyFilters(
         vehicleType: 'All',
         capacity: 'Any',
         amenities: const {'All'},
         fuelType: 'Diesel',
       );
+      expect(
+        homeProvider.filteredHomeVehicles.map((e) => e['title']),
+        equals(const ['Scania Metrolink Executive']),
+      );
+      homeProvider.applyFilters(
+        vehicleType: 'All',
+        capacity: 'Any',
+        amenities: const {'All'},
+        fuelType: 'Petrol',
+      );
       expect(homeProvider.filteredHomeVehicles, isEmpty);
       homeProvider.resetFilters();
-      expect(homeProvider.filteredHomeVehicles.length, 8);
+      expect(homeProvider.filteredHomeVehicles.length, 9);
 
       // Description matching works only when a description field exists
       expect(

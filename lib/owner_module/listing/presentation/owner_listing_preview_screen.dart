@@ -839,7 +839,7 @@ class _OwnerListingPreviewScreenState extends State<OwnerListingPreviewScreen> {
           ),
         SizedBox(height: (16).h),
         Text(
-          'Trip Types',
+          'Suitable For',
           style: GoogleFonts.poppins(
             fontSize: (14).sp,
             fontWeight: FontWeight.w700,

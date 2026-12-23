@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:true_travels/traveller_module/features/vehicles/data/demo_vehicle_data.dart';
 import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
 
 /// Data model representing a Traveller booking / enquiry trip item.
@@ -14,6 +15,14 @@ class BookingTripItem {
   final String imageAsset;
   final String? vehicleId;
   final CustomerVehicleModel? vehicle;
+  final String? tripPurpose;
+  final String? seatsBooked;
+  final String? vehicleFare;
+  final String? taxesAndCharges;
+  final String? totalPaid;
+  final String? paymentStatus;
+  final String? paymentMode;
+  final String? transactionId;
 
   const BookingTripItem({
     required this.id,
@@ -27,6 +36,14 @@ class BookingTripItem {
     required this.imageAsset,
     this.vehicleId,
     this.vehicle,
+    this.tripPurpose,
+    this.seatsBooked,
+    this.vehicleFare,
+    this.taxesAndCharges,
+    this.totalPaid,
+    this.paymentStatus,
+    this.paymentMode,
+    this.transactionId,
   });
 }
 
@@ -36,48 +53,84 @@ class EnquiryProvider extends ChangeNotifier {
 
   final List<BookingTripItem> _trips = [
     const BookingTripItem(
-      id: 'BK-101',
+      id: 'TTB426873',
       title: 'Tourist Bus',
       status: 'Confirmed',
       category: 'Upcoming',
       route: 'Coimbatore → Ooty',
-      date: '05 Dec 2026',
+      date: '12 Jan 2027',
       seatCapacity: '32 Seats Available',
+      seatsBooked: '28 Seats',
       rating: 4.5,
       imageAsset: 'Assets/traveller_module/my_enqury_Assets/booking_image_2.jpg',
+      vehicleId: 'cat_bus_01',
+      vehicleFare: '₹ 28,000',
+      taxesAndCharges: '₹ 2,800',
+      totalPaid: '₹ 30,800',
+      paymentStatus: 'Paid',
+      paymentMode: 'UPI',
+      transactionId: 'UPI786543218',
     ),
-    const BookingTripItem(
-      id: 'BK-102',
-      title: 'Tempo Van',
-      status: 'Completed',
-      category: 'Completed',
-      route: 'Coimbatore → Ooty',
-      date: '05 Dec 2026',
-      seatCapacity: '32 Seats Available',
-      rating: 4.5,
-      imageAsset: 'Assets/traveller_module/my_enqury_Assets/booking_image_1.jpg',
-    ),
-    const BookingTripItem(
-      id: 'BK-103',
-      title: 'Luxury Tourist Bus',
+    BookingTripItem(
+      id: 'TTB427105',
+      title: 'Scania Metrolink Executive',
       status: 'Confirmed',
       category: 'Upcoming',
       route: 'Chennai → Kodaikanal',
-      date: '12 Dec 2026',
-      seatCapacity: '49 Seats Available',
+      date: '28 Jan 2027',
+      seatCapacity: '45 Seats Available',
+      seatsBooked: '40 Seats',
       rating: 4.8,
-      imageAsset: 'Assets/traveller_module/my_enqury_Assets/booking_image_2.jpg',
+      imageAsset: 'Assets/traveller_module/images/bus_example_1.png',
+      vehicleId: 'verified_bus_scania_01',
+      vehicle: DemoVehicleData.verifiedApprovedDummyVehicleModel,
+      tripPurpose: 'Corporate Outing',
+      vehicleFare: '₹ 42,000',
+      taxesAndCharges: '₹ 4,200',
+      totalPaid: '₹ 46,200',
+      paymentStatus: 'Paid',
+      paymentMode: 'Card',
+      transactionId: 'CRD912405632',
     ),
     const BookingTripItem(
-      id: 'BK-104',
-      title: 'Tempo Traveller',
-      status: 'Confirmed',
-      category: 'Upcoming',
-      route: 'Madurai → Rameswaram',
-      date: '18 Dec 2026',
+      id: 'TTB425890',
+      title: 'Tempo Van',
+      status: 'Completed',
+      category: 'Completed',
+      route: 'Coimbatore → Munnar',
+      date: '14 Oct 2026',
       seatCapacity: '12 Seats Available',
-      rating: 4.7,
+      seatsBooked: '10 Seats',
+      rating: 4.6,
       imageAsset: 'Assets/traveller_module/my_enqury_Assets/booking_image_1.jpg',
+      vehicleId: 'demo_van_01',
+      tripPurpose: 'Family Trip',
+      vehicleFare: '₹ 14,000',
+      taxesAndCharges: '₹ 1,400',
+      totalPaid: '₹ 15,400',
+      paymentStatus: 'Paid',
+      paymentMode: 'UPI',
+      transactionId: 'UPI654209114',
+    ),
+    const BookingTripItem(
+      id: 'TTB424618',
+      title: 'Tempo Traveller',
+      status: 'Completed',
+      category: 'Completed',
+      route: 'Madurai → Rameswaram',
+      date: '28 Sep 2026',
+      seatCapacity: '17 Seats Available',
+      seatsBooked: '15 Seats',
+      rating: 4.7,
+      imageAsset: 'Assets/traveller_module/home_assets/traveler_example_image_1.png',
+      vehicleId: 'home_tempo_01',
+      tripPurpose: 'Temple Tour',
+      vehicleFare: '₹ 18,500',
+      taxesAndCharges: '₹ 1,850',
+      totalPaid: '₹ 20,350',
+      paymentStatus: 'Paid',
+      paymentMode: 'Net Banking',
+      transactionId: 'NBK503817420',
     ),
   ];
 

@@ -3,6 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+import 'package:true_travels/traveller_module/features/destinations/data/demo_destination_data.dart';
+import 'package:true_travels/traveller_module/features/destinations/models/destination_model.dart';
+import 'package:true_travels/traveller_module/features/destinations/presentation/destination_details_screen.dart';
+import 'package:true_travels/traveller_module/features/destinations/presentation/popular_destinations_screen.dart';
 import 'package:true_travels/traveller_module/features/enquiries/presentation/my_enquiry_screen.dart';
 import 'package:true_travels/traveller_module/features/profile/presentation/profile_screen.dart';
 import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
@@ -157,7 +161,9 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ],
         ),
-        bottomNavigationBar: _buildBottomNavigationBar(),
+        bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
+            ? null
+            : _buildBottomNavigationBar(),
       ),
     );
   }
@@ -186,9 +192,14 @@ class _HomeScreenState extends State<HomeScreen> {
                   top: Radius.circular((28).r),
                 ),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: ScreenUtil.maxContentWidth,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                   SizedBox(height: (16).h),
 
                   // "Find Your Travel Vehicle" + Filter Button
@@ -241,7 +252,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
                   // Extra bottom clearance so the last banner scrolls completely above the bottom navigation bar
                   SizedBox(height: (95).h),
-                ],
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -858,6 +871,8 @@ class _HomeScreenState extends State<HomeScreen> {
     List<String>? amenities,
   }) {
     final String displayImage = vehicle?.primaryPhoto ?? imageAsset;
+    final bool isApprovedVerified =
+        !isDemo && (vehicle?.isVerifiedListing ?? false);
 
     void openVehicleDetails() {
       Navigator.of(context).push(
@@ -943,23 +958,25 @@ class _HomeScreenState extends State<HomeScreen> {
                         vertical: (4).h,
                       ),
                       decoration: BoxDecoration(
-                        color: isDemo
-                            ? const Color(0xFFF1F5F9)
-                            : const Color(0xFFE8FAF0),
+                        color: isApprovedVerified
+                            ? const Color(0xFFE8FAF0)
+                            : const Color(0xFFF1F5F9),
                         borderRadius: BorderRadius.circular((12).r),
                         border: Border.all(
-                          color: isDemo
-                              ? const Color(0xFFCBD5E1)
-                              : const Color(0xFF8CE1C2),
+                          color: isApprovedVerified
+                              ? const Color(0xFF8CE1C2)
+                              : const Color(0xFFCBD5E1),
                           width: 0.8,
                         ),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (isDemo)
+                          if (!isApprovedVerified)
                             Icon(
-                              Icons.info_outline_rounded,
+                              isDemo
+                                  ? Icons.info_outline_rounded
+                                  : Icons.hourglass_top_rounded,
                               size: (11).sp,
                               color: const Color(0xFF475569),
                             )
@@ -972,13 +989,17 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                           SizedBox(width: (4).w),
                           Text(
-                            isDemo ? 'Demo' : 'Verified',
+                            isDemo
+                                ? 'Demo'
+                                : (isApprovedVerified
+                                    ? 'Verified'
+                                    : 'Verification Pending'),
                             style: GoogleFonts.poppins(
                               fontSize: (10.5).sp,
                               fontWeight: FontWeight.w600,
-                              color: isDemo
-                                  ? const Color(0xFF475569)
-                                  : const Color(0xFF00965C),
+                              color: isApprovedVerified
+                                  ? const Color(0xFF00965C)
+                                  : const Color(0xFF475569),
                             ),
                           ),
                         ],
@@ -992,8 +1013,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     right: (8).w,
                     child: Consumer<WishlistProvider>(
                       builder: (context, wishlistProvider, _) {
-                        final bool isFav = wishlistProvider.items.values.any(
-                          (item) => item.imageAsset == imageAsset,
+                        final String? resolvedId = vehicle?.vehicleId;
+                        final bool isFav = wishlistProvider.isVehicleWishlisted(
+                          vehicleId: resolvedId,
+                          title: title,
+                          imageAsset: displayImage,
                         );
 
                         return GestureDetector(
@@ -1001,6 +1025,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           onTap: () {
                             wishlistProvider.toggle(
                               WishlistItem(
+                                vehicleId: resolvedId,
                                 title: title,
                                 imageAsset: displayImage,
                                 rating: rating,
@@ -1525,7 +1550,15 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               GestureDetector(
-                onTap: () {},
+                key: const ValueKey('home_popular_destinations_see_more'),
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const PopularDestinationsScreen(),
+                    ),
+                  );
+                },
                 child: Row(
                   children: [
                     Text(
@@ -1551,24 +1584,16 @@ class _HomeScreenState extends State<HomeScreen> {
         SizedBox(height: (12).h),
         SizedBox(
           height: (77).h,
-          child: ListView(
+          child: ListView.separated(
             scrollDirection: Axis.horizontal,
             clipBehavior: Clip.none,
             physics: const BouncingScrollPhysics(),
             padding: EdgeInsets.symmetric(horizontal: (18).w),
-            children: [
-              _buildDestinationCard(
-                imageAsset:
-                    'Assets/traveller_module/home_assets/kodaikanal_example_image_1.png',
-                title: 'Kodaikanal',
-              ),
-              SizedBox(width: (14).w),
-              _buildDestinationCard(
-                imageAsset:
-                    'Assets/traveller_module/home_assets/ooty_example_iamge_1.png',
-                title: 'Ooty',
-              ),
-            ],
+            itemCount: DemoDestinationData.popularDestinations.length,
+            separatorBuilder: (_, _) => SizedBox(width: (14).w),
+            itemBuilder: (context, index) => _buildDestinationCard(
+              destination: DemoDestinationData.popularDestinations[index],
+            ),
           ),
         ),
       ],
@@ -1576,10 +1601,19 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildDestinationCard({
-    required String imageAsset,
-    required String title,
+    required DestinationModel destination,
   }) {
-    return Container(
+    return GestureDetector(
+      key: ValueKey('home_destination_card_${destination.id}'),
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => DestinationDetailsScreen(destination: destination),
+          ),
+        );
+      },
+      child: Container(
       width: (154).w,
       height: (77).h,
       decoration: BoxDecoration(
@@ -1599,7 +1633,7 @@ class _HomeScreenState extends State<HomeScreen> {
           fit: StackFit.expand,
           children: [
             Image.asset(
-              imageAsset,
+              destination.imageAsset,
               fit: BoxFit.cover,
               errorBuilder: (context, error, stackTrace) => Container(
                 color: const Color(0xFF4A708B),
@@ -1659,7 +1693,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     SizedBox(width: (4).w),
                     Text(
-                      title,
+                      destination.name,
                       style: GoogleFonts.poppins(
                         fontSize: (11.5).sp,
                         fontWeight: FontWeight.w600,
@@ -1672,6 +1706,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ],
         ),
+      ),
       ),
     );
   }

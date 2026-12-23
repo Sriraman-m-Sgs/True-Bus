@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:true_travels/features/common/validation/form_validation_helper.dart';
+import 'package:true_travels/owner_module/bookings/presentation/owner_bookings_screen.dart';
 import 'package:true_travels/owner_module/slots/providers/owner_slot_provider.dart';
 import 'package:true_travels/utils/app_theme.dart';
 import 'package:true_travels/utils/screen_util.dart';
@@ -122,33 +123,68 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
           ),
         ),
         centerTitle: false,
-      ),
-      body: SingleChildScrollView(
-        physics: const ClampingScrollPhysics(),
-        padding: EdgeInsets.symmetric(horizontal: (16).w, vertical: (10).h),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Subtitle
-            Text(
-              'Set your vehicle availability slots for bookings.',
+        actions: [
+          TextButton.icon(
+            key: const ValueKey('slots_view_bookings_button'),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const OwnerBookingsScreen(
+                    showBottomNav: false,
+                  ),
+                ),
+              );
+            },
+            icon: Icon(
+              Icons.event_note_outlined,
+              size: (16).sp,
+              color: cyanBrand,
+            ),
+            label: Text(
+              'Bookings',
               style: GoogleFonts.poppins(
-                fontSize: (11.5).sp,
-                fontWeight: FontWeight.w400,
-                color: subText,
+                fontSize: (12).sp,
+                fontWeight: FontWeight.w600,
+                color: cyanBrand,
               ),
             ),
-            SizedBox(height: (20).h),
+          ),
+        ],
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: ScreenUtil.maxContentWidth),
+          child: SingleChildScrollView(
+            physics: const ClampingScrollPhysics(),
+            padding: EdgeInsets.symmetric(
+              horizontal: (16).w,
+              vertical: (10).h,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Subtitle
+                Text(
+                  'Set your vehicle availability slots for bookings.',
+                  style: GoogleFonts.poppins(
+                    fontSize: (11.5).sp,
+                    fontWeight: FontWeight.w400,
+                    color: subText,
+                  ),
+                ),
+                SizedBox(height: (20).h),
 
-            // Segmented Tab Pills: Date Slots vs Time Slots
-            _buildTabSelector(),
-            SizedBox(height: (22).h),
+                // Segmented Tab Pills: Date Slots vs Time Slots
+                _buildTabSelector(),
+                SizedBox(height: (22).h),
 
-            if (selectedTab == 0)
-              ..._buildDateSlotsContent()
-            else
-              ..._buildTimeSlotsContent(),
-          ],
+                if (selectedTab == 0)
+                  ..._buildDateSlotsContent()
+                else
+                  ..._buildTimeSlotsContent(),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -164,20 +200,32 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
     final currentMonth = slotProvider.currentMonth;
     final selectedDay = slotProvider.selectedDay;
 
+    final displayedVehicles = slotProvider.vehicles.where((v) {
+      final reg = v['regNumber'] as String;
+      return reg == 'TN 38 AB 4567' ||
+          reg == 'TN 37 CD 7788' ||
+          (vehicleSlotDetails[reg]?.isNotEmpty ?? false);
+    }).toList(growable: false);
+    final activeCount = displayedVehicles.length;
+
     return [
       // Calendar Card
       _buildCalendarCard(),
       SizedBox(height: (26).h),
 
-      // Vehicles Header with "2 Active" Pill Badge
+      // Vehicles Header with Active Pill Badge
       Row(
         children: [
-          Text(
-            'Vehicle-wise Slots',
-            style: GoogleFonts.poppins(
-              fontSize: (14).sp,
-              fontWeight: FontWeight.w700,
-              color: darkText,
+          Flexible(
+            child: Text(
+              'Vehicle-wise Slots',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.poppins(
+                fontSize: (14).sp,
+                fontWeight: FontWeight.w700,
+                color: darkText,
+              ),
             ),
           ),
           SizedBox(width: (8).w),
@@ -189,7 +237,7 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
               borderRadius: BorderRadius.circular((10).r),
             ),
             child: Text(
-              '2 Active',
+              '$activeCount Active',
               style: GoogleFonts.poppins(
                 fontSize: (9.5).sp,
                 fontWeight: FontWeight.w600,
@@ -201,30 +249,34 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
       ),
       SizedBox(height: (16).h),
 
-      // Vehicle 1: Tempo Traveller
-      _buildVehicleSlotCard(
-        regNumber: 'TN 38 AB 4567',
-        vehicleSpecs: 'Tempo Traveller · 17 Seats',
-        statusText: vehicleStatus['TN 38 AB 4567'] ?? 'Slots Added',
-        dotColor: const Color(0xFF22C55E),
-        statusColor: const Color(0xFF0284C7),
-        statusBgColor: const Color(0xFFE0F2FE),
-        imageAsset: 'Assets/traveller_module/home_assets/tembo_image_1.png',
-        slotDetails: vehicleSlotDetails['TN 38 AB 4567'],
-      ),
-      SizedBox(height: (16).h),
-
-      // Vehicle 2: Mini Bus (matching Figma: TN 37 CD 7788, 32 Seats)
-      _buildVehicleSlotCard(
-        regNumber: 'TN 37 CD 7788',
-        vehicleSpecs: 'Mini Bus · 32 Seats',
-        statusText: vehicleStatus['TN 37 CD 7788'] ?? 'Partial Slots',
-        dotColor: const Color(0xFFEAB308),
-        statusColor: const Color(0xFF0284C7),
-        statusBgColor: const Color(0xFFE0F2FE),
-        imageAsset: 'Assets/traveller_module/home_assets/topexample_bus_image_1.png',
-        slotDetails: vehicleSlotDetails['TN 37 CD 7788'],
-      ),
+      for (int i = 0; i < displayedVehicles.length; i++) ...[
+        if (i > 0) SizedBox(height: (16).h),
+        Builder(
+          builder: (context) {
+            final v = displayedVehicles[i];
+            final reg = v['regNumber'] as String;
+            final defaultStatus = reg == 'TN 37 CD 7788'
+                ? 'Partial Slots'
+                : 'Slots Added';
+            final status = vehicleStatus[reg] ?? defaultStatus;
+            final dotColor = status == 'Blocked'
+                ? const Color(0xFFEF4444)
+                : (status == 'Partial Slots'
+                    ? const Color(0xFFEAB308)
+                    : const Color(0xFF22C55E));
+            return _buildVehicleSlotCard(
+              regNumber: reg,
+              vehicleSpecs: v['shortSpecs'] as String,
+              statusText: status,
+              dotColor: dotColor,
+              statusColor: const Color(0xFF0284C7),
+              statusBgColor: const Color(0xFFE0F2FE),
+              imageAsset: v['image'] as String,
+              slotDetails: vehicleSlotDetails[reg],
+            );
+          },
+        ),
+      ],
       SizedBox(height: (26).h),
 
       // Button 1: "+ Add / Edit Slots"
@@ -483,15 +535,19 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
                     ),
                     child: Row(
                       children: [
-                        Text(
-                          OwnerSlotProvider.formatDate(fromDate),
-                          style: GoogleFonts.poppins(
-                            fontSize: (11.5).sp,
-                            fontWeight: FontWeight.w600,
-                            color: darkText,
+                        Expanded(
+                          child: Text(
+                            OwnerSlotProvider.formatDate(fromDate),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.poppins(
+                              fontSize: (11.5).sp,
+                              fontWeight: FontWeight.w600,
+                              color: darkText,
+                            ),
                           ),
                         ),
-                        const Spacer(),
+                        SizedBox(width: (4).w),
                         Icon(
                           Icons.calendar_today_outlined,
                           size: (16).sp,
@@ -535,15 +591,19 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
                     ),
                     child: Row(
                       children: [
-                        Text(
-                          OwnerSlotProvider.formatDate(toDate),
-                          style: GoogleFonts.poppins(
-                            fontSize: (11.5).sp,
-                            fontWeight: FontWeight.w600,
-                            color: darkText,
+                        Expanded(
+                          child: Text(
+                            OwnerSlotProvider.formatDate(toDate),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.poppins(
+                              fontSize: (11.5).sp,
+                              fontWeight: FontWeight.w600,
+                              color: darkText,
+                            ),
                           ),
                         ),
-                        const Spacer(),
+                        SizedBox(width: (4).w),
                         Icon(
                           Icons.calendar_today_outlined,
                           size: (16).sp,
@@ -958,12 +1018,16 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
             color: const Color(0xFF007A8A),
           ),
           SizedBox(width: (8).w),
-          Text(
-            'Slot Details (Optional)',
-            style: GoogleFonts.poppins(
-              fontSize: (13.5).sp,
-              fontWeight: FontWeight.w700,
-              color: darkText,
+          Expanded(
+            child: Text(
+              'Slot Details (Optional)',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.poppins(
+                fontSize: (13.5).sp,
+                fontWeight: FontWeight.w700,
+                color: darkText,
+              ),
             ),
           ),
         ],
@@ -1853,30 +1917,37 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
                   borderRadius: BorderRadius.circular((22).r),
                 ),
                 alignment: Alignment.center,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.calendar_month_outlined,
-                      size: (16).sp,
-                      color: selectedTab == 0
-                          ? Colors.white
-                          : const Color(0xFF334155),
-                    ),
-                    SizedBox(width: (6).w),
-                    Text(
-                      'Date Slots',
-                      style: GoogleFonts.poppins(
-                        fontSize: (12).sp,
-                        fontWeight: selectedTab == 0
-                            ? FontWeight.w600
-                            : FontWeight.w500,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: (6).w),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.calendar_month_outlined,
+                        size: (16).sp,
                         color: selectedTab == 0
                             ? Colors.white
                             : const Color(0xFF334155),
                       ),
-                    ),
-                  ],
+                      SizedBox(width: (6).w),
+                      Flexible(
+                        child: Text(
+                          'Date Slots',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                            fontSize: (12).sp,
+                            fontWeight: selectedTab == 0
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                            color: selectedTab == 0
+                                ? Colors.white
+                                : const Color(0xFF334155),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1902,30 +1973,37 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
                   borderRadius: BorderRadius.circular((22).r),
                 ),
                 alignment: Alignment.center,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.access_time_rounded,
-                      size: (16).sp,
-                      color: selectedTab == 1
-                          ? Colors.white
-                          : const Color(0xFF334155),
-                    ),
-                    SizedBox(width: (6).w),
-                    Text(
-                      'Time Slots',
-                      style: GoogleFonts.poppins(
-                        fontSize: (12).sp,
-                        fontWeight: selectedTab == 1
-                            ? FontWeight.w600
-                            : FontWeight.w500,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: (6).w),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.access_time_rounded,
+                        size: (16).sp,
                         color: selectedTab == 1
                             ? Colors.white
                             : const Color(0xFF334155),
                       ),
-                    ),
-                  ],
+                      SizedBox(width: (6).w),
+                      Flexible(
+                        child: Text(
+                          'Time Slots',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                            fontSize: (12).sp,
+                            fontWeight: selectedTab == 1
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                            color: selectedTab == 1
+                                ? Colors.white
+                                : const Color(0xFF334155),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -2222,29 +2300,38 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
                 ),
                 onPressed: canGoBack ? _onPreviousMonth : null,
               ),
-              InkWell(
-                onTap: _showMonthYearPicker,
-                borderRadius: BorderRadius.circular((8).r),
-                child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: (6).w, vertical: (4).h),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '${OwnerSlotProvider.monthNames[currentMonth.month - 1]} ${currentMonth.year}',
-                        style: GoogleFonts.poppins(
-                          fontSize: (14).sp,
-                          fontWeight: FontWeight.w700,
-                          color: darkText,
+              Flexible(
+                child: InkWell(
+                  onTap: _showMonthYearPicker,
+                  borderRadius: BorderRadius.circular((8).r),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: (6).w,
+                      vertical: (4).h,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            '${OwnerSlotProvider.monthNames[currentMonth.month - 1]} ${currentMonth.year}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.poppins(
+                              fontSize: (14).sp,
+                              fontWeight: FontWeight.w700,
+                              color: darkText,
+                            ),
+                          ),
                         ),
-                      ),
-                      SizedBox(width: (2).w),
-                      Icon(
-                        Icons.arrow_drop_down_rounded,
-                        size: (20).sp,
-                        color: const Color(0xFF0284C7),
-                      ),
-                    ],
+                        SizedBox(width: (2).w),
+                        Icon(
+                          Icons.arrow_drop_down_rounded,
+                          size: (20).sp,
+                          color: const Color(0xFF0284C7),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -2282,13 +2369,16 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
 
           // Calendar Status Legend
           Container(
+            width: double.infinity,
             padding: EdgeInsets.symmetric(horizontal: (8).w, vertical: (10).h),
             decoration: BoxDecoration(
               color: const Color(0xFFF8FAFC),
               borderRadius: BorderRadius.circular((10).r),
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
+            child: Wrap(
+              alignment: WrapAlignment.spaceAround,
+              spacing: (8).w,
+              runSpacing: (6).h,
               children: [
                 _buildLegendItem(const Color(0xFF22C55E), 'Available'),
                 _buildLegendItem(const Color(0xFFEAB308), 'Booked'),

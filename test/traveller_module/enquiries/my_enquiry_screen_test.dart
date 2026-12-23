@@ -3,6 +3,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:true_travels/features/common/services/firestore_service.dart';
+import 'package:true_travels/traveller_module/features/booking/presentation/booking_details_screen.dart';
 import 'package:true_travels/traveller_module/features/enquiries/presentation/my_enquiry_screen.dart';
 import 'package:true_travels/traveller_module/features/enquiries/providers/enquiry_provider.dart';
 import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
@@ -51,11 +52,11 @@ void main() {
         findsOneWidget,
       );
 
-      // Verify default 'All' state displays booking cards
+      // Verify default 'All' state displays all 4 bookings (2 Upcoming, 2 Completed)
       expect(find.text('Tourist Bus'), findsOneWidget);
-      expect(find.text('Tempo Van'), findsOneWidget);
+      expect(find.text('Scania Metrolink Executive'), findsOneWidget);
 
-      // Tap 'Upcoming' filter chip
+      // Tap 'Upcoming' filter chip -> exactly 2 upcoming bookings
       await tester.ensureVisible(
         find.byKey(const ValueKey('filter_chip_Upcoming')),
       );
@@ -63,9 +64,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Tourist Bus'), findsOneWidget);
+      expect(find.text('Scania Metrolink Executive'), findsOneWidget);
       expect(find.text('Tempo Van'), findsNothing);
+      expect(find.text('Tempo Traveller'), findsNothing);
 
-      // Tap 'Completed' filter chip
+      // Tap 'Completed' filter chip -> exactly 2 completed bookings
       await tester.ensureVisible(
         find.byKey(const ValueKey('filter_chip_Completed')),
       );
@@ -73,31 +76,122 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Tourist Bus'), findsNothing);
+      expect(find.text('Scania Metrolink Executive'), findsNothing);
       expect(find.text('Tempo Van'), findsOneWidget);
+      expect(find.text('Tempo Traveller'), findsOneWidget);
+
+      // Switch back to Upcoming and All repeatedly -> no duplicate cards or mismatched status
+      await tester.tap(find.byKey(const ValueKey('filter_chip_Upcoming')));
+      await tester.pumpAndSettle();
+      expect(find.text('Tourist Bus'), findsOneWidget);
+      expect(find.text('Scania Metrolink Executive'), findsOneWidget);
+      expect(find.text('Tempo Van'), findsNothing);
 
       // Verify concierge help banner
       expect(find.text('Need help with a trip?'), findsOneWidget);
       expect(find.text('24/7 dedicated travel concierge'), findsOneWidget);
       expect(find.text('Chat'), findsOneWidget);
 
-      // Switch back to 'All' filter and tap 'Tourist Bus' to verify navigation to BookingDetailsScreen
+      // Switch back to 'All' filter and tap View Details on ALL FOUR bookings
       await tester.ensureVisible(find.byKey(const ValueKey('filter_chip_All')));
       await tester.tap(find.byKey(const ValueKey('filter_chip_All')));
       await tester.pumpAndSettle();
 
-      expect(find.text('Tourist Bus'), findsOneWidget);
-      await tester.tap(find.text('Tourist Bus'));
-      await tester.pumpAndSettle();
+      final listScrollable = find
+          .byWidgetPredicate(
+            (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+          )
+          .first;
 
-      expect(find.text('Booking Details'), findsOneWidget);
-      expect(find.text('Booking information'), findsOneWidget);
-      expect(find.text('TTB426873'), findsOneWidget);
-      expect(find.text('Fare Details'), findsOneWidget);
-      expect(find.text('Total Paid'), findsOneWidget);
-      expect(find.text('₹ 30,800'), findsOneWidget);
-      expect(find.text('Payment Information'), findsOneWidget);
-      expect(find.text('UPI786543218'), findsOneWidget);
-      expect(find.text('Download Invoice'), findsOneWidget);
+      const expectedBookings = <({
+        String title,
+        String id,
+        String date,
+        String route,
+        String totalPaid,
+        String txnId,
+        String otherTitle,
+        String otherId,
+      })>[
+        (
+          title: 'Tourist Bus',
+          id: 'TTB426873',
+          date: '12 Jan 2027',
+          route: 'Coimbatore → Ooty',
+          totalPaid: '₹ 30,800',
+          txnId: 'UPI786543218',
+          otherTitle: 'Tempo Van',
+          otherId: 'TTB427105',
+        ),
+        (
+          title: 'Scania Metrolink Executive',
+          id: 'TTB427105',
+          date: '28 Jan 2027',
+          route: 'Chennai → Kodaikanal',
+          totalPaid: '₹ 46,200',
+          txnId: 'CRD912405632',
+          otherTitle: 'Tourist Bus',
+          otherId: 'TTB426873',
+        ),
+        (
+          title: 'Tempo Van',
+          id: 'TTB425890',
+          date: '14 Oct 2026',
+          route: 'Coimbatore → Munnar',
+          totalPaid: '₹ 15,400',
+          txnId: 'UPI654209114',
+          otherTitle: 'Tourist Bus',
+          otherId: 'TTB426873',
+        ),
+        (
+          title: 'Tempo Traveller',
+          id: 'TTB424618',
+          date: '28 Sep 2026',
+          route: 'Madurai → Rameswaram',
+          totalPaid: '₹ 20,350',
+          txnId: 'NBK503817420',
+          otherTitle: 'Tempo Van',
+          otherId: 'TTB425890',
+        ),
+      ];
+
+      for (final b in expectedBookings) {
+        await tester.scrollUntilVisible(
+          find.text(b.title),
+          200,
+          scrollable: listScrollable,
+        );
+        await tester.pumpAndSettle();
+
+        final cardAncestor = find.ancestor(
+          of: find.text(b.title),
+          matching: find.byType(GestureDetector),
+        );
+        await tester.tap(
+          find
+              .descendant(
+                of: cardAncestor.first,
+                matching: find.text('View Details'),
+              )
+              .first,
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(BookingDetailsScreen), findsOneWidget);
+        expect(find.text('Booking Details'), findsOneWidget);
+        expect(find.text('Booking information'), findsOneWidget);
+        expect(find.text(b.title), findsOneWidget);
+        expect(find.text(b.id), findsOneWidget);
+        expect(find.text(b.date), findsNWidgets(2));
+        expect(find.text(b.route), findsNWidgets(2));
+        expect(find.text(b.totalPaid), findsOneWidget);
+        expect(find.text(b.txnId), findsOneWidget);
+        expect(find.text(b.otherTitle), findsNothing);
+        expect(find.text(b.otherId), findsNothing);
+
+        Navigator.of(tester.element(find.byType(BookingDetailsScreen))).pop();
+        await tester.pumpAndSettle();
+      }
     },
   );
 
@@ -214,8 +308,20 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Tap direct linked enquiry card -> full VehicleDetailsScreen fields
+      // Tap direct linked enquiry card -> opens BookingDetailsScreen with actual data; tapping vehicle card opens VehicleDetailsScreen
       await tester.tap(find.text('Eicher Enquiry Express'));
+      await tester.pumpAndSettle();
+      expect(find.byType(BookingDetailsScreen), findsOneWidget);
+      expect(find.text('BK-901'), findsOneWidget);
+      expect(find.text('Eicher Enquiry Express'), findsOneWidget);
+      expect(find.text('20 Dec 2026'), findsNWidgets(2));
+      expect(find.text('Madurai → Rameswaram'), findsNWidgets(2));
+      expect(find.text('TTB426873'), findsNothing);
+      expect(find.text('₹ 30,800'), findsNothing);
+
+      await tester.tap(
+        find.byKey(const ValueKey('booking_details_vehicle_card')),
+      );
       await tester.pumpAndSettle();
       expect(find.byType(VehicleDetailsScreen), findsOneWidget);
       expect(find.text('38 Seater'), findsOneWidget);
@@ -233,9 +339,19 @@ void main() {
 
       Navigator.of(tester.element(find.byType(VehicleDetailsScreen))).pop();
       await tester.pumpAndSettle();
+      Navigator.of(tester.element(find.byType(BookingDetailsScreen))).pop();
+      await tester.pumpAndSettle();
 
-      // Tap vehicleId-linked Demo Urbania card -> resolves Demo model cleanly
+      // Tap vehicleId-linked Demo Urbania card -> opens BookingDetailsScreen, then vehicle card resolves Demo model cleanly
       await tester.tap(find.text('Urbania Enquiry Trip'));
+      await tester.pumpAndSettle();
+      expect(find.byType(BookingDetailsScreen), findsOneWidget);
+      expect(find.text('BK-902'), findsOneWidget);
+      expect(find.text('Urbania Enquiry Trip'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('booking_details_vehicle_card')),
+      );
       await tester.pumpAndSettle();
       expect(find.byType(VehicleDetailsScreen), findsOneWidget);
       expect(find.text('Force Urbania 10 Seater'), findsOneWidget);
@@ -245,7 +361,7 @@ void main() {
   );
 
   testWidgets(
-    'MyEnquiryScreen preserves legacy VehicleDetailsScreen fallback for unlinked enquiry items',
+    'MyEnquiryScreen opens BookingDetailsScreen for unlinked items and preserves legacy VehicleDetailsScreen fallback from BookingDetails vehicle card',
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
@@ -258,6 +374,20 @@ void main() {
 
       final enquiryProvider = EnquiryProvider();
       addTearDown(enquiryProvider.dispose);
+      enquiryProvider.addBookingTrip(
+        const BookingTripItem(
+          id: 'BK-LEGACY',
+          title: 'Tempo Traveller',
+          status: 'Confirmed',
+          category: 'Upcoming',
+          route: 'Salem → Yercaud',
+          date: '30 Dec 2026',
+          seatCapacity: '12 Seats Available',
+          rating: 4.5,
+          imageAsset:
+              'Assets/traveller_module/home_assets/traveler_example_image_1.png',
+        ),
+      );
 
       await tester.pumpWidget(
         wrapWithProviders(
@@ -272,18 +402,16 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Scroll to legacy Tempo Traveller (BK-104, no vehicleId/vehicle) & tap
-      await tester.scrollUntilVisible(
-        find.text('Tempo Traveller'),
-        200,
-        scrollable: find
-            .byWidgetPredicate(
-              (w) =>
-                  w is Scrollable && w.axisDirection == AxisDirection.down,
-            )
-            .first,
+      await tester.tap(find.text('Salem → Yercaud'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(BookingDetailsScreen), findsOneWidget);
+      expect(find.text('BK-LEGACY'), findsOneWidget);
+      expect(find.text('Salem → Yercaud'), findsNWidgets(2));
+
+      await tester.tap(
+        find.byKey(const ValueKey('booking_details_vehicle_card')),
       );
-      await tester.tap(find.text('Tempo Traveller'));
       await tester.pumpAndSettle();
 
       expect(find.byType(VehicleDetailsScreen), findsOneWidget);

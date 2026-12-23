@@ -62,7 +62,7 @@ class TravellerHomeProvider extends ChangeNotifier {
         'Luggage Space',
         'Charging',
       ],
-      'isDemo': false,
+      'isDemo': true,
       'features': [
         {
           'icon': 'Assets/traveller_module/home_assets/ac_icone_1.png',
@@ -101,7 +101,7 @@ class TravellerHomeProvider extends ChangeNotifier {
         'Luggage Space',
         'Charging',
       ],
-      'isDemo': false,
+      'isDemo': true,
       'features': [
         {
           'icon': 'Assets/traveller_module/home_assets/ac_icone_1.png',
@@ -139,7 +139,7 @@ class TravellerHomeProvider extends ChangeNotifier {
         'Luggage Space',
         'Charging',
       ],
-      'isDemo': false,
+      'isDemo': true,
       'features': [
         {
           'icon': 'Assets/traveller_module/home_assets/ac_icone_1.png',
@@ -177,7 +177,7 @@ class TravellerHomeProvider extends ChangeNotifier {
         'Luggage Space',
         'Charging',
       ],
-      'isDemo': false,
+      'isDemo': true,
       'features': [
         {
           'icon': 'Assets/traveller_module/home_assets/ac_icone_1.png',
@@ -197,6 +197,7 @@ class TravellerHomeProvider extends ChangeNotifier {
         },
       ],
     },
+    DemoVehicleData.verifiedApprovedDummyVehicle,
     ...DemoVehicleData.vanAndUrbaniaVehicles,
   ];
 
@@ -217,7 +218,7 @@ class TravellerHomeProvider extends ChangeNotifier {
           'Assets/traveller_module/home_assets/vehicle_example_image_1 (1).png',
       'hasAc': true,
       'amenities': ['AC', 'Reclining', 'Music'],
-      'isDemo': false,
+      'isDemo': true,
       'tags': [
         {
           'icon': 'Assets/traveller_module/home_assets/seat_icon_1.png',
@@ -248,7 +249,7 @@ class TravellerHomeProvider extends ChangeNotifier {
           'Assets/traveller_module/home_assets/vehicle_example_image_2.png',
       'hasAc': true,
       'amenities': ['AC', 'Reclining', 'Charging'],
-      'isDemo': false,
+      'isDemo': true,
       'tags': [
         {
           'icon': 'Assets/traveller_module/home_assets/seat_icon_1.png',
@@ -279,7 +280,7 @@ class TravellerHomeProvider extends ChangeNotifier {
           'Assets/traveller_module/home_assets/vehicle_example_image_3.png',
       'hasAc': true,
       'amenities': ['AC', 'Reclining', 'Music'],
-      'isDemo': false,
+      'isDemo': true,
       'tags': [
         {
           'icon': 'Assets/traveller_module/home_assets/seat_icon_1.png',
@@ -297,6 +298,7 @@ class TravellerHomeProvider extends ChangeNotifier {
       'featureIcon': 'Assets/traveller_module/home_assets/music_icon_1.png',
       'feature': 'Audio & Mic System',
     },
+    DemoVehicleData.verifiedApprovedDummyVehicle,
     ...DemoVehicleData.vanAndUrbaniaVehicles,
   ];
 
@@ -314,11 +316,19 @@ class TravellerHomeProvider extends ChangeNotifier {
       _selectedCapacity != 'Any' ||
       (_selectedAmenities.isNotEmpty && !_selectedAmenities.contains('All')) ||
       _selectedFuelType != 'Any';
-  List<Map<String, dynamic>> get catalogVehicles => _catalogVehicles;
-  List<Map<String, dynamic>> get homeVehicles => _homeVehicles;
+  List<Map<String, dynamic>> get catalogVehicles => _catalogVehicles
+      .where(
+        (item) => CustomerVehicleModel.isCustomerDiscoverableMap(item),
+      )
+      .toList(growable: false);
+  List<Map<String, dynamic>> get homeVehicles => _homeVehicles
+      .where(
+        (item) => CustomerVehicleModel.isCustomerDiscoverableMap(item),
+      )
+      .toList(growable: false);
   List<CustomerVehicleModel> get homeVehicleModels =>
-      _homeVehicles.map(CustomerVehicleModel.fromMap).toList(growable: false);
-  List<CustomerVehicleModel> get catalogVehicleModels => _catalogVehicles
+      homeVehicles.map(CustomerVehicleModel.fromMap).toList(growable: false);
+  List<CustomerVehicleModel> get catalogVehicleModels => catalogVehicles
       .map(CustomerVehicleModel.fromMap)
       .toList(growable: false);
 
@@ -400,8 +410,8 @@ class TravellerHomeProvider extends ChangeNotifier {
         .toList(growable: false);
   }
 
-  /// Home "Where To Go" vehicles filtered by [_searchQuery] and any active
-  /// advanced filters using the shared filtering logic.
+  /// Home "Where To Go" vehicles filtered by visibility eligibility,
+  /// [_searchQuery], and any active advanced filters.
   List<Map<String, dynamic>> get filteredHomeVehicles => filterVehicles(
     _homeVehicles,
     query: _searchQuery,
@@ -423,7 +433,7 @@ class TravellerHomeProvider extends ChangeNotifier {
           .map(CustomerVehicleModel.fromMap)
           .toList(growable: false);
 
-  /// Returns vehicles matching [category] and any active advanced filters.
+  /// Returns vehicles matching [category], visibility eligibility, and active filters.
   List<Map<String, dynamic>> filterVehiclesByCategory(String? category) {
     return filterVehicles(
       _catalogVehicles,
@@ -439,13 +449,14 @@ class TravellerHomeProvider extends ChangeNotifier {
   }
 
   /// Resolves a known [CustomerVehicleModel] by exact `vehicle_id` / `id` from
-  /// Home or Catalog inventories without matching by free-text titles.
+  /// eligible Customer Home or Catalog inventories without matching pending,
+  /// rejected, or unverified entries.
   CustomerVehicleModel? findVehicleById(String? vehicleId) {
     final trimmed = (vehicleId ?? '').trim();
     if (trimmed.isEmpty) return null;
     for (final item in <Map<String, dynamic>>[
-      ..._catalogVehicles,
-      ..._homeVehicles,
+      ...catalogVehicles,
+      ...homeVehicles,
     ]) {
       final itemId = (item['vehicle_id'] ?? item['id'])?.toString().trim();
       if (itemId == trimmed) {
@@ -456,18 +467,26 @@ class TravellerHomeProvider extends ChangeNotifier {
   }
 
   /// Reusable filtering pipeline shared across Home vehicles and Vehicle
-  /// catalog records. Only inspects fields actually present on each record.
+  /// catalog records. Enforces approval/verification eligibility before matching
+  /// category, search text, and advanced filters.
   List<Map<String, dynamic>> filterVehicles(
     List<Map<String, dynamic>> source, {
     String? category,
     String? query,
     bool applyAdvancedFilters = false,
+    bool requireExplicitApproval = false,
   }) {
     final targetCategory = normalizeCategory(category);
     final normalizedQuery = query == null ? '' : normalizeSearchText(query);
 
     return source
         .where((item) {
+          if (!CustomerVehicleModel.isCustomerDiscoverableMap(
+            item,
+            requireExplicitApproval: requireExplicitApproval,
+          )) {
+            return false;
+          }
           if (targetCategory != null &&
               resolveVehicleCategory(item) != targetCategory) {
             return false;

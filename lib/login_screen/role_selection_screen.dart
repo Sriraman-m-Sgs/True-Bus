@@ -418,22 +418,28 @@ class _RoleSelectionDialogState extends State<RoleSelectionDialog>
     ScreenUtil.init(context);
     final authProvider = context.watch<AuthProvider>();
 
-    final cardContent = Container(
-      width: double.infinity,
-      constraints: BoxConstraints(maxWidth: (330).w),
-      padding: EdgeInsets.fromLTRB((22).w, (26).h, (22).w, (24).h),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular((24).r),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.18),
-            blurRadius: (20).r,
-            offset: Offset(0, (8).h),
-          ),
-        ],
+    final cardContent = ConstrainedBox(
+      constraints: BoxConstraints(
+        maxWidth: (350).w,
+        maxHeight: MediaQuery.sizeOf(context).height * 0.86,
       ),
-      child: Column(
+      child: Container(
+        width: double.infinity,
+        padding: EdgeInsets.fromLTRB((22).w, (26).h, (22).w, (24).h),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surface,
+          borderRadius: BorderRadius.circular((24).r),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.18),
+              blurRadius: (20).r,
+              offset: Offset(0, (8).h),
+            ),
+          ],
+        ),
+        child: SingleChildScrollView(
+          physics: const ClampingScrollPhysics(),
+          child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
@@ -557,8 +563,10 @@ class _RoleSelectionDialogState extends State<RoleSelectionDialog>
               );
             },
           ),
-        ],
+          ],
+        ),
       ),
+    ),
     );
 
     final animatedCardContent = SlideTransition(

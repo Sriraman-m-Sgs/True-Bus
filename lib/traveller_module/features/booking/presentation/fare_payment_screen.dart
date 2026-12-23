@@ -83,10 +83,11 @@ class _FarePaymentScreenState extends State<FarePaymentScreen> {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => PaymentScreen(
-          amount: '₹28,758',
+          amount: '₹28,750',
           vehicleTitle: widget.vehicleTitle,
           vehicleImage: widget.vehicleImage,
           vehicleSpecs: widget.vehicleSpecs,
+          tripPurpose: widget.tripPurpose ?? bookingProvider.selectedTripPurpose,
         ),
       ),
     );
@@ -1064,7 +1065,7 @@ class _FarePaymentScreenState extends State<FarePaymentScreen> {
               SizedBox(width: (5).w),
               Flexible(
                 child: Text(
-                  'Secure booking · Instant confirmation',
+                  'Demo request preview · Payment & server confirmation pending',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.poppins(

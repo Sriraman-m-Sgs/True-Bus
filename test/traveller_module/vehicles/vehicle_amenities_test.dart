@@ -50,16 +50,66 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // AC availability vs AC Facility Type distinction
-      expect(find.text('Available'), findsOneWidget);
+      // Customer Bus Information omits duplicate AC Facility row & hides empty AC Facility Type
+      expect(find.text('AC Facility'), findsNothing);
+      expect(find.text('Available'), findsNothing);
+      expect(find.text('AC Facility Type'), findsNothing);
       expect(find.text('Dual Chiller'), findsNothing);
       expect(find.text('(Dual Chiller)'), findsNothing);
 
-      // Verify exact canonical labels without invented aliases
+      // Top container shows only eligible chips among AC, TV, Wi-Fi, Reclining
+      final topWrap = find.byKey(const ValueKey('customer_top_amenities_wrap'));
+      expect(topWrap, findsOneWidget);
+      expect(
+        find.descendant(of: topWrap, matching: find.text('AC')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: topWrap, matching: find.text('TV')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: topWrap, matching: find.text('Wi-Fi')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: topWrap, matching: find.text('Reclining')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: topWrap, matching: find.text('Music')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: topWrap, matching: find.text('Charging')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: topWrap, matching: find.text('GPS Tracker')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: topWrap, matching: find.text('Ambient Mood Lights')),
+        findsNothing,
+      );
+
+      // Full Amenities grid retains all canonical + unknown amenities
+      final fullGrid = find.byKey(
+        const ValueKey('customer_full_amenities_grid'),
+      );
       for (final amenity in OwnerVehicleListingProvider.amenityOptions) {
-        expect(find.text(amenity), findsWidgets);
+        expect(
+          find.descendant(of: fullGrid, matching: find.text(amenity)),
+          findsOneWidget,
+        );
       }
-      expect(find.text('Ambient Mood Lights'), findsWidgets);
+      expect(
+        find.descendant(
+          of: fullGrid,
+          matching: find.text('Ambient Mood Lights'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Pushback Seats'), findsNothing);
       expect(find.text('LED TV Audio'), findsNothing);
       expect(find.text('Water Bottles'), findsNothing);
@@ -84,8 +134,18 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('No'), findsOneWidget);
+      expect(find.text('AC Facility'), findsNothing);
+      expect(find.text('AC Facility Type'), findsNothing);
+      expect(find.text('No'), findsNothing);
       expect(find.text('Available'), findsNothing);
+      expect(
+        find.descendant(of: topWrap, matching: find.text('Reclining')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: topWrap, matching: find.text('AC')),
+        findsNothing,
+      );
     },
   );
 
@@ -122,8 +182,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('AC Facility'), findsOneWidget);
-      expect(find.text('Available'), findsOneWidget);
+      expect(find.text('AC Facility'), findsNothing);
+      expect(find.text('Available'), findsNothing);
       expect(find.text('AC Facility Type'), findsOneWidget);
       expect(find.text('Dual Chiller'), findsOneWidget);
       // Spec & overview show Luggage Space once per section; Amenities grid must not show 'Luggage'
@@ -153,9 +213,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('No'), findsOneWidget);
+      expect(find.text('AC Facility'), findsNothing);
+      expect(find.text('AC Facility Type'), findsNothing);
       expect(find.text('Available'), findsNothing);
       expect(find.text('Dual Chiller'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('customer_top_amenities_wrap')),
+        findsNothing,
+      );
       expect(find.text('No amenities listed'), findsOneWidget);
     },
   );
@@ -280,8 +345,8 @@ void main() {
         findsOneWidget,
       );
 
-      expect(find.text('AC Facility'), findsOneWidget);
-      expect(find.text('Available'), findsOneWidget);
+      expect(find.text('AC Facility'), findsNothing);
+      expect(find.text('Available'), findsNothing);
       expect(find.text('AC Facility Type'), findsOneWidget);
       expect(find.text('Single Chiller'), findsOneWidget);
       expect(find.text('Luggage Space'), findsWidgets);
@@ -411,6 +476,96 @@ void main() {
       expect(find.text('Charging'), findsWidgets);
       expect(find.text('Massage Seats'), findsWidgets);
       expect(find.byIcon(Icons.check_circle_outline), findsWidgets);
+
+      // 5. Custom Other AC Facility Type renders when AC selected, hides when AC absent, and hides empty top container when none of the 4 eligible amenities are present
+      final customOtherAcVehicle = CustomerVehicleModel(
+        vehicleName: 'Climate Custom Coach',
+        vehicleType: 'Luxury Bus',
+        category: 'Bus',
+        hasAc: true,
+        acFacilityType: 'Roof Mounted Climate Control',
+        luggageSpace: 'Yes',
+        amenities: const ['AC', 'Wi-Fi', 'Music', 'Charging'],
+        exteriorPhoto: 'Assets/traveller_module/images/bus_example_1.png',
+      );
+      await tester.pumpWidget(
+        wrapWithProviders(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: VehicleDetailsScreen(vehicle: customOtherAcVehicle),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final topWrap = find.byKey(const ValueKey('customer_top_amenities_wrap'));
+      expect(topWrap, findsOneWidget);
+      expect(
+        find.descendant(of: topWrap, matching: find.text('AC')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: topWrap, matching: find.text('Wi-Fi')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: topWrap, matching: find.text('TV')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: topWrap, matching: find.text('Reclining')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: topWrap, matching: find.text('Music')),
+        findsNothing,
+      );
+      expect(find.text('AC Facility'), findsNothing);
+      expect(find.text('AC Facility Type'), findsOneWidget);
+      expect(find.text('Roof Mounted Climate Control'), findsOneWidget);
+      expect(find.text('Luggage Space'), findsOneWidget);
+      expect(find.text('Yes'), findsOneWidget);
+
+      final nonTopAmenitiesVehicle = CustomerVehicleModel(
+        vehicleName: 'Essential Coach',
+        vehicleType: 'Luxury Bus',
+        category: 'Bus',
+        hasAc: false,
+        acFacilityType: 'Single Chiller',
+        luggageSpace: 'No',
+        amenities: const ['Music', 'Charging', 'GPS Tracker'],
+        exteriorPhoto: 'Assets/traveller_module/images/bus_example_1.png',
+      );
+      await tester.pumpWidget(
+        wrapWithProviders(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: VehicleDetailsScreen(vehicle: nonTopAmenitiesVehicle),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(topWrap, findsNothing);
+      expect(find.text('AC Facility'), findsNothing);
+      expect(find.text('AC Facility Type'), findsNothing);
+      expect(find.text('Single Chiller'), findsNothing);
+      expect(find.text('No'), findsOneWidget);
+      final fullGrid = find.byKey(
+        const ValueKey('customer_full_amenities_grid'),
+      );
+      expect(
+        find.descendant(of: fullGrid, matching: find.text('Music')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: fullGrid, matching: find.text('Charging')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: fullGrid, matching: find.text('GPS Tracker')),
+        findsOneWidget,
+      );
     },
   );
 }

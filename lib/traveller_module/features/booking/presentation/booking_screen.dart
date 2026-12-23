@@ -4,11 +4,14 @@ import 'package:provider/provider.dart';
 import 'package:true_travels/features/common/validation/form_validation_helper.dart';
 import 'package:true_travels/traveller_module/features/booking/presentation/contact_details_screen.dart';
 import 'package:true_travels/traveller_module/features/booking/providers/booking_provider.dart';
+import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
 import 'package:true_travels/utils/app_theme.dart';
 import 'package:true_travels/utils/screen_util.dart';
 
 class BookingScreen extends StatefulWidget {
   final VoidCallback? onBack;
+  final String? vehicleId;
+  final CustomerVehicleModel? vehicle;
   final String? vehicleTitle;
   final String? vehicleImage;
   final String? vehicleSpecs;
@@ -16,6 +19,8 @@ class BookingScreen extends StatefulWidget {
   const BookingScreen({
     super.key,
     this.onBack,
+    this.vehicleId,
+    this.vehicle,
     this.vehicleTitle,
     this.vehicleImage,
     this.vehicleSpecs,
@@ -57,6 +62,8 @@ class _BookingScreenState extends State<BookingScreen> {
       final bookingProvider = context.read<BookingProvider>();
       bookingProvider.clearTripValidation();
       bookingProvider.setVehicleDetails(
+            vehicleId: widget.vehicleId,
+            vehicle: widget.vehicle,
             title: widget.vehicleTitle,
             image: widget.vehicleImage,
             specs: widget.vehicleSpecs,
@@ -224,6 +231,8 @@ class _BookingScreenState extends State<BookingScreen> {
   void _onSaveAndNext() {
     final bookingProvider = context.read<BookingProvider>();
     final isValid = bookingProvider.validateAndSaveTripDetails(
+      vehicleId: widget.vehicleId,
+      vehicle: widget.vehicle,
       vehicleTitle: widget.vehicleTitle,
       vehicleImage: widget.vehicleImage,
       vehicleSpecs: widget.vehicleSpecs,
@@ -292,12 +301,17 @@ class _BookingScreenState extends State<BookingScreen> {
 
             // Scrollable Content
             Expanded(
-              child: SingleChildScrollView(
-                physics: const BouncingScrollPhysics(),
-                padding: EdgeInsets.symmetric(
-                  horizontal: (16).w,
-                  vertical: (12).h,
-                ),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: ScreenUtil.maxContentWidth,
+                  ),
+                  child: SingleChildScrollView(
+                    physics: const BouncingScrollPhysics(),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: (16).w,
+                      vertical: (12).h,
+                    ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -331,6 +345,8 @@ class _BookingScreenState extends State<BookingScreen> {
 
                     SizedBox(height: (16).h),
                   ],
+                ),
+              ),
                 ),
               ),
             ),
@@ -514,12 +530,16 @@ class _BookingScreenState extends State<BookingScreen> {
                           ),
                         ),
                         SizedBox(width: (4).w),
-                        Text(
-                          'Verified Owner',
-                          style: GoogleFonts.poppins(
-                            fontSize: (10.5).sp,
-                            fontWeight: FontWeight.w600,
-                            color: greenVerified,
+                        Flexible(
+                          child: Text(
+                            'Verified Owner',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.poppins(
+                              fontSize: (10.5).sp,
+                              fontWeight: FontWeight.w600,
+                              color: greenVerified,
+                            ),
                           ),
                         ),
                       ],

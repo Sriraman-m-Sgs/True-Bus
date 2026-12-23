@@ -18,27 +18,32 @@ class ScreenUtil {
     final Size size = MediaQuery.sizeOf(context);
     _screenWidth = size.width;
     _screenHeight = size.height;
-    _scaleW = _screenWidth / designWidth;
-    _scaleH = _screenHeight / designHeight;
+    _scaleW = (_screenWidth / designWidth).clamp(0.85, 1.35);
+    _scaleH = (_screenHeight / designHeight).clamp(0.80, 1.28);
     _initialized = true;
   }
 
   static double get screenWidth => _screenWidth;
   static double get screenHeight => _screenHeight;
   static bool get isInitialized => _initialized;
+  static bool get isTablet => _screenWidth >= 600.0;
+  static bool get isLandscape => _screenWidth > _screenHeight;
+  static double get maxContentWidth =>
+      _screenWidth >= 720.0 ? 680.0 : _screenWidth;
 
-  /// Scale width proportionally
+  /// Scale width proportionally with safe landscape/tablet bounds
   static double w(double width) => width * _scaleW;
 
-  /// Scale height proportionally
+  /// Scale height proportionally with safe landscape/short-screen bounds
   static double h(double height) => height * _scaleH;
 
   /// Scale font size smoothly with clamp to avoid extremes
   static double sp(double fontSize) =>
-      fontSize * _scaleW.clamp(0.85, 1.25);
+      fontSize * (_screenWidth / designWidth).clamp(0.85, 1.25);
 
   /// Radius scaling
-  static double r(double radius) => radius * _scaleW.clamp(0.85, 1.25);
+  static double r(double radius) =>
+      radius * (_screenWidth / designWidth).clamp(0.85, 1.25);
 }
 
 /// Concise extension getters for responsive numbers

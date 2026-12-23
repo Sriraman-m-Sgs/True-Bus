@@ -76,8 +76,12 @@ void main() {
     final enquiryProvider = EnquiryProvider();
     addTearDown(enquiryProvider.dispose);
     expect(enquiryProvider.countAll, 4);
+    expect(enquiryProvider.countUpcoming, 2);
+    expect(enquiryProvider.countCompleted, 2);
+    enquiryProvider.setSelectedTab('Upcoming');
+    expect(enquiryProvider.filteredTrips.length, 2);
     enquiryProvider.setSelectedTab('Completed');
-    expect(enquiryProvider.filteredTrips.length, 1);
+    expect(enquiryProvider.filteredTrips.length, 2);
 
     final bookingProvider = BookingProvider();
     addTearDown(bookingProvider.dispose);

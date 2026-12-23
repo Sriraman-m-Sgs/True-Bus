@@ -172,6 +172,97 @@ class DemoVehicleData {
     });
   }
 
+  /// One standalone verified dummy vehicle simulating a listing already
+  /// reviewed and approved by the Customer Support team in the database.
+  /// Contains only public vehicle presentation data and verified status
+  /// (never private RC, Insurance, or Fitness filenames/paths).
+  static final Map<String, dynamic> verifiedApprovedDummyVehicle =
+      Map<String, dynamic>.unmodifiable({
+        'vehicle_id': 'verified_bus_scania_01',
+        'title': 'Scania Metrolink Executive',
+        'vehicleName': 'Scania Metrolink Executive',
+        'category': 'Bus',
+        'ownerVehicleType': 'Luxury Bus',
+        'regNumber': 'TN 38 TB 4590',
+        'seatingCapacity': 45,
+        'mfgYear': 2025,
+        'seatingConfiguration': 'Seater',
+        'seatingLayout': '2+2',
+        'fuelType': 'Diesel',
+        'luggageSpace': 'Yes',
+        'hasAc': true,
+        'acFacilityType': 'Dual Chiller',
+        'exteriorPhoto': 'Assets/traveller_module/images/bus_example_1.png',
+        'interiorPhoto': 'Assets/traveller_module/images/bus_example_2.png',
+        'additionalPhotos': const <String>[
+          'Assets/traveller_module/images/bus_example_3.png',
+          'Assets/traveller_module/images/bus_example_4.png',
+        ],
+        'image': 'Assets/traveller_module/images/bus_example_1.png',
+        'amenities': const <String>[
+          'AC',
+          'Reclining',
+          'Music',
+          'TV',
+          'Wi-Fi',
+          'Charging',
+          'GPS Tracker',
+          'First Aid Box',
+          'Water Bottle Holder',
+          'Reading Light',
+          'Fire Extinguisher',
+        ],
+        'serviceAreas': const <String>[
+          'Coimbatore',
+          'Ooty',
+          'Madurai',
+          'Chennai',
+          'Bangalore',
+          'Salem',
+          'Erode',
+          'Tiruppur',
+        ],
+        'tripTypes': const <String>[
+          'One Way',
+          'Round Trip',
+          'Local Trip',
+          'Outstation',
+        ],
+        'status': 'approved',
+        'approvalStatus': 'approved',
+        'verification_status': 'verified',
+        'verification_badge': 'Verified Documents',
+        'isDocumentsVerified': true,
+        'rcVerified': true,
+        'insuranceVerified': true,
+        'fitnessVerified': true,
+        'isDemo': false,
+        'rating': '4.8',
+        'reviews': '(128 reviews)',
+        'featureIcon': _wifiIcon,
+        'feature': 'Dual Chiller · 45 Seater Executive Coach',
+        'description':
+            'Executive Scania coach with verified compliance documents, Dual Chiller AC, spacious luggage bay, and statewide highway service.',
+        'subtitle':
+            'Approved Scania coach with Dual Chiller AC and verified compliance...',
+        'tags': List<Map<String, String>>.unmodifiable([
+          {'icon': _seatIcon, 'label': '45 Seater'},
+          {'icon': _acIcon, 'label': 'AC'},
+          {'icon': _seatIcon, 'label': 'Reclining'},
+          {'icon': _wifiIcon, 'label': 'Wi-Fi'},
+        ]),
+        'features': List<Map<String, String>>.unmodifiable([
+          {'icon': _acIcon, 'name': 'AC'},
+          {'icon': _seatIcon, 'name': 'Reclining'},
+          {'icon': _luggageIcon, 'name': 'Luggage Space'},
+          {'icon': _chargingIcon, 'name': 'Charging'},
+        ]),
+      });
+
+  /// Typed [CustomerVehicleModel] view of [verifiedApprovedDummyVehicle].
+  static CustomerVehicleModel get verifiedApprovedDummyVehicleModel =>
+      CustomerVehicleModel.fromMap(verifiedApprovedDummyVehicle);
+
   /// Typed [CustomerVehicleModel] view of [vanAndUrbaniaVehicles].
   static List<CustomerVehicleModel> get vanAndUrbaniaModels =>
       List<CustomerVehicleModel>.unmodifiable(

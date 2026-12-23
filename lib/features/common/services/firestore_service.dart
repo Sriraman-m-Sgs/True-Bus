@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
 
 /// Data Model for Vehicles in Tamil Nadu
@@ -11,8 +12,8 @@ class VehicleModel {
   final List<String> tripTypes;
   final List<String> amenities;
   final String indicativeRate;
-  final String status; // 'draft' | 'under_review' | 'approved' | 'paused'
-  final String verificationBadge; // 'Verified Documents' | 'Under Review'
+  final String status; // 'draft' | 'under_review' | 'approved' | 'rejected' | 'paused'
+  final String verificationBadge; // 'Verified Documents' | 'Verification Pending' | 'Under Review' | 'Rejected'
   final String imageUrl;
   final int createdAt;
 
@@ -180,9 +181,74 @@ class FirestoreService {
     );
   }
 
+  static List<VehicleModel>? _ownerVehiclesCache;
+  static List<EnquiryModel>? _ownerEnquiriesCache;
+  static final StreamController<List<VehicleModel>> _ownerVehiclesController =
+      StreamController<List<VehicleModel>>.broadcast();
+  static final StreamController<List<EnquiryModel>> _ownerEnquiriesController =
+      StreamController<List<EnquiryModel>>.broadcast();
+
+  static List<VehicleModel> _ensureOwnerVehiclesCache() {
+    return _ownerVehiclesCache ??= List<VehicleModel>.from(
+      _getSampleOwnerVehicles(currentUserId),
+    );
+  }
+
+  static List<EnquiryModel> _ensureOwnerEnquiriesCache() {
+    return _ownerEnquiriesCache ??= List<EnquiryModel>.from(
+      _getSampleOwnerIncomingEnquiries(currentUserId),
+    );
+  }
+
+  static void resetMockState() {
+    _ownerVehiclesCache = null;
+    _ownerEnquiriesCache = null;
+  }
+
   /// Stream of owner's vehicles
-  static Stream<List<VehicleModel>> getOwnerVehiclesStream() {
-    return Stream.value(_getSampleOwnerVehicles(currentUserId));
+  static Stream<List<VehicleModel>> getOwnerVehiclesStream() async* {
+    yield List<VehicleModel>.unmodifiable(_ensureOwnerVehiclesCache());
+    yield* _ownerVehiclesController.stream;
+  }
+
+  /// Synchronously records a newly submitted Owner vehicle into the local
+  /// Owner fleet cache with `'under_review'` status and `'Verification Pending'`
+  /// badge. Customer Support must manually approve the vehicle in the backend
+  /// database before it becomes visible to customers.
+  static VehicleModel addSubmittedOwnerListing({
+    required String name,
+    required String category,
+    required int capacity,
+    required List<String> serviceDistricts,
+    required List<String> tripTypes,
+    required List<String> amenities,
+    String indicativeRate = 'Pending Quote',
+    String? imageUrl,
+  }) {
+    final list = _ensureOwnerVehiclesCache();
+    final trimmedImage = (imageUrl ?? '').trim();
+    final newVehicle = VehicleModel(
+      id: 'veh_owner_${DateTime.now().millisecondsSinceEpoch % 100000}',
+      ownerId: currentUserId,
+      name: name.trim(),
+      category: category.trim(),
+      capacity: capacity,
+      serviceDistricts: List<String>.unmodifiable(serviceDistricts),
+      tripTypes: List<String>.unmodifiable(tripTypes),
+      amenities: List<String>.unmodifiable(amenities),
+      indicativeRate: indicativeRate.trim().isEmpty
+          ? 'Pending Quote'
+          : indicativeRate.trim(),
+      status: 'under_review',
+      verificationBadge: 'Verification Pending',
+      imageUrl: trimmedImage.isNotEmpty
+          ? trimmedImage
+          : 'Assets/loginscreen_Assets/onbording_image_2.png',
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    list.insert(0, newVehicle);
+    _ownerVehiclesController.add(List<VehicleModel>.unmodifiable(list));
+    return newVehicle;
   }
 
   /// Create new vehicle listing
@@ -194,15 +260,81 @@ class FirestoreService {
     required List<String> tripTypes,
     required List<String> amenities,
     required String indicativeRate,
+    String? imageUrl,
   }) async {
-    // Local in-memory mock completion
+    // Local in-memory mock completion (backend API pending)
     await Future.delayed(const Duration(milliseconds: 200));
+    addSubmittedOwnerListing(
+      name: name,
+      category: category,
+      capacity: capacity,
+      serviceDistricts: serviceDistricts,
+      tripTypes: tripTypes,
+      amenities: amenities,
+      indicativeRate: indicativeRate,
+      imageUrl: imageUrl,
+    );
   }
 
-  /// Toggle vehicle active / paused status
+  /// Update an existing vehicle listing locally in mock state (backend API pending)
+  static Future<void> updateVehicleListing({
+    required String vehicleId,
+    required String name,
+    required String category,
+    required int capacity,
+    required List<String> serviceDistricts,
+    required List<String> tripTypes,
+    required List<String> amenities,
+    required String indicativeRate,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 120));
+    final list = _ensureOwnerVehiclesCache();
+    final idx = list.indexWhere((v) => v.id == vehicleId);
+    if (idx == -1) return;
+    final old = list[idx];
+    list[idx] = VehicleModel(
+      id: old.id,
+      ownerId: old.ownerId,
+      name: name.trim(),
+      category: category.trim(),
+      capacity: capacity,
+      serviceDistricts: List<String>.unmodifiable(serviceDistricts),
+      tripTypes: List<String>.unmodifiable(tripTypes),
+      amenities: List<String>.unmodifiable(amenities),
+      indicativeRate: indicativeRate.trim(),
+      status: old.status,
+      verificationBadge: old.verificationBadge,
+      imageUrl: old.imageUrl,
+      createdAt: old.createdAt,
+    );
+    _ownerVehiclesController.add(List<VehicleModel>.unmodifiable(list));
+  }
+
+  /// Toggle vehicle active / paused status locally in mock state
   static Future<void> toggleVehicleStatus(
       String vehicleId, String currentStatus) async {
     await Future.delayed(const Duration(milliseconds: 100));
+    final list = _ensureOwnerVehiclesCache();
+    final idx = list.indexWhere((v) => v.id == vehicleId);
+    if (idx == -1) return;
+    final old = list[idx];
+    final nextStatus = currentStatus == 'paused' ? 'approved' : 'paused';
+    list[idx] = VehicleModel(
+      id: old.id,
+      ownerId: old.ownerId,
+      name: old.name,
+      category: old.category,
+      capacity: old.capacity,
+      serviceDistricts: old.serviceDistricts,
+      tripTypes: old.tripTypes,
+      amenities: old.amenities,
+      indicativeRate: old.indicativeRate,
+      status: nextStatus,
+      verificationBadge: old.verificationBadge,
+      imageUrl: old.imageUrl,
+      createdAt: old.createdAt,
+    );
+    _ownerVehiclesController.add(List<VehicleModel>.unmodifiable(list));
   }
 
   // -------------------------------------------------------------
@@ -215,8 +347,9 @@ class FirestoreService {
   }
 
   /// Stream of incoming enquiries for the owner
-  static Stream<List<EnquiryModel>> getOwnerIncomingEnquiriesStream() {
-    return Stream.value(_getSampleOwnerIncomingEnquiries(currentUserId));
+  static Stream<List<EnquiryModel>> getOwnerIncomingEnquiriesStream() async* {
+    yield List<EnquiryModel>.unmodifiable(_ensureOwnerEnquiriesCache());
+    yield* _ownerEnquiriesController.stream;
   }
 
   /// Send a new enquiry from traveller to vehicle owner
@@ -238,6 +371,29 @@ class FirestoreService {
   static Future<void> updateEnquiryStatus(
       String enquiryId, String newStatus) async {
     await Future.delayed(const Duration(milliseconds: 100));
+    final list = _ensureOwnerEnquiriesCache();
+    final idx = list.indexWhere((e) => e.id == enquiryId);
+    if (idx == -1) return;
+    final old = list[idx];
+    list[idx] = EnquiryModel(
+      id: old.id,
+      vehicleId: old.vehicleId,
+      vehicleName: old.vehicleName,
+      travellerId: old.travellerId,
+      travellerName: old.travellerName,
+      travellerPhone: old.travellerPhone,
+      ownerId: old.ownerId,
+      pickupLocation: old.pickupLocation,
+      destination: old.destination,
+      tripDate: old.tripDate,
+      passengerCount: old.passengerCount,
+      tripType: old.tripType,
+      message: old.message,
+      status: newStatus,
+      createdAt: old.createdAt,
+      vehicle: old.vehicle,
+    );
+    _ownerEnquiriesController.add(List<EnquiryModel>.unmodifiable(list));
   }
 
   // -------------------------------------------------------------
@@ -320,23 +476,25 @@ class FirestoreService {
         tripTypes: ['Local', 'Outstation'],
         amenities: ['Air Suspension', 'Comfort Seats', 'Audio System'],
         indicativeRate: '₹34/km (Confirm quote with owner)',
-        status: 'approved',
-        verificationBadge: 'Under Review',
+        status: 'under_review',
+        verificationBadge: 'Verification Pending',
         imageUrl: 'Assets/loginscreen_Assets/onbording_image_1.png',
         createdAt: 1729940000,
       ),
     ];
 
     return list.where((v) {
+      // Customer discovery must only expose admin-approved & document-verified vehicles.
+      if (v.status != 'approved' ||
+          v.verificationBadge != 'Verified Documents') {
+        return false;
+      }
       if (category != null && category != 'All' && v.category != category) {
         return false;
       }
       if (district != null &&
           district != 'All Districts' &&
           !v.serviceDistricts.contains(district)) {
-        return false;
-      }
-      if (verifiedOnly && v.verificationBadge != 'Verified Documents') {
         return false;
       }
       return true;
@@ -371,7 +529,7 @@ class FirestoreService {
         amenities: const ['Dual AC', 'Pushback Seats'],
         indicativeRate: '₹16/km',
         status: 'under_review',
-        verificationBadge: 'Under Review',
+        verificationBadge: 'Verification Pending',
         imageUrl: 'Assets/loginscreen_Assets/onbording_image_3.png',
         createdAt: 1729920000,
       ),

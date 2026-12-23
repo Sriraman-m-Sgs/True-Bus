@@ -3,9 +3,16 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:true_travels/features/common/validation/form_validation_helper.dart';
+import 'package:true_travels/traveller_module/features/booking/presentation/booking_details_screen.dart';
 import 'package:true_travels/traveller_module/features/booking/presentation/booking_screen.dart';
 import 'package:true_travels/traveller_module/features/booking/presentation/contact_details_screen.dart';
+import 'package:true_travels/traveller_module/features/booking/presentation/payment_screen.dart';
 import 'package:true_travels/traveller_module/features/booking/providers/booking_provider.dart';
+import 'package:true_travels/traveller_module/features/enquiries/presentation/my_enquiry_screen.dart';
+import 'package:true_travels/traveller_module/features/enquiries/providers/enquiry_provider.dart';
+import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
+import 'package:true_travels/traveller_module/features/vehicles/presentation/vehicle_details_screen.dart';
+import 'package:true_travels/utils/app_theme.dart';
 import 'package:true_travels/utils/screen_util.dart';
 import '../../helpers/test_helpers.dart';
 
@@ -486,6 +493,146 @@ void main() {
       await tester.pumpAndSettle();
       expect(uiProvider.contactInvalidFields, isEmpty);
       expect(find.text('Fare & payment'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Phase 4 Journey 4: VehicleDetails -> Book Now -> Contact -> Payment records BookingTripItem in EnquiryProvider with duplicate-tap guard and opens linked VehicleDetails',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      FlutterSecureStorage.setMockInitialValues({});
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        FlutterSecureStorage.setMockInitialValues({});
+      });
+
+      final bookingVehicle = CustomerVehicleModel(
+        vehicleId: 'phase4_book_01',
+        vehicleName: 'Scania Tour Express',
+        vehicleType: 'Luxury Bus',
+        category: 'Bus',
+        regNumber: 'TN 38 P4 2026',
+        seatingCapacity: 42,
+        mfgYear: 2025,
+        luggageSpace: 'Yes',
+        fuelType: 'Diesel',
+        seatingConfiguration: 'Seater',
+        seatingLayout: '2+2',
+        hasAc: true,
+        acFacilityType: 'Dual Chiller',
+        amenities: const ['AC', 'Reclining', 'GPS Tracker'],
+        exteriorPhoto: 'Assets/traveller_module/images/bus_example_1.png',
+        serviceAreas: const ['Coimbatore', 'Ooty'],
+        tripTypes: const ['Round Trip'],
+        rating: '4.9',
+      );
+
+      await tester.pumpWidget(
+        wrapWithProviders(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: VehicleDetailsScreen(vehicle: bookingVehicle),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Book Now'));
+      await tester.pumpAndSettle();
+      expect(find.byType(BookingScreen), findsOneWidget);
+
+      final ctx = tester.element(find.byType(BookingScreen));
+      final bookingProvider = Provider.of<BookingProvider>(ctx, listen: false);
+      final enquiryProvider = Provider.of<EnquiryProvider>(ctx, listen: false);
+      expect(bookingProvider.vehicleId, 'phase4_book_01');
+      expect(bookingProvider.vehicle?.acFacilityType, 'Dual Chiller');
+
+      final initialTripCount = enquiryProvider.countAll;
+
+      // Complete trip configuration (including Customer Trip Purpose separate from vehicle Trip Types)
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Enter pickup location'),
+        'Coimbatore',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Where are you travelling to?'),
+        'Kodaikanal',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'e.g. 40'),
+        '36',
+      );
+      bookingProvider.setDepartureDate(DateTime(2026, 12, 26));
+      bookingProvider.setReturnDate(DateTime(2026, 12, 28));
+      bookingProvider.setPickupTime(const TimeOfDay(hour: 7, minute: 30));
+      bookingProvider.setTripPurpose('Corporate Team');
+      await tester.pumpAndSettle();
+
+      // Vehicle-level Trip Types remain untouched by Customer Trip Purpose selection
+      expect(bookingVehicle.tripTypes, const ['Round Trip']);
+
+      await tester.ensureVisible(find.text('Save and Next'));
+      await tester.tap(find.text('Save and Next'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ContactDetailsScreen), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('contact_name_input')),
+        'Arun Kumar',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('contact_phone_input')),
+        '9876543210',
+      );
+      await tester.tap(find.text('Confirm Booking'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Fare & payment'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Confirm Booking'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PaymentScreen), findsOneWidget);
+
+      // Tap payment option -> duplicate tap is guarded, local booking recorded once
+      await tester.tap(find.text('Pay by any UPI App'));
+      await tester.tap(find.text('Pay by any UPI App'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Booking Confirmed!'), findsOneWidget);
+      expect(
+        find.textContaining('pending backend integration'),
+        findsOneWidget,
+      );
+      expect(enquiryProvider.countAll, initialTripCount + 1);
+      final addedTrip = enquiryProvider.trips.first;
+      expect(addedTrip.vehicleId, 'phase4_book_01');
+      expect(addedTrip.title, 'Scania Tour Express');
+      expect(addedTrip.route, 'Coimbatore → Kodaikanal');
+      expect(addedTrip.vehicle?.acFacilityType, 'Dual Chiller');
+
+      // Open MyEnquiry -> Back to Home (My Booking tab) -> tap newly recorded card -> opens BookingDetails -> tap vehicle card -> opens full VehicleDetails
+      await tester.tap(find.text('Back to Home'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MyEnquiryScreen), findsOneWidget);
+      expect(find.text('Scania Tour Express'), findsOneWidget);
+      expect(find.text('Coimbatore → Kodaikanal'), findsOneWidget);
+
+      await tester.tap(find.text('Scania Tour Express'));
+      await tester.pumpAndSettle();
+      expect(find.byType(BookingDetailsScreen), findsOneWidget);
+      expect(find.text('Booking Details'), findsOneWidget);
+      expect(find.text('Scania Tour Express'), findsOneWidget);
+      expect(find.text('Corporate Team'), findsOneWidget);
+      expect(find.text('TTB426873'), findsNothing);
+
+      await tester.tap(
+        find.byKey(const ValueKey('booking_details_vehicle_card')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(VehicleDetailsScreen), findsOneWidget);
+      expect(find.text('Dual Chiller'), findsOneWidget);
+      expect(find.text('TN 38 P4 2026'), findsWidgets);
     },
   );
 }

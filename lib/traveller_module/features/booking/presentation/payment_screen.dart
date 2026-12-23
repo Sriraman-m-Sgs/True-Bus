@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:true_travels/traveller_module/features/booking/providers/booking_provider.dart';
+import 'package:true_travels/traveller_module/features/enquiries/providers/enquiry_provider.dart';
 import 'package:true_travels/traveller_module/home_screen/home_screen.dart';
 import 'package:true_travels/utils/screen_util.dart';
 
@@ -10,13 +11,15 @@ class PaymentScreen extends StatefulWidget {
   final String? vehicleTitle;
   final String? vehicleImage;
   final String? vehicleSpecs;
+  final String? tripPurpose;
 
   const PaymentScreen({
     super.key,
-    this.amount = '₹28,758',
+    this.amount = '₹28,750',
     this.vehicleTitle,
     this.vehicleImage,
     this.vehicleSpecs,
+    this.tripPurpose,
   });
 
   @override
@@ -31,6 +34,29 @@ class _PaymentScreenState extends State<PaymentScreen> {
   static const Color greenVerified = Color(0xFF007D56);
 
   BookingProvider? _bookingProvider;
+  bool _isProcessingPayment = false;
+
+  static const List<String> _monthNames = <String>[
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
+  static String _formatBookingDate(DateTime? date) {
+    final target = date ?? DateTime.now();
+    final dd = target.day.toString().padLeft(2, '0');
+    final mm = _monthNames[(target.month - 1).clamp(0, 11)];
+    return '$dd $mm ${target.year}';
+  }
 
   @override
   void initState() {
@@ -54,7 +80,64 @@ class _PaymentScreenState extends State<PaymentScreen> {
   }
 
   void _handlePaymentSelection(String method) {
-    context.read<BookingProvider>().selectPaymentMethod(method);
+    if (_isProcessingPayment) return;
+    _isProcessingPayment = true;
+    final bookingProvider = context.read<BookingProvider>();
+    bookingProvider.selectPaymentMethod(method);
+
+    EnquiryProvider? enquiryProvider;
+    try {
+      enquiryProvider = Provider.of<EnquiryProvider>(context, listen: false);
+    } on ProviderNotFoundException {
+      enquiryProvider = null;
+    }
+
+    if (enquiryProvider != null) {
+      final vehicleModel = bookingProvider.vehicle;
+      final String resolvedTitle =
+          (bookingProvider.vehicleTitle ?? widget.vehicleTitle ?? '').trim();
+      final String title = resolvedTitle.isNotEmpty
+          ? resolvedTitle
+          : (vehicleModel?.vehicleName.isNotEmpty == true
+              ? vehicleModel!.vehicleName
+              : 'Tourist Bus');
+      final String pickup = bookingProvider.pickupLocation.trim();
+      final String destination = bookingProvider.destinationLocation.trim();
+      final String route = (pickup.isNotEmpty && destination.isNotEmpty)
+          ? '$pickup → $destination'
+          : 'Custom Route';
+      final String passengers = bookingProvider.passengerCount.trim();
+      final String seatCapacity = passengers.isNotEmpty
+          ? '$passengers Passengers'
+          : (bookingProvider.vehicleSpecs ?? widget.vehicleSpecs ?? 'Group Trip');
+      final String imageAsset = vehicleModel?.primaryPhoto ??
+          bookingProvider.vehicleImage ??
+          widget.vehicleImage ??
+          'Assets/traveller_module/home_assets/bus_example_image_1.png';
+      final double parsedRating =
+          double.tryParse(vehicleModel?.rating ?? '') ?? 4.5;
+      final String rawPurpose =
+          (widget.tripPurpose ?? bookingProvider.selectedTripPurpose ?? '')
+              .trim();
+
+      enquiryProvider.addBookingTrip(
+        BookingTripItem(
+          id: 'BK-${DateTime.now().millisecondsSinceEpoch % 100000}',
+          title: title,
+          status: 'Confirmed',
+          category: 'Upcoming',
+          route: route,
+          date: _formatBookingDate(bookingProvider.departureDate),
+          seatCapacity: seatCapacity,
+          rating: parsedRating,
+          imageAsset: imageAsset,
+          vehicleId: bookingProvider.vehicleId ?? vehicleModel?.vehicleId,
+          vehicle: vehicleModel,
+          tripPurpose: rawPurpose.isNotEmpty ? rawPurpose : null,
+        ),
+      );
+    }
+
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Theme.of(context).colorScheme.surface,
@@ -94,7 +177,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                 ),
                 SizedBox(height: (6).h),
                 Text(
-                  'Payment of ${widget.amount} via $method was successful. We have sent the confirmation to your mobile number.',
+                  'Demo booking of ${widget.amount} via $method is saved locally in My Bookings. Live payment & server sync are pending backend integration.',
                   textAlign: TextAlign.center,
                   style: GoogleFonts.poppins(
                     fontSize: (12).sp,
@@ -138,7 +221,11 @@ class _PaymentScreenState extends State<PaymentScreen> {
           ),
         );
       },
-    );
+    ).whenComplete(() {
+      if (mounted) {
+        _isProcessingPayment = false;
+      }
+    });
   }
 
   @override
@@ -495,7 +582,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Secure & Safe Payment',
+                    'Demo Payment Preview',
                     style: GoogleFonts.poppins(
                       fontSize: (13.5).sp,
                       fontWeight: FontWeight.w700,
@@ -504,7 +591,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
                   ),
                   SizedBox(height: (2).h),
                   Text(
-                    'Your payment is protected with industry-standard security.',
+                    'Demo payment preview only. Live payment processing and verification await backend integration.',
                     style: GoogleFonts.poppins(
                       fontSize: (10.5).sp,
                       color: bodyTextColor,
@@ -561,7 +648,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
               ),
               Expanded(
                 child: Text(
-                  'Bookings once confirmed cannot be cancelled or refunded as per the booking policy.',
+                  'Demo mode only: selecting a payment method records a local booking preview in My Bookings without charging or server sync.',
                   style: GoogleFonts.poppins(
                     fontSize: (11).sp,
                     color: mutedTextColor,
