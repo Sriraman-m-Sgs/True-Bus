@@ -3,18 +3,26 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:true_travels/features/common/validation/form_validation_helper.dart';
 import 'package:true_travels/owner_module/bookings/presentation/owner_bookings_screen.dart';
+import 'package:true_travels/owner_module/listing/config/owner_listing_dropdown_config.dart';
+import 'package:true_travels/owner_module/listing/models/bus_list_models.dart';
+import 'package:true_travels/owner_module/listing/providers/owner_vehicle_listing_provider.dart';
 import 'package:true_travels/owner_module/slots/providers/owner_slot_provider.dart';
 import 'package:true_travels/utils/app_theme.dart';
 import 'package:true_travels/utils/screen_util.dart';
 
-/// Manage Slots Screen matching Figma "Android Large - 24"
-/// Allows vehicle owners to configure date/time availability slots for their fleet.
+/// Allows vehicle owners to view their registered API 2516 vehicles and
+/// configure local date/time slot previews.
+///
+/// Dedicated Slot Retrieval / Save APIs are not yet available on the backend,
+/// so configured slot entries remain local to the active session.
 class OwnerManageSlotsScreen extends StatefulWidget {
   final VoidCallback? onBack;
+  final String? initialVehicleId;
 
   const OwnerManageSlotsScreen({
     super.key,
     this.onBack,
+    this.initialVehicleId,
   });
 
   @override
@@ -32,6 +40,111 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
   Set<String> _invalidSlotFields = <String>{};
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _loadFleetAndDropdowns();
+    });
+  }
+
+  Future<void> _loadFleetAndDropdowns({bool forceRefresh = false}) async {
+    OwnerVehicleListingProvider? listingProvider;
+    OwnerSlotProvider? slotProvider;
+    try {
+      listingProvider = context.read<OwnerVehicleListingProvider>();
+      slotProvider = context.read<OwnerSlotProvider>();
+    } catch (_) {
+      return;
+    }
+
+    await listingProvider.loadDropdownMasterList(forceRefresh: forceRefresh);
+    if (!mounted) return;
+    if (forceRefresh ||
+        (listingProvider.myBuses.isEmpty && !listingProvider.isMyBusesLoading)) {
+      await listingProvider.fetchMyBuses();
+    }
+    if (!mounted) return;
+    slotProvider.syncVehicles(
+      listingProvider.myBuses,
+      preferredVehicleId: widget.initialVehicleId,
+    );
+  }
+
+  String _busDisplayTitle(BusSummaryItem bus) {
+    final number = bus.busNumber.trim();
+    final name = bus.busName.trim();
+    if (number.isNotEmpty && name.isNotEmpty) {
+      return '$number · $name';
+    }
+    if (number.isNotEmpty) return number;
+    if (name.isNotEmpty) return name;
+    return 'Bus #${bus.id}';
+  }
+
+  String _busShortSpecs(BusSummaryItem bus) {
+    final parts = <String>[];
+    final category = bus.resolvedCategoryLabel.trim();
+    if (category.isNotEmpty) {
+      parts.add(category);
+    }
+    if (bus.seats != null && bus.seats! > 0) {
+      parts.add('${bus.seats} Seater');
+    }
+    final city = bus.city.trim();
+    if (city.isNotEmpty) {
+      parts.add(city);
+    }
+    return parts.isEmpty ? 'Owner Vehicle' : parts.join(' · ');
+  }
+
+  Widget _buildBusPhotoWidget(String? imageUrl, {double iconSize = 26}) {
+    final trimmed = imageUrl?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      return Icon(
+        Icons.directions_bus_rounded,
+        color: subText,
+        size: iconSize.sp,
+      );
+    }
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return Image.network(
+        trimmed,
+        fit: BoxFit.cover,
+        errorBuilder: (context, error, stackTrace) => Icon(
+          Icons.directions_bus_rounded,
+          color: subText,
+          size: iconSize.sp,
+        ),
+      );
+    }
+    return Image.asset(
+      trimmed,
+      fit: BoxFit.cover,
+      errorBuilder: (context, error, stackTrace) => Icon(
+        Icons.directions_bus_rounded,
+        color: subText,
+        size: iconSize.sp,
+      ),
+    );
+  }
+
+  static bool _matchesSlotVehicleCategory(
+    String vehicleType,
+    String selectedCategory,
+  ) {
+    if (selectedCategory == 'All') return true;
+    final v = vehicleType.trim().toLowerCase();
+    final c = selectedCategory.trim().toLowerCase();
+    if (v == c) return true;
+    if ((c == 'tourist bus' || c == 'luxury coach') &&
+        (v == 'tourist bus' || v == 'luxury coach')) {
+      return true;
+    }
+    return v.contains(c) || c.contains(v);
+  }
+
+  @override
   void dispose() {
     _noteController.dispose();
     super.dispose();
@@ -39,30 +152,18 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
 
   void _applyTimeSlotsToDateSlots() {
     final slotProvider = context.read<OwnerSlotProvider>();
-    final Set<String> nextInvalid = <String>{};
-    String? errorMsg;
-
-    if (slotProvider.toDate.isBefore(slotProvider.fromDate)) {
-      nextInvalid.add('to_date');
-      errorMsg ??= 'To Date must be on or after From Date.';
-    }
-    final startMinutes =
-        slotProvider.startTime.hour * 60 + slotProvider.startTime.minute;
-    final endMinutes =
-        slotProvider.endTime.hour * 60 + slotProvider.endTime.minute;
-    if (endMinutes <= startMinutes) {
-      nextInvalid.add('end_time');
-      errorMsg ??= 'End Time must be later than Start Time.';
-    }
+    final validation = slotProvider.validateTimeSlots(
+      requireSelectedVehicle: true,
+    );
 
     setState(() {
-      _invalidSlotFields = nextInvalid;
+      _invalidSlotFields = validation.invalidFields;
     });
-    if (nextInvalid.isNotEmpty) {
+    if (!validation.success) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            errorMsg!,
+            validation.message,
             style: GoogleFonts.poppins(fontWeight: FontWeight.w500),
           ),
           backgroundColor: FormValidationHelper.errorBorderColor,
@@ -195,23 +296,62 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
   // ===========================================================================
   List<Widget> _buildDateSlotsContent() {
     final slotProvider = context.watch<OwnerSlotProvider>();
+    final listingProvider = context.watch<OwnerVehicleListingProvider>();
+    final buses = listingProvider.myBuses;
+    if (buses.length != slotProvider.vehicles.length ||
+        (buses.isNotEmpty && slotProvider.selectedVehicle == null)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          context.read<OwnerSlotProvider>().syncVehicles(
+                buses,
+                preferredVehicleId: widget.initialVehicleId,
+              );
+        }
+      });
+    }
+
     final vehicleStatus = slotProvider.vehicleStatus;
     final vehicleSlotDetails = slotProvider.vehicleSlotDetails;
     final currentMonth = slotProvider.currentMonth;
     final selectedDay = slotProvider.selectedDay;
-
-    final displayedVehicles = slotProvider.vehicles.where((v) {
-      final reg = v['regNumber'] as String;
-      return reg == 'TN 38 AB 4567' ||
-          reg == 'TN 37 CD 7788' ||
-          (vehicleSlotDetails[reg]?.isNotEmpty ?? false);
-    }).toList(growable: false);
+    final displayedVehicles = slotProvider.vehicles;
     final activeCount = displayedVehicles.length;
 
     return [
       // Calendar Card
       _buildCalendarCard(),
-      SizedBox(height: (26).h),
+      SizedBox(height: (16).h),
+
+      // Local-only session preview notice
+      Container(
+        padding: EdgeInsets.symmetric(horizontal: (12).w, vertical: (9).h),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF0F9FF),
+          borderRadius: BorderRadius.circular((12).r),
+          border: Border.all(color: const Color(0xFFBAE6FD), width: 1.0),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.info_outline_rounded,
+              size: (16).sp,
+              color: const Color(0xFF0284C7),
+            ),
+            SizedBox(width: (8).w),
+            Expanded(
+              child: Text(
+                'Slots are previewed locally in this session until backend Slot Save APIs are enabled.',
+                style: GoogleFonts.poppins(
+                  fontSize: (10.5).sp,
+                  fontWeight: FontWeight.w500,
+                  color: const Color(0xFF0369A1),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      SizedBox(height: (18).h),
 
       // Vehicles Header with Active Pill Badge
       Row(
@@ -237,7 +377,7 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
               borderRadius: BorderRadius.circular((10).r),
             ),
             child: Text(
-              '$activeCount Active',
+              '$activeCount Listed',
               style: GoogleFonts.poppins(
                 fontSize: (9.5).sp,
                 fontWeight: FontWeight.w600,
@@ -249,34 +389,108 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
       ),
       SizedBox(height: (16).h),
 
-      for (int i = 0; i < displayedVehicles.length; i++) ...[
-        if (i > 0) SizedBox(height: (16).h),
-        Builder(
-          builder: (context) {
-            final v = displayedVehicles[i];
-            final reg = v['regNumber'] as String;
-            final defaultStatus = reg == 'TN 37 CD 7788'
-                ? 'Partial Slots'
-                : 'Slots Added';
-            final status = vehicleStatus[reg] ?? defaultStatus;
-            final dotColor = status == 'Blocked'
-                ? const Color(0xFFEF4444)
-                : (status == 'Partial Slots'
-                    ? const Color(0xFFEAB308)
-                    : const Color(0xFF22C55E));
-            return _buildVehicleSlotCard(
-              regNumber: reg,
-              vehicleSpecs: v['shortSpecs'] as String,
-              statusText: status,
-              dotColor: dotColor,
-              statusColor: const Color(0xFF0284C7),
-              statusBgColor: const Color(0xFFE0F2FE),
-              imageAsset: v['image'] as String,
-              slotDetails: vehicleSlotDetails[reg],
-            );
-          },
-        ),
-      ],
+      if (listingProvider.isMyBusesLoading && displayedVehicles.isEmpty)
+        Padding(
+          padding: EdgeInsets.symmetric(vertical: (24).h),
+          child: const Center(
+            child: CircularProgressIndicator(color: cyanBrand),
+          ),
+        )
+      else if (listingProvider.myBusesError != null &&
+          displayedVehicles.isEmpty)
+        Container(
+          width: double.infinity,
+          padding: EdgeInsets.all((16).w),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFEF2F2),
+            borderRadius: BorderRadius.circular((14).r),
+            border: Border.all(color: const Color(0xFFFECACA), width: 1.0),
+          ),
+          child: Column(
+            children: [
+              Text(
+                listingProvider.myBusesError!,
+                textAlign: TextAlign.center,
+                style: GoogleFonts.poppins(
+                  fontSize: (12).sp,
+                  fontWeight: FontWeight.w500,
+                  color: const Color(0xFF991B1B),
+                ),
+              ),
+              SizedBox(height: (10).h),
+              TextButton.icon(
+                key: const ValueKey('slots_fleet_retry_button'),
+                onPressed: () => _loadFleetAndDropdowns(forceRefresh: true),
+                icon: const Icon(Icons.refresh_rounded, color: cyanBrand),
+                label: Text(
+                  'Retry',
+                  style: GoogleFonts.poppins(
+                    fontSize: (12).sp,
+                    fontWeight: FontWeight.w600,
+                    color: cyanBrand,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        )
+      else if (displayedVehicles.isEmpty)
+        Container(
+          width: double.infinity,
+          padding: EdgeInsets.all((18).w),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular((14).r),
+            border: Border.all(color: cardBorder, width: 1.0),
+          ),
+          child: Text(
+            'No vehicles registered under your account yet.',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.poppins(
+              fontSize: (12).sp,
+              fontWeight: FontWeight.w500,
+              color: subText,
+            ),
+          ),
+        )
+      else
+        for (int i = 0; i < displayedVehicles.length; i++) ...[
+          if (i > 0) SizedBox(height: (16).h),
+          Builder(
+            builder: (context) {
+              final bus = displayedVehicles[i];
+              final status =
+                  vehicleStatus[bus.id] ?? bus.resolvedStatusLabel;
+              final normalizedStatus = status.toLowerCase();
+              final Color dotColor;
+              if (normalizedStatus.contains('block') ||
+                  normalizedStatus.contains('pause')) {
+                dotColor = const Color(0xFFEF4444);
+              } else if (normalizedStatus.contains('partial') ||
+                  normalizedStatus.contains('maintenance')) {
+                dotColor = const Color(0xFFEAB308);
+              } else {
+                dotColor = const Color(0xFF22C55E);
+              }
+              return GestureDetector(
+                onTap: () {
+                  slotProvider.setSelectedVehicleId(bus.id);
+                },
+                child: _buildVehicleSlotCard(
+                  regNumber: _busDisplayTitle(bus),
+                  vehicleSpecs: _busShortSpecs(bus),
+                  statusText: status,
+                  dotColor: dotColor,
+                  statusColor: const Color(0xFF0284C7),
+                  statusBgColor: const Color(0xFFE0F2FE),
+                  imageUrl: bus.coverPhotoUrl,
+                  slotDetails: vehicleSlotDetails[bus.id],
+                  isSelected: slotProvider.selectedVehicleId == bus.id,
+                ),
+              );
+            },
+          ),
+        ],
       SizedBox(height: (26).h),
 
       // Button 1: "+ Add / Edit Slots"
@@ -291,9 +505,11 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
               borderRadius: BorderRadius.circular((14).r),
             ),
           ),
-          onPressed: () {
-            _showSelectVehicleModal(isFromAddEdit: true);
-          },
+          onPressed: displayedVehicles.isEmpty
+              ? null
+              : () {
+                  _showSelectVehicleModal(isFromAddEdit: true);
+                },
           icon: Icon(
             Icons.add_circle_outline_rounded,
             color: Colors.white,
@@ -342,19 +558,21 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
               borderRadius: BorderRadius.circular((14).r),
             ),
           ),
-          onPressed: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  'Slots saved successfully for ${OwnerSlotProvider.monthNames[currentMonth.month - 1]} $selectedDay, ${currentMonth.year}!',
-                  style: GoogleFonts.poppins(fontWeight: FontWeight.w500),
-                ),
-                backgroundColor: const Color(0xFF059669),
-                behavior: SnackBarBehavior.floating,
-                duration: const Duration(seconds: 2),
-              ),
-            );
-          },
+          onPressed: displayedVehicles.isEmpty
+              ? null
+              : () {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        'Slots saved locally for preview (${OwnerSlotProvider.monthNames[currentMonth.month - 1]} $selectedDay, ${currentMonth.year}).',
+                        style: GoogleFonts.poppins(fontWeight: FontWeight.w500),
+                      ),
+                      backgroundColor: const Color(0xFF059669),
+                      behavior: SnackBarBehavior.floating,
+                      duration: const Duration(seconds: 2),
+                    ),
+                  );
+                },
           child: Text(
             'Save Slots',
             style: GoogleFonts.poppins(
@@ -376,14 +594,67 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
   // ===========================================================================
   List<Widget> _buildTimeSlotsContent() {
     final slotProvider = context.watch<OwnerSlotProvider>();
+    final listingProvider = context.watch<OwnerVehicleListingProvider>();
     final vehicles = slotProvider.vehicles;
-    final selectedVehicleIndex = slotProvider.selectedVehicleIndex;
+    final selectedBus = slotProvider.selectedVehicle;
     final fromDate = slotProvider.fromDate;
     final toDate = slotProvider.toDate;
     final availabilityIndex = slotProvider.availabilityIndex;
     final startTime = slotProvider.startTime;
     final endTime = slotProvider.endTime;
     final selectedTripType = slotProvider.selectedTripType;
+
+    if (selectedBus == null) {
+      return [
+        Container(
+          width: double.infinity,
+          padding: EdgeInsets.all((18).w),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular((16).r),
+            border: Border.all(color: cardBorder, width: 1.0),
+          ),
+          child: Column(
+            children: [
+              Icon(
+                Icons.directions_bus_outlined,
+                size: (30).sp,
+                color: subText,
+              ),
+              SizedBox(height: (8).h),
+              Text(
+                listingProvider.isMyBusesLoading
+                    ? 'Loading your vehicles...'
+                    : (listingProvider.myBusesError ??
+                        'No vehicles registered under your account yet.'),
+                textAlign: TextAlign.center,
+                style: GoogleFonts.poppins(
+                  fontSize: (12).sp,
+                  fontWeight: FontWeight.w500,
+                  color: subText,
+                ),
+              ),
+              if (listingProvider.myBusesError != null) ...[
+                SizedBox(height: (8).h),
+                TextButton.icon(
+                  onPressed: () => _loadFleetAndDropdowns(forceRefresh: true),
+                  icon: const Icon(Icons.refresh_rounded, color: cyanBrand),
+                  label: Text(
+                    'Retry',
+                    style: GoogleFonts.poppins(
+                      fontSize: (12).sp,
+                      fontWeight: FontWeight.w600,
+                      color: cyanBrand,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        SizedBox(height: (120).h),
+      ];
+    }
 
     return [
       // 1. Vehicle Selector Card (Selected vehicle with "Switch ▾")
@@ -410,10 +681,7 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular((8).r),
-                child: Image.asset(
-                  vehicles[selectedVehicleIndex]['image']! as String,
-                  fit: BoxFit.contain,
-                ),
+                child: _buildBusPhotoWidget(selectedBus.coverPhotoUrl),
               ),
             ),
             SizedBox(width: (12).w),
@@ -424,7 +692,9 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    vehicles[selectedVehicleIndex]['regNumber']! as String,
+                    _busDisplayTitle(selectedBus),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.poppins(
                       fontSize: (13).sp,
                       fontWeight: FontWeight.w700,
@@ -433,8 +703,9 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
                   ),
                   SizedBox(height: (2).h),
                   Text(
-                    (vehicles[selectedVehicleIndex]['shortSpecs'] ??
-                        vehicles[selectedVehicleIndex]['specs']) as String,
+                    _busShortSpecs(selectedBus),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.poppins(
                       fontSize: (10.5).sp,
                       fontWeight: FontWeight.w400,
@@ -445,44 +716,45 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
               ),
             ),
 
-            // Switch pill button
-            GestureDetector(
-              onTap: _showVehicleSwitcher,
-              child: Container(
-                padding: EdgeInsets.symmetric(horizontal: (10).w, vertical: (5).h),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular((14).r),
-                  border: Border.all(color: const Color(0xFFCBD5E1), width: 1.0),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.03),
-                      blurRadius: (4).r,
-                      offset: Offset(0, (1).h),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Switch',
-                      style: GoogleFonts.poppins(
-                        fontSize: (11).sp,
-                        fontWeight: FontWeight.w600,
+            if (vehicles.length > 1)
+              // Switch pill button
+              GestureDetector(
+                onTap: _showVehicleSwitcher,
+                child: Container(
+                  padding: EdgeInsets.symmetric(horizontal: (10).w, vertical: (5).h),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular((14).r),
+                    border: Border.all(color: const Color(0xFFCBD5E1), width: 1.0),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.03),
+                        blurRadius: (4).r,
+                        offset: Offset(0, (1).h),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Switch',
+                        style: GoogleFonts.poppins(
+                          fontSize: (11).sp,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF007A8A),
+                        ),
+                      ),
+                      SizedBox(width: (2).w),
+                      Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: (16).sp,
                         color: const Color(0xFF007A8A),
                       ),
-                    ),
-                    SizedBox(width: (2).w),
-                    Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      size: (16).sp,
-                      color: const Color(0xFF007A8A),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
           ],
         ),
       ),
@@ -527,11 +799,15 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
                 GestureDetector(
                   onTap: _pickFromDate,
                   child: Container(
+                    key: const ValueKey('slots_from_date_container'),
                     padding: EdgeInsets.symmetric(horizontal: (12).w, vertical: (10).h),
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular((12).r),
-                      border: Border.all(color: cardBorder, width: 1.0),
+                      border: FormValidationHelper.containerBorder(
+                        hasError: _invalidSlotFields.contains('from_date'),
+                        normalColor: cardBorder,
+                      ),
                     ),
                     child: Row(
                       children: [
@@ -903,13 +1179,14 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
             child: GestureDetector(
               onTap: _pickStartTime,
               child: Container(
+                key: const ValueKey('slots_start_time_container'),
                 padding: EdgeInsets.symmetric(horizontal: (12).w, vertical: (8).h),
                 decoration: BoxDecoration(
                   color: const Color(0xFFF0F7FF),
                   borderRadius: BorderRadius.circular((12).r),
-                  border: Border.all(
-                    color: const Color(0xFFBAE6FD).withValues(alpha: 0.6),
-                    width: 1.0,
+                  border: FormValidationHelper.containerBorder(
+                    hasError: _invalidSlotFields.contains('start_time'),
+                    normalColor: const Color(0xFFBAE6FD).withValues(alpha: 0.6),
                   ),
                 ),
                 child: Column(
@@ -1188,9 +1465,10 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
   void _showSelectVehicleModal({bool isFromAddEdit = false}) {
     final slotProvider = context.read<OwnerSlotProvider>();
     final vehicles = slotProvider.vehicles;
-    int tempSelectedIndex = slotProvider.selectedVehicleIndex;
+    String? tempSelectedId = slotProvider.selectedVehicleId ??
+        (vehicles.isNotEmpty ? vehicles.first.id : null);
     String searchQuery = '';
-    String selectedCategory = 'All'; // 'All', 'Tempo Traveller', 'Mini Bus', 'Luxury Coach'
+    String selectedCategory = 'All';
     final TextEditingController searchController = TextEditingController();
 
     showModalBottomSheet(
@@ -1200,19 +1478,22 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
       builder: (ctx) {
         return StatefulBuilder(
           builder: (context, setModalState) {
-            // Filter vehicles by category and search query
-            final filteredVehicles = vehicles.where((v) {
-              final reg = (v['regNumber'] as String).toLowerCase();
-              final specs = (v['specs'] as String).toLowerCase();
-              final type = v['type'] as String;
+            final filteredVehicles = vehicles.where((bus) {
+              final reg = bus.busNumber.toLowerCase();
+              final name = bus.busName.toLowerCase();
+              final specs = _busShortSpecs(bus).toLowerCase();
+              final type = bus.resolvedCategoryLabel;
               final query = searchQuery.toLowerCase().trim();
 
               final matchesQuery = query.isEmpty ||
                   reg.contains(query) ||
+                  name.contains(query) ||
                   specs.contains(query);
 
-              final matchesCategory = selectedCategory == 'All' ||
-                  type == selectedCategory;
+              final matchesCategory = _matchesSlotVehicleCategory(
+                type,
+                selectedCategory,
+              );
 
               return matchesQuery && matchesCategory;
             }).toList();
@@ -1257,34 +1538,44 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
                   // Header Row: "Select Vehicle", "4 Units" pill, and "✕" close button
                   Row(
                     children: [
-                      Text(
-                        'Select Vehicle',
-                        style: GoogleFonts.poppins(
-                          fontSize: (16.5).sp,
-                          fontWeight: FontWeight.w700,
-                          color: darkText,
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                'Select Vehicle',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.poppins(
+                                  fontSize: (16.5).sp,
+                                  fontWeight: FontWeight.w700,
+                                  color: darkText,
+                                ),
+                              ),
+                            ),
+                            SizedBox(width: (8).w),
+                            Container(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: (8).w,
+                                vertical: (2.5).h,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFE0F2FE),
+                                borderRadius: BorderRadius.circular((10).r),
+                              ),
+                              child: Text(
+                                '${vehicles.length} Units',
+                                style: GoogleFonts.poppins(
+                                  fontSize: (10).sp,
+                                  fontWeight: FontWeight.w600,
+                                  color: const Color(0xFF0284C7),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       SizedBox(width: (8).w),
-                      Container(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: (8).w,
-                          vertical: (2.5).h,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFE0F2FE),
-                          borderRadius: BorderRadius.circular((10).r),
-                        ),
-                        child: Text(
-                          '${vehicles.length} Units',
-                          style: GoogleFonts.poppins(
-                            fontSize: (10).sp,
-                            fontWeight: FontWeight.w600,
-                            color: const Color(0xFF0284C7),
-                          ),
-                        ),
-                      ),
-                      const Spacer(),
                       GestureDetector(
                         onTap: () => Navigator.of(context).pop(),
                         child: Container(
@@ -1371,37 +1662,86 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
                   ),
                   SizedBox(height: (12).h),
 
-                  // Category Filter Chips
-                  SizedBox(
-                    height: (32).h,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      children: [
-                        _buildFilterPill(
-                          label: 'All 4',
-                          isSelected: selectedCategory == 'All',
-                          onTap: () => setModalState(() => selectedCategory = 'All'),
-                        ),
-                        SizedBox(width: (8).w),
-                        _buildFilterPill(
-                          label: 'Tempo Traveller 2',
-                          isSelected: selectedCategory == 'Tempo Traveller',
-                          onTap: () => setModalState(() => selectedCategory = 'Tempo Traveller'),
-                        ),
-                        SizedBox(width: (8).w),
-                        _buildFilterPill(
-                          label: 'Mini Bus 1',
-                          isSelected: selectedCategory == 'Mini Bus',
-                          onTap: () => setModalState(() => selectedCategory = 'Mini Bus'),
-                        ),
-                        SizedBox(width: (8).w),
-                        _buildFilterPill(
-                          label: 'Luxury Coach 1',
-                          isSelected: selectedCategory == 'Luxury Coach',
-                          onTap: () => setModalState(() => selectedCategory = 'Luxury Coach'),
-                        ),
-                      ],
-                    ),
+                  // Category Filter Chips (API 2508 list 899 + UI 'All')
+                  Builder(
+                    builder: (innerCtx) {
+                      OwnerVehicleListingProvider? listingProvider;
+                      try {
+                        listingProvider = Provider.of<OwnerVehicleListingProvider>(
+                          innerCtx,
+                          listen: true,
+                        );
+                      } catch (_) {}
+                      final categoryOptions =
+                          OwnerListingDropdownConfig.vehicleCategoryOptions;
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (listingProvider?.dropdownError != null &&
+                              !OwnerListingDropdownConfig.hasRemoteOptions)
+                            Padding(
+                              padding: EdgeInsets.only(bottom: (6).h),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      listingProvider!.dropdownError!,
+                                      style: GoogleFonts.poppins(
+                                        fontSize: (10).sp,
+                                        color: const Color(0xFF991B1B),
+                                      ),
+                                    ),
+                                  ),
+                                  TextButton(
+                                    key: const ValueKey(
+                                      'slots_category_retry_button',
+                                    ),
+                                    onPressed: () => listingProvider!
+                                        .loadDropdownMasterList(
+                                      forceRefresh: true,
+                                    ),
+                                    child: Text(
+                                      'Retry',
+                                      style: GoogleFonts.poppins(
+                                        fontSize: (10.5).sp,
+                                        fontWeight: FontWeight.w700,
+                                        color: cyanBrand,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          SizedBox(
+                            height: (32).h,
+                            child: ListView(
+                              scrollDirection: Axis.horizontal,
+                              children: [
+                                _buildFilterPill(
+                                  label: 'All ${vehicles.length}',
+                                  isSelected: selectedCategory == 'All',
+                                  onTap: () => setModalState(
+                                    () => selectedCategory = 'All',
+                                  ),
+                                ),
+                                for (final categoryLabel in categoryOptions) ...[
+                                  SizedBox(width: (8).w),
+                                  _buildFilterPill(
+                                    label:
+                                        '$categoryLabel ${vehicles.where((bus) => _matchesSlotVehicleCategory(bus.resolvedCategoryLabel, categoryLabel)).length}',
+                                    isSelected:
+                                        selectedCategory == categoryLabel,
+                                    onTap: () => setModalState(
+                                      () => selectedCategory = categoryLabel,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
                   SizedBox(height: (14).h),
 
@@ -1410,7 +1750,9 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
                     child: filteredVehicles.isEmpty
                         ? Center(
                             child: Text(
-                              'No vehicles match your search.',
+                              vehicles.isEmpty
+                                  ? 'No vehicles registered under your account yet.'
+                                  : 'No vehicles match your search.',
                               style: GoogleFonts.poppins(
                                 fontSize: (12).sp,
                                 color: subText,
@@ -1421,14 +1763,22 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
                             itemCount: filteredVehicles.length,
                             separatorBuilder: (context, index) => SizedBox(height: (10).h),
                             itemBuilder: (context, index) {
-                              final v = filteredVehicles[index];
-                              final originalIndex = vehicles.indexOf(v);
-                              final isSelected = originalIndex == tempSelectedIndex;
+                              final bus = filteredVehicles[index];
+                              final isSelected = bus.id == tempSelectedId;
+                              final statusLabel =
+                                  slotProvider.vehicleStatus[bus.id] ??
+                                      bus.resolvedStatusLabel;
+                              final isPausedOrBlocked = statusLabel
+                                      .toLowerCase()
+                                      .contains('pause') ||
+                                  statusLabel
+                                      .toLowerCase()
+                                      .contains('block');
 
                               return GestureDetector(
                                 onTap: () {
                                   setModalState(() {
-                                    tempSelectedIndex = originalIndex;
+                                    tempSelectedId = bus.id;
                                   });
                                 },
                                 child: Container(
@@ -1468,38 +1818,41 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
                                             fit: StackFit.expand,
                                             children: [
                                               Padding(
-                                                padding: EdgeInsets.only(bottom: (12).h),
-                                                child: Image.asset(
-                                                  v['image'] as String,
-                                                  fit: BoxFit.contain,
-                                                  errorBuilder: (context, error, stackTrace) => Icon(
-                                                    Icons.directions_bus_rounded,
-                                                    color: subText,
-                                                    size: (24).sp,
-                                                  ),
+                                                padding: EdgeInsets.only(
+                                                  bottom: (bus.seats != null &&
+                                                          bus.seats! > 0)
+                                                      ? (12).h
+                                                      : 0,
+                                                ),
+                                                child: _buildBusPhotoWidget(
+                                                  bus.coverPhotoUrl,
+                                                  iconSize: 24,
                                                 ),
                                               ),
-                                              Positioned(
-                                                bottom: 0,
-                                                left: 0,
-                                                right: 0,
-                                                child: Container(
-                                                  height: (14).h,
-                                                  alignment: Alignment.center,
-                                                  decoration: BoxDecoration(
-                                                    color: const Color(0xFF0F172A).withValues(alpha: 0.75),
-                                                  ),
-                                                  child: Text(
-                                                    v['seats'] as String,
-                                                    style: GoogleFonts.poppins(
-                                                      fontSize: (8).sp,
-                                                      fontWeight: FontWeight.w700,
-                                                      color: Colors.white,
-                                                      letterSpacing: 0.3,
+                                              if (bus.seats != null &&
+                                                  bus.seats! > 0)
+                                                Positioned(
+                                                  bottom: 0,
+                                                  left: 0,
+                                                  right: 0,
+                                                  child: Container(
+                                                    height: (14).h,
+                                                    alignment: Alignment.center,
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(0xFF0F172A)
+                                                          .withValues(alpha: 0.75),
+                                                    ),
+                                                    child: Text(
+                                                      '${bus.seats} SEATS',
+                                                      style: GoogleFonts.poppins(
+                                                        fontSize: (8).sp,
+                                                        fontWeight: FontWeight.w700,
+                                                        color: Colors.white,
+                                                        letterSpacing: 0.3,
+                                                      ),
                                                     ),
                                                   ),
                                                 ),
-                                              ),
                                             ],
                                           ),
                                         ),
@@ -1515,7 +1868,7 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
                                               children: [
                                                 Flexible(
                                                   child: Text(
-                                                    v['regNumber'] as String,
+                                                    _busDisplayTitle(bus),
                                                     style: GoogleFonts.poppins(
                                                       fontSize: (12.5).sp,
                                                       fontWeight: FontWeight.w700,
@@ -1525,7 +1878,8 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
                                                     overflow: TextOverflow.ellipsis,
                                                   ),
                                                 ),
-                                                if (v['isVerified'] == true) ...[
+                                                if (bus.hasExplicitVerificationStatus &&
+                                                    bus.isVerified == true) ...[
                                                   SizedBox(width: (4).w),
                                                   Icon(
                                                     Icons.verified_rounded,
@@ -1537,7 +1891,7 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
                                             ),
                                             SizedBox(height: (2).h),
                                             Text(
-                                              v['specs'] as String,
+                                              _busShortSpecs(bus),
                                               style: GoogleFonts.poppins(
                                                 fontSize: (10).sp,
                                                 color: subText,
@@ -1545,43 +1899,51 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                             ),
-                                            SizedBox(height: (4).h),
-                                            Container(
-                                              padding: EdgeInsets.symmetric(
-                                                horizontal: (7).w,
-                                                vertical: (2).h,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: v['badgeBg'] as Color,
-                                                borderRadius: BorderRadius.circular((8).r),
-                                              ),
-                                              child: Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  Container(
-                                                    width: (4.5).w,
-                                                    height: (4.5).w,
-                                                    decoration: BoxDecoration(
-                                                      color: v['badgeDot'] as Color,
-                                                      shape: BoxShape.circle,
-                                                    ),
-                                                  ),
-                                                  SizedBox(width: (4).w),
-                                                  Flexible(
-                                                    child: Text(
-                                                      v['statusBadge'] as String,
-                                                      style: GoogleFonts.poppins(
-                                                        fontSize: (9).sp,
-                                                        fontWeight: FontWeight.w600,
-                                                        color: v['badgeText'] as Color,
+                                            if (statusLabel.trim().isNotEmpty) ...[
+                                              SizedBox(height: (4).h),
+                                              Container(
+                                                padding: EdgeInsets.symmetric(
+                                                  horizontal: (7).w,
+                                                  vertical: (2).h,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: isPausedOrBlocked
+                                                      ? const Color(0xFFFEF2F2)
+                                                      : const Color(0xFFF0FDF4),
+                                                  borderRadius: BorderRadius.circular((8).r),
+                                                ),
+                                                child: Row(
+                                                  mainAxisSize: MainAxisSize.min,
+                                                  children: [
+                                                    Container(
+                                                      width: (4.5).w,
+                                                      height: (4.5).w,
+                                                      decoration: BoxDecoration(
+                                                        color: isPausedOrBlocked
+                                                            ? const Color(0xFFEF4444)
+                                                            : const Color(0xFF22C55E),
+                                                        shape: BoxShape.circle,
                                                       ),
-                                                      maxLines: 1,
-                                                      overflow: TextOverflow.ellipsis,
                                                     ),
-                                                  ),
-                                                ],
+                                                    SizedBox(width: (4).w),
+                                                    Flexible(
+                                                      child: Text(
+                                                        statusLabel,
+                                                        style: GoogleFonts.poppins(
+                                                          fontSize: (9).sp,
+                                                          fontWeight: FontWeight.w600,
+                                                          color: isPausedOrBlocked
+                                                              ? const Color(0xFFDC2626)
+                                                              : const Color(0xFF15803D),
+                                                        ),
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow.ellipsis,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
                                               ),
-                                            ),
+                                            ],
                                           ],
                                         ),
                                       ),
@@ -1634,33 +1996,44 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
                           borderRadius: BorderRadius.circular((14).r),
                         ),
                       ),
-                      onPressed: () {
-                        final currentMonth = slotProvider.currentMonth;
-                        final selectedDay = slotProvider.selectedDay;
-                        final nextFrom = DateTime(
-                          currentMonth.year,
-                          currentMonth.month,
-                          selectedDay,
-                        );
-                        slotProvider.setSelectedVehicleIndex(tempSelectedIndex);
-                        slotProvider.setFromDate(nextFrom);
-                        slotProvider.setToDate(
-                          nextFrom.add(const Duration(days: 3)),
-                        );
-                        slotProvider.setSelectedTab(1);
-                        Navigator.of(context).pop();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              'Managing slots for ${vehicles[tempSelectedIndex]['regNumber']}...',
-                              style: GoogleFonts.poppins(fontWeight: FontWeight.w500),
-                            ),
-                            backgroundColor: cyanBrand,
-                            behavior: SnackBarBehavior.floating,
-                            duration: const Duration(seconds: 1),
-                          ),
-                        );
-                      },
+                      onPressed: tempSelectedId == null
+                          ? null
+                          : () {
+                              final selectedId = tempSelectedId!;
+                              final currentMonth = slotProvider.currentMonth;
+                              final selectedDay = slotProvider.selectedDay;
+                              final chosenDate = DateTime(
+                                currentMonth.year,
+                                currentMonth.month,
+                                selectedDay,
+                              );
+                              final nextFrom = OwnerSlotProvider.clampSelectableDate(
+                                chosenDate,
+                                OwnerSlotProvider.todayDateOnly,
+                              );
+                              slotProvider.setSelectedVehicleId(selectedId);
+                              slotProvider.setFromDate(nextFrom);
+                              slotProvider.setToDate(
+                                nextFrom.add(const Duration(days: 3)),
+                              );
+                              slotProvider.setSelectedTab(1);
+                              final chosenTitle =
+                                  slotProvider.selectedVehicle != null
+                                      ? _busDisplayTitle(slotProvider.selectedVehicle!)
+                                      : 'vehicle';
+                              Navigator.of(context).pop();
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Managing slots for $chosenTitle...',
+                                    style: GoogleFonts.poppins(fontWeight: FontWeight.w500),
+                                  ),
+                                  backgroundColor: cyanBrand,
+                                  behavior: SnackBarBehavior.floating,
+                                  duration: const Duration(seconds: 1),
+                                ),
+                              );
+                            },
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
@@ -1723,10 +2096,14 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
 
   Future<void> _pickFromDate() async {
     final slotProvider = context.read<OwnerSlotProvider>();
+    final today = OwnerSlotProvider.todayDateOnly;
     final picked = await showDatePicker(
       context: context,
-      initialDate: slotProvider.fromDate,
-      firstDate: OwnerSlotProvider.minDate,
+      initialDate: OwnerSlotProvider.clampSelectableDate(
+        slotProvider.fromDate,
+        today,
+      ),
+      firstDate: today,
       lastDate: OwnerSlotProvider.maxDate,
       builder: (context, child) {
         return Theme(
@@ -1743,17 +2120,26 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
     );
     if (picked != null && mounted) {
       slotProvider.setFromDate(picked);
+      setState(() {
+        _invalidSlotFields.remove('from_date');
+        _invalidSlotFields.remove('start_time');
+      });
     }
   }
 
   Future<void> _pickToDate() async {
     final slotProvider = context.read<OwnerSlotProvider>();
-    final fromDate = slotProvider.fromDate;
-    final toDate = slotProvider.toDate;
+    final today = OwnerSlotProvider.todayDateOnly;
+    final minToDate = slotProvider.fromDate.isBefore(today)
+        ? today
+        : slotProvider.fromDate;
     final picked = await showDatePicker(
       context: context,
-      initialDate: toDate.isBefore(fromDate) ? fromDate : toDate,
-      firstDate: fromDate,
+      initialDate: OwnerSlotProvider.clampSelectableDate(
+        slotProvider.toDate,
+        minToDate,
+      ),
+      firstDate: minToDate,
       lastDate: OwnerSlotProvider.maxDate,
       builder: (context, child) {
         return Theme(
@@ -1770,6 +2156,9 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
     );
     if (picked != null && mounted) {
       slotProvider.setToDate(picked);
+      setState(() {
+        _invalidSlotFields.remove('to_date');
+      });
     }
   }
 
@@ -1792,7 +2181,27 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
       },
     );
     if (picked != null && mounted) {
+      if (OwnerSlotProvider.isPastTimeForDate(slotProvider.fromDate, picked)) {
+        setState(() {
+          _invalidSlotFields = <String>{..._invalidSlotFields, 'start_time'};
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Start Time cannot be in the past for today.',
+              style: GoogleFonts.poppins(fontWeight: FontWeight.w500),
+            ),
+            backgroundColor: FormValidationHelper.errorBorderColor,
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 2),
+          ),
+        );
+        return;
+      }
       slotProvider.setStartTime(picked);
+      setState(() {
+        _invalidSlotFields.remove('start_time');
+      });
     }
   }
 
@@ -1821,18 +2230,40 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
 
   void _showTripTypePicker() {
     final slotProvider = context.read<OwnerSlotProvider>();
-    final types = [
-      'All Trip Types (Outstation & Local)',
-      'Outstation Only',
-      'Local Only',
-    ];
+    try {
+      final listingProvider = context.read<OwnerVehicleListingProvider>();
+      if (!OwnerListingDropdownConfig.hasBookingDropdownOptions &&
+          !listingProvider.isDropdownLoading) {
+        listingProvider.loadDropdownMasterList();
+      }
+    } catch (_) {}
+
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.white,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular((20).r)),
       ),
-      builder: (context) {
+      builder: (modalCtx) {
+        OwnerVehicleListingProvider? listingProvider;
+        try {
+          listingProvider = Provider.of<OwnerVehicleListingProvider>(
+            modalCtx,
+            listen: true,
+          );
+        } catch (_) {}
+        final remoteTripTypes = OwnerListingDropdownConfig.tripTypeEntries;
+        final List<String> types = remoteTripTypes.isNotEmpty
+            ? <String>[
+                'All Trip Types',
+                ...remoteTripTypes.map((e) => e.label),
+              ]
+            : const <String>[
+                'All Trip Types (Outstation & Local)',
+                'Outstation Only',
+                'Local Only',
+              ];
+
         return SafeArea(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1840,17 +2271,68 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
             children: [
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: (20).w, vertical: (16).h),
-                child: Text(
-                  'Select Trip Type',
-                  style: GoogleFonts.poppins(
-                    fontSize: (15).sp,
-                    fontWeight: FontWeight.w700,
-                    color: darkText,
-                  ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Select Trip Type',
+                        style: GoogleFonts.poppins(
+                          fontSize: (15).sp,
+                          fontWeight: FontWeight.w700,
+                          color: darkText,
+                        ),
+                      ),
+                    ),
+                    if (listingProvider?.isDropdownLoading == true &&
+                        remoteTripTypes.isEmpty)
+                      SizedBox(
+                        width: (16).w,
+                        height: (16).w,
+                        child: const CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: cyanBrand,
+                        ),
+                      ),
+                  ],
                 ),
               ),
+              if (remoteTripTypes.isEmpty &&
+                  listingProvider?.dropdownError != null)
+                Padding(
+                  padding: EdgeInsets.fromLTRB((20).w, 0, (20).w, (8).h),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Using default trip options. ${listingProvider!.dropdownError!}',
+                          style: GoogleFonts.poppins(
+                            fontSize: (10.5).sp,
+                            color: const Color(0xFF991B1B),
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        key: const ValueKey('slots_trip_type_retry_button'),
+                        onPressed: () => listingProvider!.loadDropdownMasterList(
+                          forceRefresh: true,
+                        ),
+                        child: Text(
+                          'Retry',
+                          style: GoogleFonts.poppins(
+                            fontSize: (11).sp,
+                            fontWeight: FontWeight.w700,
+                            color: cyanBrand,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ...types.map((type) {
-                final isSelected = type == slotProvider.selectedTripType;
+                final isSelected = type == slotProvider.selectedTripType ||
+                    (type == 'All Trip Types' &&
+                        slotProvider.selectedTripType
+                            .startsWith('All Trip Types'));
                 return ListTile(
                   title: Text(
                     type,
@@ -1869,7 +2351,7 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
                       : null,
                   onTap: () {
                     slotProvider.setSelectedTripType(type);
-                    Navigator.of(context).pop();
+                    Navigator.of(modalCtx).pop();
                   },
                 );
               }),
@@ -2441,8 +2923,6 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
       monthWeeks.add(allDays.sublist(i, i + 7));
     }
 
-    final bool isNov2026 = (year == 2026 && month == 11);
-
     return Column(
       children: monthWeeks.map((week) {
         return Padding(
@@ -2452,13 +2932,15 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
             children: week.map((dayData) {
               final bool isSelected = !dayData.isOtherMonth &&
                   dayData.dayNumber == selectedDay;
+              final bool isPastDay = !dayData.isOtherMonth &&
+                  OwnerSlotProvider.isPastDate(
+                    DateTime(year, month, dayData.dayNumber),
+                  );
 
-              // In Nov 2026, use exact Figma status colors; in other months, general availability dots
-              final Color? dotColor = (!dayData.isOtherMonth && isNov2026)
+              final Color? dotColor = (!dayData.isOtherMonth &&
+                      dayStatusColors.containsKey(dayData.dayNumber))
                   ? dayStatusColors[dayData.dayNumber]
-                  : (!dayData.isOtherMonth && dayStatusColors.containsKey(dayData.dayNumber))
-                      ? dayStatusColors[dayData.dayNumber]
-                      : null;
+                  : null;
 
               return GestureDetector(
                 onTap: () {
@@ -2498,7 +2980,9 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
                                 ? Colors.white
                                 : dayData.isOtherMonth
                                     ? const Color(0xFFCBD5E1)
-                                    : darkText,
+                                    : isPastDay
+                                        ? const Color(0xFF94A3B8)
+                                        : darkText,
                           ),
                         ),
                       ),
@@ -2578,16 +3062,21 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
     required Color statusColor,
     required Color statusBgColor,
     Color? dotColor,
-    required String imageAsset,
+    String? imageUrl,
     String? slotDetails,
+    bool isSelected = false,
   }) {
     final Color bulletColor = dotColor ?? statusColor;
+    final hasStatus = statusText.trim().isNotEmpty;
     return Container(
       padding: EdgeInsets.symmetric(horizontal: (12).w, vertical: (12).h),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular((14).r),
-        border: Border.all(color: cardBorder, width: 1.0),
+        border: Border.all(
+          color: isSelected ? cyanBrand : cardBorder,
+          width: isSelected ? 1.5 : 1.0,
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.03),
@@ -2598,7 +3087,7 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
       ),
       child: Row(
         children: [
-          // Vehicle Thumbnail (increased height and width)
+          // Vehicle Thumbnail
           Container(
             width: (76).w,
             height: (58).h,
@@ -2609,15 +3098,7 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular((8).r),
-              child: Image.asset(
-                imageAsset,
-                fit: BoxFit.contain,
-                errorBuilder: (context, error, stackTrace) => Icon(
-                  Icons.directions_bus_rounded,
-                  color: subText,
-                  size: (26).sp,
-                ),
-              ),
+              child: _buildBusPhotoWidget(imageUrl),
             ),
           ),
           SizedBox(width: (12).w),
@@ -2629,6 +3110,8 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
               children: [
                 Text(
                   regNumber,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.poppins(
                     fontSize: (12.5).sp,
                     fontWeight: FontWeight.w700,
@@ -2685,35 +3168,36 @@ class _OwnerManageSlotsScreenState extends State<OwnerManageSlotsScreen> {
           ),
 
           // Status Badge Pill
-          Container(
-            padding: EdgeInsets.symmetric(horizontal: (8).w, vertical: (4).h),
-            decoration: BoxDecoration(
-              color: statusBgColor,
-              borderRadius: BorderRadius.circular((12).r),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: (5).w,
-                  height: (5).w,
-                  decoration: BoxDecoration(
-                    color: bulletColor,
-                    shape: BoxShape.circle,
+          if (hasStatus)
+            Container(
+              padding: EdgeInsets.symmetric(horizontal: (8).w, vertical: (4).h),
+              decoration: BoxDecoration(
+                color: statusBgColor,
+                borderRadius: BorderRadius.circular((12).r),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: (5).w,
+                    height: (5).w,
+                    decoration: BoxDecoration(
+                      color: bulletColor,
+                      shape: BoxShape.circle,
+                    ),
                   ),
-                ),
-                SizedBox(width: (4).w),
-                Text(
-                  statusText,
-                  style: GoogleFonts.poppins(
-                    fontSize: (9.5).sp,
-                    fontWeight: FontWeight.w600,
-                    color: statusColor,
+                  SizedBox(width: (4).w),
+                  Text(
+                    statusText,
+                    style: GoogleFonts.poppins(
+                      fontSize: (9.5).sp,
+                      fontWeight: FontWeight.w600,
+                      color: statusColor,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
         ],
       ),
     );

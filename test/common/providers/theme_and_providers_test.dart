@@ -7,7 +7,9 @@ import 'package:true_travels/utils/app_theme.dart';
 import 'package:true_travels/features/auth/providers/auth_provider.dart';
 import 'package:true_travels/features/common/providers/profile_provider.dart';
 import 'package:true_travels/features/common/providers/theme_provider.dart';
+import 'package:true_travels/features/common/services/device_info_service.dart';
 import 'package:true_travels/owner_module/home/providers/owner_dashboard_provider.dart';
+import 'package:true_travels/owner_module/listing/models/bus_list_models.dart';
 import 'package:true_travels/owner_module/listing/providers/owner_vehicle_listing_provider.dart';
 import 'package:true_travels/owner_module/slots/providers/owner_slot_provider.dart';
 import 'package:true_travels/owner_module/subscription/providers/owner_subscription_provider.dart';
@@ -75,13 +77,26 @@ void main() {
 
     final enquiryProvider = EnquiryProvider();
     addTearDown(enquiryProvider.dispose);
-    expect(enquiryProvider.countAll, 4);
-    expect(enquiryProvider.countUpcoming, 2);
-    expect(enquiryProvider.countCompleted, 2);
+    expect(enquiryProvider.countAll, 0);
+    expect(enquiryProvider.countUpcoming, 0);
+    expect(enquiryProvider.countCompleted, 0);
+    enquiryProvider.addBookingTrip(
+      const BookingTripItem(
+        id: 'B1',
+        title: 'Test Bus',
+        status: 'Confirmed',
+        category: 'Upcoming',
+        route: 'Coimbatore → Ooty',
+        date: '12 Jan 2027',
+        seatCapacity: '40 Seats',
+        imageAsset: '',
+      ),
+    );
+    expect(enquiryProvider.countUpcoming, 1);
     enquiryProvider.setSelectedTab('Upcoming');
-    expect(enquiryProvider.filteredTrips.length, 2);
+    expect(enquiryProvider.filteredTrips.length, 1);
     enquiryProvider.setSelectedTab('Completed');
-    expect(enquiryProvider.filteredTrips.length, 2);
+    expect(enquiryProvider.filteredTrips.length, 0);
 
     final bookingProvider = BookingProvider();
     addTearDown(bookingProvider.dispose);
@@ -106,27 +121,50 @@ void main() {
     addTearDown(ownerDashboard.dispose);
     ownerDashboard.approveBookingRequest();
     expect(ownerDashboard.bookingRequestStatus, 'approved');
-    expect(ownerDashboard.confirmedTripsCount, 4);
+    expect(ownerDashboard.confirmedTripsCount, 1);
 
     final ownerSubscription = OwnerSubscriptionProvider();
     addTearDown(ownerSubscription.dispose);
-    expect(ownerSubscription.switchPlan('Growing Fleet'), isFalse);
-    expect(ownerSubscription.switchPlan('Operator Plus'), isTrue);
-    expect(ownerSubscription.currentPlan, 'Operator Plus');
+    expect(ownerSubscription.isSubscriptionConfigured, isFalse);
+    expect(
+      ownerSubscription.currentPlan,
+      OwnerSubscriptionProvider.unavailablePlanLabel,
+    );
+    expect(ownerSubscription.switchPlan('Operator Plus'), isFalse);
 
     final ownerSlots = OwnerSlotProvider();
     addTearDown(ownerSlots.dispose);
+    ownerSlots.syncVehicles([
+      BusSummaryItem.fromJson(const {
+        'id': 'v1',
+        'bus_name': 'Test Bus',
+        'bus_number': 'TN 38 AB 1234',
+        'category': '1',
+        'category_name': 'Tourist Bus',
+        'seats': 40,
+        'ac_type': '1',
+        'ac_type_name': 'AC',
+        'price_per_km': '45',
+        'city': 'Coimbatore',
+        'state': 'Tamil Nadu',
+        'status': '1',
+        'status_name': 'Active',
+      }),
+    ]);
+    ownerSlots.setFromDate(
+      OwnerSlotProvider.todayDateOnly.add(const Duration(days: 2)),
+    );
     ownerSlots.setSelectedTab(1);
     final saveMsg = ownerSlots.applyTimeSlotsToDateSlots();
-    expect(saveMsg, contains('Slots saved!'));
+    expect(saveMsg, contains('Slots saved locally for preview'));
     expect(ownerSlots.selectedTab, 0);
 
     final ownerListing = OwnerVehicleListingProvider();
     addTearDown(ownerListing.dispose);
     ownerListing.setCurrentStep(2);
-    ownerListing.addServiceDistrict('Madurai');
+    ownerListing.setBaseCity('Madurai');
     expect(ownerListing.currentStep, 2);
-    expect(ownerListing.serviceDistricts, contains('Madurai'));
+    expect(ownerListing.baseCity, 'Madurai');
   });
 
   test(
@@ -166,11 +204,15 @@ void main() {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       SharedPreferences.setMockInitialValues({});
+      FlutterSecureStorage.setMockInitialValues({});
+      DeviceInfoService.setTestDeviceId('theme_test_dev');
 
       final themeProvider = ThemeProvider(initialMode: ThemeMode.light);
       addTearDown(() async {
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
+        DeviceInfoService.setTestDeviceId(null);
+        FlutterSecureStorage.setMockInitialValues({});
         await themeProvider.setThemeMode(ThemeMode.light);
         themeProvider.dispose();
         SharedPreferences.setMockInitialValues({});

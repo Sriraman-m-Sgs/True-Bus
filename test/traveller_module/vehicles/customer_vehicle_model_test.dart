@@ -72,20 +72,21 @@ void main() {
       // 2. OwnerListingPreviewData -> CustomerVehicleModel mapping preserves Step 1 & Step 2
       final ownerProvider = OwnerVehicleListingProvider();
       addTearDown(ownerProvider.dispose);
-      ownerProvider.setVehicleType('Traveler');
+      ownerProvider.setVehicleCategory('Tempo Traveller');
       ownerProvider.setSeatingCapacity('17');
+      ownerProvider.setAcType('AC');
       ownerProvider.setMfgYear('2023');
-      ownerProvider.setLuggageSpace('Yes');
       ownerProvider.setFuelType('Electric');
-      ownerProvider.setSeatingConfiguration('Semi-Sleeper');
-      ownerProvider.setSeatingLayout('2+1');
-      ownerProvider.confirmAcFacilitySelection(facilityType: 'Single Chiller');
-      // 'Reclining' is pre-selected by default on OwnerVehicleListingProvider.
-      ownerProvider.toggleAmenity('TV');
-      ownerProvider.toggleAmenity('GPS Tracker');
-      ownerProvider.toggleAmenity('Water Bottle Holder');
-      ownerProvider.addAdditionalPhoto('/tmp/custom_z_extra.png', label: 'Side View');
-      ownerProvider.addServiceDistrict('Madurai');
+      ownerProvider.setSeatingLayout('2+1 Recliner');
+      ownerProvider.setPricePerKm('24');
+      ownerProvider.setBaseCity('Madurai');
+      ownerProvider.setState('Tamil Nadu');
+      ownerProvider.toggleAmenity('LED TV Audio');
+      ownerProvider.toggleAmenity('GPS Tracking');
+      ownerProvider.toggleAmenity('Water Bottles');
+      ownerProvider.toggleAmenity('Luggage Space');
+      ownerProvider.setCoverPhoto('/tmp/cover_main.png');
+      ownerProvider.addGalleryPhoto('/tmp/custom_z_extra.png', label: 'Gallery 1');
 
       final preview = OwnerListingPreviewData.fromListingState(
         ownerProvider,
@@ -95,31 +96,27 @@ void main() {
       final customerFromOwner = CustomerVehicleModel.fromOwnerPreview(preview);
 
       expect(customerFromOwner.vehicleName, 'Force Traveler EV');
-      expect(customerFromOwner.vehicleType, 'Traveler');
+      expect(customerFromOwner.vehicleType, 'Tempo Traveller');
       expect(customerFromOwner.category, 'Tempo Traveller');
       expect(customerFromOwner.seatingCapacity, 17);
       expect(customerFromOwner.mfgYear, 2023);
       expect(customerFromOwner.luggageSpace, 'Yes');
       expect(customerFromOwner.fuelType, 'Electric');
-      expect(customerFromOwner.seatingConfiguration, 'Semi-Sleeper');
-      expect(customerFromOwner.seatingLayout, '2+1');
+      expect(customerFromOwner.seatingLayout, '2+1 Recliner');
       expect(customerFromOwner.effectiveHasAc, isTrue);
-      expect(customerFromOwner.acFacilityType, 'Single Chiller');
       expect(
         customerFromOwner.amenities,
         containsAll(const [
-          'AC',
-          'Reclining',
-          'TV',
-          'GPS Tracker',
-          'Water Bottle Holder',
+          'LED TV Audio',
+          'Water Bottles',
+          'Luggage Space',
+          'GPS Tracking',
         ]),
       );
-      expect(customerFromOwner.exteriorPhoto, isNotNull);
-      expect(customerFromOwner.interiorPhoto, isNotNull);
+      expect(customerFromOwner.exteriorPhoto, '/tmp/cover_main.png');
       expect(customerFromOwner.additionalPhotos, ['/tmp/custom_z_extra.png']);
-      expect(customerFromOwner.serviceAreas, containsAll(const ['Coimbatore', 'Ooty', 'Madurai']));
-      expect(customerFromOwner.tripTypes, containsAll(const ['One Way', 'Round Trip', 'Outstation']));
+      expect(customerFromOwner.serviceAreas, ['Madurai']);
+      expect(customerFromOwner.priceText, '₹24/km');
 
       // 3. DemoVehicleData typed models leave missing fields null without fabrication
       final demoModels = DemoVehicleData.vanAndUrbaniaModels;
@@ -138,17 +135,16 @@ void main() {
       final ownerProvider = OwnerVehicleListingProvider();
       addTearDown(ownerProvider.dispose);
 
-      ownerProvider.setVehicleType('Luxury Bus');
-      ownerProvider.setSeatingCapacity('44 Seats');
+      ownerProvider.setVehicleCategory('Tourist Bus');
+      ownerProvider.setSeatingCapacity('44');
       ownerProvider.setMfgYear('2024');
-      ownerProvider.setLuggageSpace('  yEs ');
-      ownerProvider.setFuelType('Other');
-      ownerProvider.setCustomFuelType('Bio-CNG');
-      ownerProvider.setSeatingConfiguration('Other');
-      ownerProvider.setCustomSeatingConfiguration('Sleeper + Recline');
-      ownerProvider.setSeatingLayout('2+1');
-      ownerProvider.confirmAcFacilitySelection(facilityType: 'Dual Chiller');
-      ownerProvider.toggleAmenity('Charging');
+      ownerProvider.setFuelType('CNG');
+      ownerProvider.setSeatingLayout('2+1 Recliner');
+      ownerProvider.setAcType('AC');
+      ownerProvider.setPricePerKm('25');
+      ownerProvider.setBaseCity('Coimbatore');
+      ownerProvider.toggleAmenity('Luggage Space');
+      ownerProvider.toggleAmenity('USB Ports');
 
       // Step navigation retention across 1 -> 2 -> 3 -> 1
       ownerProvider.setCurrentStep(2);
@@ -161,46 +157,42 @@ void main() {
         regNumber: 'tn 38 xy 4567',
       );
       expect(previewAcOn.regNumber, 'TN 38 XY 4567');
-      expect(previewAcOn.luggageSpace, 'Yes');
+      expect(previewAcOn.selectedAmenities, contains('Luggage Space'));
       expect(previewAcOn.mfgYear, 2024);
-      expect(previewAcOn.fuelType, 'Bio-CNG');
-      expect(previewAcOn.sleeperType, 'Sleeper + Recline');
-      expect(previewAcOn.seatingLayout, '2+1');
+      expect(previewAcOn.fuelType, 'CNG');
+      expect(previewAcOn.seatingLayout, '2+1 Recliner');
       expect(previewAcOn.hasAcAmenity, isTrue);
-      expect(previewAcOn.acFacilityType, 'Dual Chiller');
+      expect(previewAcOn.acType, 'AC');
       expect(previewAcOn.suitableFor, isNull);
 
       final customerAcOn = CustomerVehicleModel.fromOwnerPreview(previewAcOn);
       expect(customerAcOn.regNumber, 'TN 38 XY 4567');
       expect(customerAcOn.luggageSpace, 'Yes');
       expect(customerAcOn.mfgYear, 2024);
-      expect(customerAcOn.fuelType, 'Bio-CNG');
-      expect(customerAcOn.seatingConfiguration, 'Sleeper + Recline');
-      expect(customerAcOn.seatingLayout, '2+1');
+      expect(customerAcOn.fuelType, 'CNG');
+      expect(customerAcOn.seatingLayout, '2+1 Recliner');
       expect(customerAcOn.effectiveHasAc, isTrue);
-      expect(customerAcOn.acFacilityType, 'Dual Chiller');
       expect(customerAcOn.suitableFor, isEmpty);
 
-      // Deselecting AC hides AC Facility Type while retaining all other specifications
-      ownerProvider.toggleAmenity('AC');
-      ownerProvider.setLuggageSpace('NO');
+      // Switching AC Type to Non-AC & removing Luggage Space preserves other specifications
+      ownerProvider.setAcType('Non-AC');
+      ownerProvider.toggleAmenity('Luggage Space');
       final previewAcOff = OwnerListingPreviewData.fromListingState(
         ownerProvider,
         vehicleName: 'BharatBenz Touring',
         regNumber: 'tn 38 xy 4567',
       );
       expect(previewAcOff.hasAcAmenity, isFalse);
-      expect(previewAcOff.acFacilityType, isNull);
-      expect(previewAcOff.luggageSpace, 'No');
-      expect(previewAcOff.seatingLayout, '2+1');
-      expect(previewAcOff.fuelType, 'Bio-CNG');
+      expect(previewAcOff.acType, 'Non-AC');
+      expect(previewAcOff.luggageSpace, isNull);
+      expect(previewAcOff.seatingLayout, '2+1 Recliner');
+      expect(previewAcOff.fuelType, 'CNG');
 
       final customerAcOff = CustomerVehicleModel.fromOwnerPreview(previewAcOff);
       expect(customerAcOff.effectiveHasAc, isFalse);
       expect(customerAcOff.acFacilityType, isNull);
-      expect(customerAcOff.luggageSpace, 'No');
-      expect(customerAcOff.seatingConfiguration, 'Sleeper + Recline');
-      expect(customerAcOff.seatingLayout, '2+1');
+      expect(customerAcOff.seatingLayout, '2+1 Recliner');
+      expect(customerAcOff.fuelType, 'CNG');
 
       // Map normalization for lowercase reg_number and luggage_space + stale AC suppression
       final normalizedMap = CustomerVehicleModel.fromMap({
@@ -238,17 +230,14 @@ void main() {
       final provider = OwnerVehicleListingProvider();
       addTearDown(provider.dispose);
 
-      provider.setVehicleType('Luxury Bus');
+      provider.setVehicleCategory('Tourist Bus');
       provider.setSeatingCapacity('45');
       provider.setMfgYear('2024');
-      provider.setLuggageSpace('Yes');
-      provider.setFuelType('Diesel');
-      provider.setSeatingConfiguration('Sleeper');
-      provider.setSeatingLayout('2+1');
-      provider.toggleAmenity('AC');
-      provider.setAcFacilityType('Dual Chiller');
-      provider.addServiceDistrict('Coimbatore');
-      provider.toggleTripType('Local Trip');
+      provider.setFuelType('Diesel (BS-VI)');
+      provider.setSeatingLayout('2+1 Recliner');
+      provider.setAcType('AC');
+      provider.setPricePerKm('30');
+      provider.setBaseCity('Coimbatore');
 
       expect(
         provider.validateAndUploadDocument(
@@ -261,9 +250,9 @@ void main() {
       );
       expect(
         provider.validateAndUploadDocument(
-          docKey: 'insurance',
-          fileNameOrPath: '/private/owner_secret_insurance.png',
-          filePath: '/private/owner_secret_insurance.png',
+          docKey: 'permit',
+          fileNameOrPath: '/private/owner_secret_permit.png',
+          filePath: '/private/owner_secret_permit.png',
           fileSizeBytes: 4096,
         ),
         isNull,
@@ -287,13 +276,10 @@ void main() {
 
       final customerModel = CustomerVehicleModel.fromOwnerPreview(preview);
       expect(customerModel.vehicleName, 'Volvo Privacy Coach');
-      expect(customerModel.fuelType, 'Diesel');
-      expect(customerModel.seatingConfiguration, 'Sleeper');
-      expect(customerModel.seatingLayout, '2+1');
+      expect(customerModel.fuelType, 'Diesel (BS-VI)');
+      expect(customerModel.seatingLayout, '2+1 Recliner');
       expect(customerModel.effectiveHasAc, isTrue);
-      expect(customerModel.acFacilityType, 'Dual Chiller');
       expect(customerModel.serviceAreas, contains('Coimbatore'));
-      expect(customerModel.tripTypes, containsAll(['One Way', 'Local Trip']));
       // Admin verification is strictly backend/admin-controlled, never auto-true from Owner uploads
       expect(customerModel.isDocumentsVerified, isFalse);
 
@@ -377,6 +363,64 @@ void main() {
       });
       expect(unresolvedOtherAc.hasCompleteMandatoryInfo, isFalse);
       expect(unresolvedOtherAc.isVerifiedListing, isFalse);
+    },
+  );
+
+  test(
+    'CustomerVehicleModel resolves displayDescription cleanly for actual, null, empty, and whitespace-only descriptions without mutating stored data',
+    () {
+      const String expectedFallback =
+          'A comfortable and reliable travel option for your journey, with suitable facilities to make your trip convenient.';
+      expect(CustomerVehicleModel.fallbackDescription, expectedFallback);
+
+      final actualModel = CustomerVehicleModel(
+        vehicleName: 'Actual Desc Coach',
+        description: '  Executive AC highway coach with extra legroom.  ',
+      );
+      expect(
+        actualModel.description,
+        'Executive AC highway coach with extra legroom.',
+      );
+      expect(
+        actualModel.displayDescription,
+        'Executive AC highway coach with extra legroom.',
+      );
+      expect(
+        CustomerVehicleModel.resolveDisplayDescription(
+          '  Executive AC highway coach with extra legroom.  ',
+        ),
+        'Executive AC highway coach with extra legroom.',
+      );
+
+      final nullModel = CustomerVehicleModel(
+        vehicleName: 'Null Desc Coach',
+        description: null,
+      );
+      expect(nullModel.description, isNull);
+      expect(nullModel.toMap().containsKey('description'), isFalse);
+      expect(nullModel.displayDescription, expectedFallback);
+      expect(CustomerVehicleModel.resolveDisplayDescription(null), expectedFallback);
+
+      final emptyModel = CustomerVehicleModel(
+        vehicleName: 'Empty Desc Coach',
+        description: '',
+      );
+      expect(emptyModel.description, isNull);
+      expect(emptyModel.toMap().containsKey('description'), isFalse);
+      expect(emptyModel.displayDescription, expectedFallback);
+      expect(CustomerVehicleModel.resolveDisplayDescription(''), expectedFallback);
+
+      final whitespaceModel = CustomerVehicleModel(
+        vehicleName: 'Whitespace Desc Coach',
+        description: '   \n\t  ',
+      );
+      expect(whitespaceModel.description, isNull);
+      expect(whitespaceModel.toMap().containsKey('description'), isFalse);
+      expect(whitespaceModel.displayDescription, expectedFallback);
+      expect(
+        CustomerVehicleModel.resolveDisplayDescription('   \n\t  '),
+        expectedFallback,
+      );
     },
   );
 }

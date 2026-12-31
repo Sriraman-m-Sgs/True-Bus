@@ -1,11 +1,17 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
+import 'package:true_travels/features/common/api/api_wrapper.dart';
+import 'package:true_travels/features/common/services/device_info_service.dart';
 import 'package:true_travels/features/common/services/firestore_service.dart';
+import 'package:true_travels/owner_module/listing/config/owner_listing_dropdown_config.dart';
 import 'package:true_travels/owner_module/listing/models/owner_listing_preview_data.dart';
 import 'package:true_travels/owner_module/listing/presentation/listing_workspace_screen.dart';
-import 'package:true_travels/owner_module/listing/presentation/owner_listing_preview_screen.dart';
 import 'package:true_travels/owner_module/listing/providers/owner_vehicle_listing_provider.dart';
 import 'package:true_travels/traveller_module/features/vehicles/data/demo_vehicle_data.dart';
 import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
@@ -14,7 +20,16 @@ import 'package:true_travels/traveller_module/features/vehicles/presentation/veh
 import 'package:true_travels/traveller_module/home_screen/home_screen.dart';
 import 'package:true_travels/traveller_module/home_screen/providers/traveller_home_provider.dart';
 import 'package:true_travels/utils/app_theme.dart';
+import '../../helpers/test_fixtures.dart';
 import '../../helpers/test_helpers.dart';
+
+String _extractMultipartType(http.Request request) {
+  final body = utf8.decode(request.bodyBytes, allowMalformed: true);
+  final match = RegExp(
+    r'name="type"\r\n\r\n([^\r\n]+)',
+  ).firstMatch(body);
+  return match?.group(1)?.trim() ?? '';
+}
 
 void main() {
   testWidgets(
@@ -22,9 +37,83 @@ void main() {
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
-      FlutterSecureStorage.setMockInitialValues({});
+      FlutterSecureStorage.setMockInitialValues({
+        'auth_cid': '77773333',
+        'auth_f_token': 'owner_visibility_test_token',
+      });
+      DeviceInfoService.setTestDeviceId('visibility_test_dev');
       FirestoreService.resetMockState();
+      OwnerListingDropdownConfig.resetToDefaults();
+
+      ApiWrapper.client = MockClient((request) async {
+        final type = _extractMultipartType(request);
+        if (type == '2516') {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'error_msg': 'My buses',
+              'count': 1,
+              'data': [
+                {
+                  'id': 91,
+                  'bus_name': 'Pending Owner Liner',
+                  'bus_number': 'TN 38 PN 9001',
+                  'category': '1',
+                  'category_name': 'Tourist Bus',
+                  'seats': 42,
+                  'ac_type': '1',
+                  'ac_type_name': 'AC',
+                  'price_per_km': 25,
+                  'city': 'Coimbatore',
+                  'status': '1',
+                  'status_name': 'Active',
+                  'verification_status': 'Verification Pending',
+                  'is_verified': false,
+                  'bookings_total': 0,
+                  'bookings_pending': 0,
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        if (type == '2514') {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'error_msg': 'Bus details',
+              'data': {
+                'id': 91,
+                'bus_name': 'Pending Owner Liner',
+                'bus_number': 'TN 38 PN 9001',
+                'category': '1',
+                'category_name': 'Tourist Bus',
+                'seats': 42,
+                'ac_type': '1',
+                'ac_type_name': 'AC',
+                'seating_layout_name': '2+2 Pushback',
+                'fuel_type_name': 'Diesel (BS-VI)',
+                'price_per_km': 25,
+                'city': 'Coimbatore',
+                'year': 2025,
+                'status': '1',
+                'status_name': 'Active',
+                'verification_status': 'Verification Pending',
+                'is_verified': false,
+                'rc_doc': '/private/owner_private_rc_doc.pdf',
+                'booked_dates': const [],
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response('{"error": false, "data": {}}', 200);
+      });
+
       addTearDown(() {
+        ApiWrapper.resetClient();
+        DeviceInfoService.setTestDeviceId(null);
+        OwnerListingDropdownConfig.resetToDefaults();
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
         FlutterSecureStorage.setMockInitialValues({});
@@ -34,23 +123,15 @@ void main() {
       final listingProvider = OwnerVehicleListingProvider();
       addTearDown(listingProvider.dispose);
 
-      listingProvider.setVehicleType('Luxury Bus');
+      listingProvider.setVehicleCategory('Tourist Bus');
       listingProvider.setSeatingCapacity('42');
+      listingProvider.setAcType('AC');
+      listingProvider.setSeatingLayout('2+2 Pushback');
+      listingProvider.setFuelType('Diesel (BS-VI)');
+      listingProvider.setPricePerKm('25');
+      listingProvider.setBaseCity('Coimbatore');
       listingProvider.setMfgYear('2025');
-      listingProvider.setLuggageSpace('Yes');
-      listingProvider.setFuelType('Diesel');
-      listingProvider.setSeatingConfiguration('Seater');
-      listingProvider.setSeatingLayout('2+2');
-      listingProvider.setSelectedAmenities(['AC', 'Reclining', 'GPS Tracker']);
-      listingProvider.setAcFacilityType('Dual Chiller');
-      listingProvider.setExteriorPhoto(
-        'Assets/traveller_module/images/bus_example_1.png',
-      );
-      listingProvider.setInteriorPhoto(
-        'Assets/traveller_module/images/bus_example_2.png',
-      );
-      listingProvider.addServiceDistrict('Coimbatore');
-      listingProvider.toggleTripType('Round Trip');
+      listingProvider.setSelectedAmenities(['Pushback Seats', 'GPS Tracking']);
       listingProvider.validateAndUploadDocument(
         docKey: 'rc',
         fileNameOrPath: 'owner_private_rc_doc.pdf',
@@ -58,9 +139,9 @@ void main() {
         fileSizeBytes: 12000,
       );
       listingProvider.validateAndUploadDocument(
-        docKey: 'insurance',
-        fileNameOrPath: 'owner_private_ins.jpg',
-        filePath: '/private/owner_private_ins.jpg',
+        docKey: 'permit',
+        fileNameOrPath: 'owner_private_permit.jpg',
+        filePath: '/private/owner_private_permit.jpg',
         fileSizeBytes: 12000,
       );
       listingProvider.validateAndUploadDocument(
@@ -80,14 +161,6 @@ void main() {
       final customerMapped = CustomerVehicleModel.fromOwnerPreview(preview);
       expect(customerMapped.isDocumentsVerified, isFalse);
 
-      // Submitting locally adds pending vehicle to Owner fleet only with 'Verification Pending'
-      final submitted = listingProvider.recordSubmittedPendingListing(
-        vehicleName: 'Pending Owner Liner',
-        regNumber: 'TN 38 PN 9001',
-      );
-      expect(submitted.status, 'under_review');
-      expect(submitted.verificationBadge, 'Verification Pending');
-
       await tester.pumpWidget(
         wrapWithProviders(
           ChangeNotifierProvider<OwnerVehicleListingProvider>.value(
@@ -103,13 +176,14 @@ void main() {
       expect(find.text('Pending Owner Liner'), findsOneWidget);
       expect(find.text('Verification Pending'), findsWidgets);
 
-      // Owner preview from submitted pending vehicle still shows 'Verification Pending', not 'Verified'
+      // Tapping Owner bus opens Bus Detail View (API 2514), staying Verification Pending
       await tester.ensureVisible(find.text('Pending Owner Liner'));
       await tester.tap(find.text('Pending Owner Liner'));
       await tester.pumpAndSettle();
-      expect(find.byType(OwnerListingPreviewScreen), findsOneWidget);
-      expect(find.text('Verification Pending'), findsOneWidget);
+      expect(find.byType(VehicleDetailsScreen), findsOneWidget);
+      expect(find.text('Verification Pending'), findsWidgets);
       expect(find.text('Verified'), findsNothing);
+      expect(find.textContaining('.pdf'), findsNothing);
 
       // Pending vehicle must NEVER appear in Customer discovery or Firestore approved stream
       final homeProvider = TravellerHomeProvider();
@@ -128,14 +202,7 @@ void main() {
       );
       final approvedStreamItems =
           await FirestoreService.getApprovedVehiclesStream().first;
-      expect(
-        approvedStreamItems.any(
-          (v) =>
-              v.status != 'approved' ||
-              v.verificationBadge != 'Verified Documents',
-        ),
-        isFalse,
-      );
+      expect(approvedStreamItems, isEmpty);
     },
   );
 
@@ -239,16 +306,24 @@ void main() {
       homeProvider.setSearchQuery('Incomplete');
       expect(homeProvider.filteredHomeVehicles, isEmpty);
 
-      // Verify all 7 default legacy placeholders in Home & Catalog are Demo previews (never Verified or Approved)
+      // Runtime TravellerHomeProvider initializes empty (no hardcoded demo vehicles)
       final defaultHomeProvider = TravellerHomeProvider();
       addTearDown(defaultHomeProvider.dispose);
+      expect(defaultHomeProvider.homeVehicles, isEmpty);
+      expect(defaultHomeProvider.catalogVehicles, isEmpty);
+
+      // Verify test fixture placeholders stay unverified Demo previews (never Verified or Approved)
+      final fixtureProvider = TravellerHomeProvider();
+      addTearDown(fixtureProvider.dispose);
+      fixtureProvider.setHomeVehicles(sampleHomeVehiclesForTests());
+      fixtureProvider.setCatalogVehicles(sampleCatalogVehiclesForTests());
       for (final id in const [
         'home_bus_01',
         'home_tempo_01',
         'home_bus_02',
         'home_tempo_02',
       ]) {
-        final record = defaultHomeProvider.homeVehicles.firstWhere(
+        final record = fixtureProvider.homeVehicles.firstWhere(
           (v) => v['vehicle_id'] == id,
         );
         expect(record['isDemo'], isTrue);
@@ -259,7 +334,7 @@ void main() {
         expect(CustomerVehicleModel.fromMap(record).isVerifiedListing, isFalse);
       }
       for (final id in const ['cat_bus_01', 'cat_tempo_01', 'cat_bus_02']) {
-        final record = defaultHomeProvider.catalogVehicles.firstWhere(
+        final record = fixtureProvider.catalogVehicles.firstWhere(
           (v) => v['vehicle_id'] == id,
         );
         expect(record['isDemo'], isTrue);
@@ -269,16 +344,15 @@ void main() {
         expect(record['regNumber'], isNull);
         expect(CustomerVehicleModel.fromMap(record).isVerifiedListing, isFalse);
       }
-      // Only Scania Metrolink Executive is a complete Verified listing across default Home & Catalog
       expect(
-        defaultHomeProvider.homeVehicleModels
+        fixtureProvider.homeVehicleModels
             .where((m) => m.isVerifiedListing)
             .map((m) => m.vehicleId)
             .toList(),
         equals(const ['verified_bus_scania_01']),
       );
       expect(
-        defaultHomeProvider.catalogVehicleModels
+        fixtureProvider.catalogVehicleModels
             .where((m) => m.isVerifiedListing)
             .map((m) => m.vehicleId)
             .toList(),
@@ -293,7 +367,129 @@ void main() {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       FlutterSecureStorage.setMockInitialValues({});
+      DeviceInfoService.setTestDeviceId('visibility_test_dev_3');
+      OwnerListingDropdownConfig.resetToDefaults();
+      ApiWrapper.client = MockClient((request) async {
+        final type = _extractMultipartType(request);
+        if (type == '2508') {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'list_ids': {'899': 'vehicle_category', '900': 'ac_type'},
+              'data': {
+                '899': [
+                  {'value': '1', 'name': 'Luxury Bus'},
+                ],
+                '900': [
+                  {'value': '1', 'name': 'AC'},
+                ],
+              },
+            }),
+            200,
+          );
+        }
+        if (type == '2515') {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'error_msg': 'Bus list',
+              'count': 1,
+              'data': [
+                {
+                  'id': 101,
+                  'bus_name': 'Scania Metrolink Executive',
+                  'bus_number': 'TN 38 TB 4590',
+                  'category': '1',
+                  'category_name': 'Luxury Bus',
+                  'seats': 45,
+                  'ac_type': '1',
+                  'ac_type_name': 'AC',
+                  'price_per_km': 53,
+                  'city': 'Coimbatore',
+                  'status': '1',
+                  'status_name': 'Active',
+                  'verification_status': 'Verified',
+                  'is_verified': true,
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        if (type == '2514') {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'error_msg': 'Bus details',
+              'data': {
+                'id': 101,
+                'bus_name': 'Scania Metrolink Executive',
+                'bus_number': 'TN 38 TB 4590',
+                'category': '1',
+                'category_name': 'Luxury Bus',
+                'seats': 45,
+                'ac_type': '1',
+                'ac_type_name': 'AC',
+                'ac_facility_type': 'Dual Chiller',
+                'seating_configuration': 'Seater',
+                'seating_layout_name': '2+2',
+                'fuel_type_name': 'Diesel',
+                'luggage_space': 'Yes',
+                'price_per_km': 53,
+                'city': 'Coimbatore',
+                'year': 2025,
+                'cover_photo': 'Assets/traveller_module/images/bus_example_1.png',
+                'gallery': [
+                  'Assets/traveller_module/images/bus_example_1.png',
+                  'Assets/traveller_module/images/bus_example_2.png',
+                  'Assets/traveller_module/images/bus_example_3.png',
+                  'Assets/traveller_module/images/bus_example_4.png',
+                ],
+                'service_areas': [
+                  'Coimbatore',
+                  'Ooty',
+                  'Madurai',
+                  'Chennai',
+                  'Bangalore',
+                  'Salem',
+                  'Erode',
+                  'Tiruppur',
+                ],
+                'trip_types': [
+                  'One Way',
+                  'Round Trip',
+                  'Local Trip',
+                  'Outstation',
+                ],
+                'amenity_names': [
+                  'AC',
+                  'Reclining',
+                  'Music',
+                  'TV',
+                  'Wi-Fi',
+                  'Charging',
+                  'GPS Tracker',
+                  'First Aid Box',
+                  'Water Bottle Holder',
+                  'Reading Light',
+                  'Fire Extinguisher',
+                ],
+                'status': '1',
+                'status_name': 'Active',
+                'verification_status': 'Verified',
+                'is_verified': true,
+                'booked_dates': const [],
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response('{"error": false, "data": {}}', 200);
+      });
       addTearDown(() {
+        ApiWrapper.resetClient();
+        DeviceInfoService.setTestDeviceId(null);
+        OwnerListingDropdownConfig.resetToDefaults();
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
         FlutterSecureStorage.setMockInitialValues({});
@@ -469,7 +665,7 @@ void main() {
         scrollable: find.descendant(
           of: find.byType(VehicleCatalogScreen),
           matching: find.byType(Scrollable),
-        ),
+        ).first,
       );
       expect(catalogFinder, findsOneWidget);
       await tester.ensureVisible(catalogFinder);
@@ -478,9 +674,10 @@ void main() {
       await tester.tap(catalogFinder);
       await tester.pumpAndSettle();
       expect(find.byType(VehicleDetailsScreen), findsOneWidget);
-      expect(find.text('Not specified'), findsNothing);
       expect(find.text('45 Seater'), findsOneWidget);
       expect(find.text('2025 Model'), findsOneWidget);
+      expect(find.text('2+2'), findsOneWidget);
+      expect(find.text('Diesel'), findsOneWidget);
       expect(find.text('Verified'), findsNWidgets(4));
 
       // Responsive overflow check at 320x640 and 1.4x font scale

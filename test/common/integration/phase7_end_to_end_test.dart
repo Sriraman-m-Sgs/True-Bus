@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:true_travels/features/common/services/device_info_service.dart';
 import 'package:true_travels/owner_module/bookings/presentation/owner_booking_details_screen.dart';
 import 'package:true_travels/owner_module/listing/models/owner_listing_preview_data.dart';
 import 'package:true_travels/owner_module/listing/providers/owner_vehicle_listing_provider.dart';
 import 'package:true_travels/owner_module/profile/presentation/owner_profile_screen.dart';
 import 'package:true_travels/owner_module/subscription/presentation/owner_subscription_screen.dart';
+import 'package:true_travels/owner_module/subscription/providers/owner_subscription_provider.dart';
 import 'package:true_travels/traveller_module/features/booking/presentation/booking_screen.dart';
 import 'package:true_travels/traveller_module/features/booking/presentation/contact_details_screen.dart';
 import 'package:true_travels/traveller_module/features/booking/presentation/fare_payment_screen.dart';
@@ -27,34 +29,27 @@ void main() {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       FlutterSecureStorage.setMockInitialValues({});
+      DeviceInfoService.setTestDeviceId('phase7_e2e_dev');
       addTearDown(() {
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
+        DeviceInfoService.setTestDeviceId(null);
         FlutterSecureStorage.setMockInitialValues({});
       });
 
-      // 1. Owner configures Steps 1-3 including private docs and canonical amenities
+      // 1. Owner configures Steps 1-3 including private docs and website amenities
       final listingProvider = OwnerVehicleListingProvider();
       addTearDown(listingProvider.dispose);
-      listingProvider.setVehicleType('Luxury Bus');
+      listingProvider.setVehicleCategory('Tourist Bus');
       listingProvider.setSeatingCapacity('45');
+      listingProvider.setAcType('AC');
+      listingProvider.setSeatingLayout('2+2 Pushback');
+      listingProvider.setFuelType('Diesel (BS-VI)');
+      listingProvider.setPricePerKm('28');
+      listingProvider.setBaseCity('Coimbatore');
+      listingProvider.setState('Tamil Nadu');
       listingProvider.setMfgYear('2025');
-      listingProvider.setLuggageSpace('Yes');
-      listingProvider.setFuelType('Diesel');
-      listingProvider.setSeatingConfiguration('Seater');
-      listingProvider.setSeatingLayout('2+2');
-      listingProvider.setSelectedAmenities(['AC', 'Reclining', 'GPS Tracker']);
-      listingProvider.setAcFacilityType('Dual Chiller');
-      listingProvider.setExteriorPhoto(
-        'Assets/traveller_module/images/bus_example_1.png',
-      );
-      listingProvider.setInteriorPhoto(
-        'Assets/traveller_module/images/bus_example_2.png',
-      );
-      listingProvider.addServiceDistrict('Coimbatore');
-      listingProvider.addServiceDistrict('Ooty');
-      listingProvider.toggleTripType('One Way');
-      listingProvider.toggleTripType('Outstation');
+      listingProvider.setSelectedAmenities(['Pushback Seats', 'GPS Tracking', 'USB Ports']);
       listingProvider.validateAndUploadDocument(
         docKey: 'rc',
         fileNameOrPath: 'secret_rc_owner_doc.pdf',
@@ -62,9 +57,9 @@ void main() {
         fileSizeBytes: 24576,
       );
       listingProvider.validateAndUploadDocument(
-        docKey: 'insurance',
-        fileNameOrPath: 'secret_insurance_doc.pdf',
-        filePath: '/private/docs/secret_insurance_doc.pdf',
+        docKey: 'permit',
+        fileNameOrPath: 'secret_permit_doc.pdf',
+        filePath: '/private/docs/secret_permit_doc.pdf',
         fileSizeBytes: 24576,
       );
       listingProvider.validateAndUploadDocument(
@@ -83,8 +78,8 @@ void main() {
 
       expect(customerModel.isDocumentsVerified, isFalse);
       expect(customerModel.suitableFor, isEmpty);
-      expect(customerModel.tripTypes, const ['Round Trip']);
-      expect(customerModel.amenities, const ['AC', 'Reclining', 'GPS Tracker']);
+      expect(customerModel.effectiveHasAc, isTrue);
+      expect(customerModel.amenities, const ['USB Ports', 'Pushback Seats', 'GPS Tracking']);
 
       // 2. Render Customer VehicleDetailsScreen -> verify privacy & no vehicle Suitable For
       await tester.pumpWidget(
@@ -98,14 +93,12 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Benz Touring Liner'), findsOneWidget);
-      expect(find.text('Dual Chiller'), findsOneWidget);
       expect(find.text('Verification Pending'), findsOneWidget);
-      expect(find.text('Suitable For'), findsOneWidget);
-      expect(find.text('Round Trip'), findsOneWidget);
+      expect(find.text('Coimbatore'), findsOneWidget);
       expect(find.text('Family Trips'), findsNothing);
       expect(find.text('Corporate Tours'), findsNothing);
       expect(find.textContaining('secret_rc_owner_doc.pdf'), findsNothing);
-      expect(find.textContaining('secret_insurance_doc.pdf'), findsNothing);
+      expect(find.textContaining('secret_permit_doc.pdf'), findsNothing);
       expect(find.textContaining('secret_fitness_doc.pdf'), findsNothing);
 
       // 3. Toggle Wishlist and verify item preserves CustomerVehicleModel
@@ -154,8 +147,12 @@ void main() {
         find.widgetWithText(TextField, 'e.g. 40'),
         '32',
       );
-      bookingProvider.setDepartureDate(DateTime(2026, 12, 29));
-      bookingProvider.setReturnDate(DateTime(2026, 12, 31));
+      bookingProvider.setDepartureDate(
+        DateTime.now().add(const Duration(days: 2)),
+      );
+      bookingProvider.setReturnDate(
+        DateTime.now().add(const Duration(days: 4)),
+      );
       bookingProvider.setPickupTime(const TimeOfDay(hour: 6, minute: 45));
       bookingProvider.setTripPurpose('Wedding & Event');
       await tester.pumpAndSettle();
@@ -176,7 +173,7 @@ void main() {
       await tester.tap(find.text('Confirm Booking'));
       await tester.pumpAndSettle();
 
-      // FarePaymentScreen shows ₹28,750 and truthful demo caption
+      // FarePaymentScreen shows dynamic quote pending copy and truthful demo caption
       expect(find.byType(FarePaymentScreen), findsOneWidget);
       expect(
         find.text('Demo request preview · Payment & server confirmation pending'),
@@ -185,9 +182,9 @@ void main() {
       await tester.tap(find.widgetWithText(ElevatedButton, 'Confirm Booking'));
       await tester.pumpAndSettle();
 
-      // PaymentScreen shows aligned ₹28,750 & truthful demo copy
+      // PaymentScreen shows aligned quote pending & truthful demo copy
       expect(find.byType(PaymentScreen), findsOneWidget);
-      expect(find.text('₹28,750'), findsOneWidget);
+      expect(find.text('Quote pending owner confirmation'), findsOneWidget);
       expect(find.text('Demo Payment Preview'), findsOneWidget);
 
       await tester.tap(find.text('Pay by any UPI App'));
@@ -239,9 +236,11 @@ void main() {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       FlutterSecureStorage.setMockInitialValues({});
+      DeviceInfoService.setTestDeviceId('phase7_e2e_dev');
       addTearDown(() {
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
+        DeviceInfoService.setTestDeviceId(null);
         FlutterSecureStorage.setMockInitialValues({});
       });
 
@@ -252,8 +251,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Growing Fleet'), findsOneWidget);
-      expect(find.text('Valid till: 31 Dec 2026'), findsOneWidget);
+      expect(find.text(OwnerSubscriptionProvider.unavailablePlanLabel), findsOneWidget);
+      expect(find.text(OwnerSubscriptionProvider.unavailableSummary), findsOneWidget);
+      expect(find.text('Growing Fleet'), findsNothing);
+      expect(find.text('Valid till: 31 Dec 2026'), findsNothing);
       expect(find.text('Pro Plan'), findsNothing);
       expect(find.text('Valid till Nov 22, 2026'), findsNothing);
 
@@ -267,8 +268,12 @@ void main() {
       ).pop();
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(find.text('Growing Fleet'));
-      await tester.tap(find.text('Growing Fleet'));
+      await tester.ensureVisible(
+        find.text(OwnerSubscriptionProvider.unavailablePlanLabel),
+      );
+      await tester.tap(
+        find.text(OwnerSubscriptionProvider.unavailablePlanLabel),
+      );
       await tester.pumpAndSettle();
       expect(find.byType(OwnerSubscriptionScreen), findsOneWidget);
       expect(

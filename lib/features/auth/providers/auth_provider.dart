@@ -5,8 +5,10 @@ import 'package:true_travels/features/auth/models/category_list_response_model.d
 import 'package:true_travels/features/auth/models/login_response_model.dart';
 import 'package:true_travels/features/auth/models/verify_otp_response_model.dart';
 import 'package:true_travels/features/auth/services/auth_api_service.dart';
+import 'package:true_travels/features/auth/services/auth_session_coordinator.dart';
 import 'package:true_travels/features/auth/services/auth_storage_service.dart';
 import 'package:true_travels/features/common/api/api_config.dart';
+import 'package:true_travels/features/profile/models/profile_save_response_model.dart';
 import 'package:true_travels/traveller_module/features/profile/domain/user_profile_service.dart';
 
 enum UserRole { traveller, owner }
@@ -15,8 +17,25 @@ enum OtpChannel { whatsapp, sms }
 
 enum VerificationPhase { idle, dispersal, floating, converging, success }
 
+/// Outcome returned by [AuthProvider.performLogout].
+class LogoutOutcome {
+  final bool success;
+  final bool sessionExpired;
+  final bool shouldNavigateToLogin;
+  final String message;
+
+  const LogoutOutcome({
+    required this.success,
+    this.sessionExpired = false,
+    this.shouldNavigateToLogin = false,
+    required this.message,
+  });
+}
+
 /// Holds authentication flow state across Login, OTP Verification, and Role Selection.
 class AuthProvider extends ChangeNotifier {
+  static const int otpCountdownSeconds = 30;
+
   // Mobile & referral input state
   String _mobileNumber = '';
   bool _hasReferralCode = false;
@@ -29,7 +48,7 @@ class AuthProvider extends ChangeNotifier {
   // OTP flow state
   OtpChannel _selectedChannel = OtpChannel.sms;
   String _otp = '';
-  int _secondsRemaining = 35;
+  int _secondsRemaining = otpCountdownSeconds;
   VerificationPhase _verificationPhase = VerificationPhase.idle;
   Timer? _countdownTimer;
 
@@ -46,11 +65,16 @@ class AuthProvider extends ChangeNotifier {
   List<CategoryItem> _categories = const [];
   bool _isCategoryLoading = false;
   bool _isCategorySaving = false;
+  bool _isResendingOtp = false;
   bool _isSessionRestoring = false;
   Future<bool>? _restoreSessionInFlight;
+  bool _isLoggingOut = false;
+  String? _storedLedId;
   String? _categoryErrorMessage;
   String? _selectedCategoryValue;
   String? _selectedCategoryName;
+  String? _provisionalCategoryValue;
+  String? _provisionalCategoryName;
 
   String get mobileNumber => _mobileNumber;
   String get formattedPhoneNumber =>
@@ -79,10 +103,25 @@ class AuthProvider extends ChangeNotifier {
   List<CategoryItem> get categories => _categories;
   bool get isCategoryLoading => _isCategoryLoading;
   bool get isCategorySaving => _isCategorySaving;
+  bool get isResendingOtp => _isResendingOtp;
   bool get isSessionRestoring => _isSessionRestoring;
+  bool get isLoggingOut => _isLoggingOut;
   String? get categoryErrorMessage => _categoryErrorMessage;
   String? get selectedCategoryValue => _selectedCategoryValue;
   String? get selectedCategoryName => _selectedCategoryName;
+  String? get provisionalCategoryValue => _provisionalCategoryValue;
+  String? get provisionalCategoryName => _provisionalCategoryName;
+  int? get ledId =>
+      _verifyOtpResponse?.ledId ??
+      _loginResponse?.ledId ??
+      int.tryParse(_storedLedId ?? '');
+  String get email => (_verifyOtpResponse?.email.isNotEmpty ?? false)
+      ? _verifyOtpResponse!.email
+      : UserProfileService.profile.value.email;
+  String get city => _verifyOtpResponse?.city ?? '';
+  String get location => (_verifyOtpResponse?.location.isNotEmpty ?? false)
+      ? _verifyOtpResponse!.location
+      : UserProfileService.profile.value.location;
   bool get hasSavedCategory =>
       AuthStorageService.normalizeValidCategory(
         cusType: _selectedCategoryValue,
@@ -90,13 +129,23 @@ class AuthProvider extends ChangeNotifier {
       ) !=
       null;
 
+  int? _profileCoinsBalance;
+  String? _profileExpiryDate;
+  int? _profileDaysLeft;
+  bool? _profileCoinsExpired;
+
   bool get welcomeBonusGiven => _verifyOtpResponse?.welcomeBonusGiven ?? false;
   int get welcomeCoins => _verifyOtpResponse?.welcomeCoins ?? 0;
-  int get coinsBalance => _verifyOtpResponse?.coinsBalance ?? 0;
+  int get coinsBalance =>
+      _verifyOtpResponse?.coinsBalance ?? _profileCoinsBalance ?? 0;
   int get validityDays => _verifyOtpResponse?.validityDays ?? 0;
-  String get expiryDate => _verifyOtpResponse?.expiryDate ?? '';
-  int get daysLeft => _verifyOtpResponse?.daysLeft ?? 0;
-  bool get coinsExpired => _verifyOtpResponse?.coinsExpired ?? false;
+  String get expiryDate =>
+      _verifyOtpResponse?.expiryDate.isNotEmpty == true
+          ? _verifyOtpResponse!.expiryDate
+          : (_profileExpiryDate ?? '');
+  int get daysLeft => _verifyOtpResponse?.daysLeft ?? _profileDaysLeft ?? 0;
+  bool get coinsExpired =>
+      _verifyOtpResponse?.coinsExpired ?? _profileCoinsExpired ?? false;
 
   static String sanitizePhone(String raw) {
     return raw.trim().replaceAll(RegExp(r'\D'), '');
@@ -105,10 +154,6 @@ class AuthProvider extends ChangeNotifier {
   static bool isValidIndianMobile(String sanitizedPhone) {
     return sanitizedPhone.length == 10 &&
         RegExp(r'^[5-9]').hasMatch(sanitizedPhone);
-  }
-
-  static bool isDeveloperBypassNumber(String sanitizedPhone) {
-    return sanitizedPhone == '8888888888';
   }
 
   static UserRole resolveUserRole({String? cusType, String? cusTypeName}) {
@@ -128,13 +173,8 @@ class AuthProvider extends ChangeNotifier {
     return parsed.isBefore(DateTime.now());
   }
 
-  static bool isUnauthorizedErrorMessage(String message) {
-    final normalized = message.trim().toLowerCase();
-    return normalized.contains('expired') ||
-        normalized.contains('unauthorized') ||
-        normalized.contains('invalid token') ||
-        normalized.contains('token invalid');
-  }
+  static bool isUnauthorizedErrorMessage(String message) =>
+      AuthSessionCoordinator.isUnauthorizedErrorMessage(message);
 
   void setMobileNumber(String rawValue) {
     final sanitized = sanitizePhone(rawValue);
@@ -250,14 +290,25 @@ class AuthProvider extends ChangeNotifier {
         _selectedCategoryName = matching.name;
         _selectedRole = matching.toUserRole;
       } else {
-        _categoryErrorMessage = response.errorMsg.isNotEmpty
-            ? response.errorMsg
-            : 'Unable to load categories.';
+        if (forceRefresh) {
+          _categories = const [];
+        }
+        _categoryErrorMessage = response.error
+            ? (response.errorMsg.isNotEmpty
+                  ? response.errorMsg
+                  : 'Unable to load categories.')
+            : 'No categories available right now.';
       }
     } on AuthApiException catch (e) {
+      if (forceRefresh) {
+        _categories = const [];
+      }
       _categoryErrorMessage = e.message;
       debugPrint('Category API Error: ${e.message}');
     } catch (e) {
+      if (forceRefresh) {
+        _categories = const [];
+      }
       _categoryErrorMessage = 'Unable to load categories right now.';
       debugPrint('Category API Error: $e');
     } finally {
@@ -270,71 +321,65 @@ class AuthProvider extends ChangeNotifier {
   Future<bool> saveSelectedCategory({String? fallbackPhone}) async {
     if (_isCategorySaving) return false;
 
-    final storedMobile = (await AuthStorageService.getMobile()) ?? '';
-    final digits = sanitizePhone(fallbackPhone ?? '');
-    final fallbackMobile = digits.length > 10
-        ? digits.substring(digits.length - 10)
-        : digits;
-    final resolvedMobile = _firstNonEmptyString([
-      _mobileNumber,
-      fallbackMobile,
-      storedMobile,
-    ]);
-
-    if (isDeveloperBypassNumber(resolvedMobile)) {
-      _categoryErrorMessage = null;
-      notifyListeners();
-      return true;
-    }
-
-    final storedToken = await AuthStorageService.getToken();
-    final storedUserId = await AuthStorageService.getUserId();
-    final storedCid = await AuthStorageService.getCid();
-
-    final resolvedCategoryId =
-        _selectedCategoryValue ?? (_selectedRole == UserRole.owner ? '1' : '2');
-    final resolvedToken = _isAuthenticated
-        ? _firstNonEmptyString([
-            storedToken,
-            _fToken,
-            _verifyOtpResponse?.fToken,
-          ])
-        : _firstNonEmptyString([storedToken]);
-    final resolvedUserId = _firstNonEmptyString([
-      storedUserId,
-      _userId,
-      _verifyOtpResponse?.userId?.toString(),
-    ]);
-    final resolvedCid = _firstNonEmptyString([
-      storedCid,
-      _cid,
-      _verifyOtpResponse?.cid,
-    ]);
-
-    if (!isValidIndianMobile(resolvedMobile)) {
-      _categoryErrorMessage =
-          'Verified mobile number is unavailable. Please log in again.';
-      notifyListeners();
-      return false;
-    }
-
-    if (resolvedToken.isEmpty || resolvedCid.isEmpty) {
-      _categoryErrorMessage =
-          'Authentication session token is missing. Please log in again.';
-      notifyListeners();
-      return false;
-    }
-
-    _userId = resolvedUserId.isNotEmpty ? resolvedUserId : _userId;
-    _cid = resolvedCid;
-    _fToken = resolvedToken;
-    _mobileNumber = resolvedMobile;
-
+    // Acquire saving lock synchronously before any `await` so rapid duplicate
+    // taps cannot launch concurrent save requests.
     _isCategorySaving = true;
     _categoryErrorMessage = null;
     notifyListeners();
 
     try {
+      final storedMobile = (await AuthStorageService.getMobile()) ?? '';
+      final digits = sanitizePhone(fallbackPhone ?? '');
+      final fallbackMobile = digits.length > 10
+          ? digits.substring(digits.length - 10)
+          : digits;
+      final resolvedMobile = _firstNonEmptyString([
+        _mobileNumber,
+        fallbackMobile,
+        storedMobile,
+      ]);
+
+      final storedToken = await AuthStorageService.getToken();
+      final storedUserId = await AuthStorageService.getUserId();
+      final storedCid = await AuthStorageService.getCid();
+
+      final resolvedCategoryId =
+          _selectedCategoryValue ?? (_selectedRole == UserRole.owner ? '1' : '2');
+      final resolvedToken = _isAuthenticated
+          ? _firstNonEmptyString([
+              storedToken,
+              _fToken,
+              _verifyOtpResponse?.fToken,
+            ])
+          : _firstNonEmptyString([storedToken]);
+      final resolvedUserId = _firstNonEmptyString([
+        storedUserId,
+        _userId,
+        _verifyOtpResponse?.userId?.toString(),
+      ]);
+      final resolvedCid = _firstNonEmptyString([
+        storedCid,
+        _cid,
+        _verifyOtpResponse?.cid,
+      ]);
+
+      if (!isValidIndianMobile(resolvedMobile)) {
+        _categoryErrorMessage =
+            'Verified mobile number is unavailable. Please log in again.';
+        return false;
+      }
+
+      if (resolvedToken.isEmpty || resolvedCid.isEmpty) {
+        _categoryErrorMessage =
+            'Authentication session token is missing. Please log in again.';
+        return false;
+      }
+
+      _userId = resolvedUserId.isNotEmpty ? resolvedUserId : _userId;
+      _cid = resolvedCid;
+      _fToken = resolvedToken;
+      _mobileNumber = resolvedMobile;
+
       final response = await AuthApiService.saveCategory(
         cid: resolvedCid,
         mobile: resolvedMobile,
@@ -355,18 +400,23 @@ class AuthProvider extends ChangeNotifier {
 
       final fallbackCategoryName = _selectedCategoryName ??
           (_selectedRole == UserRole.owner ? 'Owner' : 'Customer');
-      final returnedOrSelectedId =
-          response.cat.isNotEmpty ? response.cat : resolvedCategoryId;
-      final returnedOrSelectedName =
-          response.catName.isNotEmpty ? response.catName : fallbackCategoryName;
+      final confirmedId = response.cat.isNotEmpty
+          ? response.cat
+          : (response.cusType.isNotEmpty
+                ? response.cusType
+                : resolvedCategoryId);
+      final confirmedName = response.catName.isNotEmpty
+          ? response.catName
+          : (response.cusTypeName.isNotEmpty
+                ? response.cusTypeName
+                : fallbackCategoryName);
       final normalizedSaved = AuthStorageService.normalizeValidCategory(
-        cusType: returnedOrSelectedId,
-        cusTypeName: returnedOrSelectedName,
+        cusType: confirmedId,
+        cusTypeName: confirmedName,
       );
-      final persistedCategoryId =
-          normalizedSaved?['cus_type'] ?? returnedOrSelectedId;
+      final persistedCategoryId = normalizedSaved?['cus_type'] ?? confirmedId;
       final persistedCategoryName =
-          normalizedSaved?['cus_type_name'] ?? returnedOrSelectedName;
+          normalizedSaved?['cus_type_name'] ?? confirmedName;
 
       _selectedCategoryValue = persistedCategoryId;
       _selectedCategoryName = persistedCategoryName;
@@ -438,6 +488,7 @@ class AuthProvider extends ChangeNotifier {
           digits.length > 10 ? digits.substring(digits.length - 10) : digits;
 
       final storedCid = session['cid']?.trim() ?? '';
+      final storedLedId = session['led_id']?.trim() ?? '';
       final effectiveCid = storedCid.isNotEmpty ? storedCid : ApiConfig.cid;
 
       if (token.isEmpty ||
@@ -455,6 +506,7 @@ class AuthProvider extends ChangeNotifier {
       final storedAvatar = session['profile_image']?.trim() ?? '';
 
       _userId = userId.isNotEmpty ? userId : null;
+      _storedLedId = storedLedId.isNotEmpty ? storedLedId : null;
       _cid = effectiveCid;
       _fToken = token;
       _mobileNumber = normalizedMobile;
@@ -499,6 +551,131 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  /// Logs out via backend API `2502` using active `f_token`, `cid`, and
+  /// optional `led_id`. Clears the local session ONLY when backend logout
+  /// succeeds or when the backend reports an already-expired/logged-out token;
+  /// temporary network/backend errors preserve the valid local session.
+  Future<LogoutOutcome> performLogout({
+    String? cid,
+    String? token,
+    String? ledId,
+  }) async {
+    if (_isLoggingOut) {
+      return const LogoutOutcome(
+        success: false,
+        message: 'Logout is already in progress.',
+      );
+    }
+
+    _isLoggingOut = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final storedToken = await AuthStorageService.getToken();
+      final resolvedToken = (token != null && token.trim().isNotEmpty)
+          ? token.trim()
+          : ((_fToken != null && _fToken!.trim().isNotEmpty)
+              ? _fToken!.trim()
+              : (storedToken ?? ''));
+
+      // Unauthenticated/bypass sessions without a token clear local state safely.
+      if (resolvedToken.isEmpty) {
+        await logout();
+        return const LogoutOutcome(
+          success: true,
+          shouldNavigateToLogin: true,
+          message: 'Logged out successfully',
+        );
+      }
+
+      final storedCid = await AuthStorageService.getCid();
+      final resolvedCid = (cid != null && cid.trim().isNotEmpty)
+          ? cid.trim()
+          : ((_cid != null && _cid!.trim().isNotEmpty)
+              ? _cid!.trim()
+              : ((storedCid != null && storedCid.trim().isNotEmpty)
+                  ? storedCid.trim()
+                  : ApiConfig.cid));
+
+      final storedLedId = await AuthStorageService.getLedId();
+      final storedUserId = await AuthStorageService.getUserId();
+      final resolvedLedId = (ledId != null && ledId.trim().isNotEmpty)
+          ? ledId.trim()
+          : (_resolveValidId(this.ledId) ??
+              _resolveValidIdString(_storedLedId) ??
+              _resolveValidIdString(storedLedId) ??
+              _resolveValidIdString(_userId) ??
+              _resolveValidIdString(storedUserId));
+
+      final response = await AuthApiService.logout(
+        cid: resolvedCid,
+        token: resolvedToken,
+        ledId: resolvedLedId,
+      );
+
+      if (!response.error) {
+        await logout();
+        return LogoutOutcome(
+          success: true,
+          shouldNavigateToLogin: true,
+          message: response.errorMsg.isNotEmpty
+              ? response.errorMsg
+              : 'Logged out successfully',
+        );
+      }
+
+      final errMsg = response.errorMsg.isNotEmpty
+          ? response.errorMsg
+          : 'Unable to log out right now. Please try again.';
+      if (isUnauthorizedErrorMessage(errMsg)) {
+        await logout();
+        return LogoutOutcome(
+          success: false,
+          sessionExpired: true,
+          shouldNavigateToLogin: true,
+          message: errMsg,
+        );
+      }
+
+      _errorMessage = errMsg;
+      notifyListeners();
+      return LogoutOutcome(
+        success: false,
+        shouldNavigateToLogin: false,
+        message: errMsg,
+      );
+    } on UnauthorizedApiException catch (e) {
+      await logout();
+      return LogoutOutcome(
+        success: false,
+        sessionExpired: true,
+        shouldNavigateToLogin: true,
+        message: e.message,
+      );
+    } on AuthApiException catch (e) {
+      _errorMessage = e.message;
+      notifyListeners();
+      return LogoutOutcome(
+        success: false,
+        shouldNavigateToLogin: false,
+        message: e.message,
+      );
+    } catch (_) {
+      const msg = 'Unable to log out right now. Please try again.';
+      _errorMessage = msg;
+      notifyListeners();
+      return const LogoutOutcome(
+        success: false,
+        shouldNavigateToLogin: false,
+        message: msg,
+      );
+    } finally {
+      _isLoggingOut = false;
+      notifyListeners();
+    }
+  }
+
   /// Clears the persisted session, token, and in-memory auth/profile state.
   Future<void> logout() async {
     _countdownTimer?.cancel();
@@ -511,13 +688,14 @@ class AuthProvider extends ChangeNotifier {
     _isLoading = false;
     _errorMessage = null;
     _otp = '';
-    _secondsRemaining = 35;
+    _secondsRemaining = otpCountdownSeconds;
     _verificationPhase = VerificationPhase.idle;
     _loginResponse = null;
     _verifyOtpResponse = null;
     _authResponse = null;
     _isAuthenticated = false;
     _userId = null;
+    _storedLedId = null;
     _cid = null;
     _fToken = null;
     _isNewUser = true;
@@ -528,6 +706,12 @@ class AuthProvider extends ChangeNotifier {
     _categoryErrorMessage = null;
     _selectedCategoryValue = null;
     _selectedCategoryName = null;
+    _provisionalCategoryValue = null;
+    _provisionalCategoryName = null;
+    _profileCoinsBalance = null;
+    _profileExpiryDate = null;
+    _profileDaysLeft = null;
+    _profileCoinsExpired = null;
     notifyListeners();
 
     await AuthStorageService.clearVerifiedSession();
@@ -574,22 +758,118 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  void startOtpSession({int countdownSeconds = 35}) {
+  String? _resolveValidId(int? id) {
+    if (id == null || id <= 0) return null;
+    return id.toString();
+  }
+
+  String? _resolveValidIdString(String? raw) {
+    final trimmed = raw?.trim() ?? '';
+    final lower = trimmed.toLowerCase();
+    if (trimmed.isEmpty ||
+        trimmed == '0' ||
+        lower == 'null' ||
+        lower == 'undefined') {
+      return null;
+    }
+    final parsed = int.tryParse(trimmed);
+    if (parsed != null && parsed <= 0) return null;
+    return trimmed;
+  }
+
+  Map<String, String>? _resolveCategoryFromLoginResponse(
+    LoginResponseModel? response,
+  ) {
+    if (response == null) return null;
+    final resolvedCatName = response.catName.isNotEmpty
+        ? response.catName
+        : response.cusTypeName;
+    return AuthStorageService.normalizeValidCategory(
+          cusType: response.cat,
+          cusTypeName: resolvedCatName,
+        ) ??
+        AuthStorageService.normalizeValidCategory(
+          cusType: response.cusType,
+          cusTypeName: response.cusTypeName,
+        );
+  }
+
+  bool _hasNumericCategoryValue(String rawValue) {
+    final trimmed = rawValue.trim().toLowerCase();
+    return trimmed.isNotEmpty &&
+        trimmed != '0' &&
+        trimmed != 'null' &&
+        trimmed != 'undefined';
+  }
+
+  Map<String, String>? _resolveCategoryFromRole(String role) {
+    final normalized = role.trim().toLowerCase();
+    if (normalized.isEmpty) return null;
+    if (normalized == 'owner' || normalized.contains('owner')) {
+      return const {'cus_type': '1', 'cus_type_name': 'Owner'};
+    }
+    if (normalized == 'customer' ||
+        normalized.contains('customer') ||
+        normalized.contains('traveller') ||
+        normalized.contains('traveler')) {
+      return const {'cus_type': '2', 'cus_type_name': 'Customer'};
+    }
+    return null;
+  }
+
+  Map<String, String>? _resolveCategoryFromOtpResponse(
+    VerifyOtpResponseModel response,
+  ) {
+    final resolvedCatName = response.catName.isNotEmpty
+        ? response.catName
+        : response.cusTypeName;
+    final fromNumericOrNamed =
+        AuthStorageService.normalizeValidCategory(
+          cusType: response.cusType,
+          cusTypeName: response.cusTypeName,
+        ) ??
+        AuthStorageService.normalizeValidCategory(
+          cusType: response.cat,
+          cusTypeName: resolvedCatName,
+        );
+    if (fromNumericOrNamed != null) {
+      return fromNumericOrNamed;
+    }
+
+    // Only use `role` when numeric category fields (`cus_type`, `cat`) are
+    // empty/unassigned, never overriding a numeric category with a role string.
+    final hasNumericCategory =
+        _hasNumericCategoryValue(response.cusType) ||
+        _hasNumericCategoryValue(response.cat);
+    if (hasNumericCategory) {
+      return null;
+    }
+    return _resolveCategoryFromRole(response.role);
+  }
+
+  void startOtpSession({int countdownSeconds = otpCountdownSeconds}) {
     _otp = '';
     _errorMessage = null;
     _isLoading = false;
+    _isResendingOtp = false;
     _isAuthenticated = false;
     _verifyOtpResponse = null;
     _categories = const [];
-    _selectedCategoryValue = null;
-    _selectedCategoryName = null;
-    _selectedRole = UserRole.traveller;
+    _selectedCategoryValue = _provisionalCategoryValue;
+    _selectedCategoryName = _provisionalCategoryName;
+    _selectedRole = _provisionalCategoryValue != null
+        ? resolveUserRole(
+            cusType: _provisionalCategoryValue,
+            cusTypeName: _provisionalCategoryName,
+          )
+        : UserRole.traveller;
     _categoryErrorMessage = null;
     _verificationPhase = VerificationPhase.idle;
     startCountdown(seconds: countdownSeconds);
   }
 
-  void startCountdown({int seconds = 35}) {
+  /// Stops active resend countdown cleanly.
+  void startCountdown({int seconds = otpCountdownSeconds}) {
     _countdownTimer?.cancel();
     _secondsRemaining = seconds;
     notifyListeners();
@@ -614,13 +894,32 @@ class AuthProvider extends ChangeNotifier {
   }) {
     _loginResponse = response;
     _authResponse = response.rawJson;
-    _userId = response.userId?.toString();
-    _cid = response.cid;
-    _fToken = response.fToken;
+    final resolvedLoginUserId =
+        _resolveValidId(response.userId) ?? _resolveValidId(response.ledId);
+    if (resolvedLoginUserId != null) {
+      _userId = resolvedLoginUserId;
+    }
+    if (response.cid.trim().isNotEmpty) {
+      _cid = response.cid.trim();
+    }
+    if (response.fToken.trim().isNotEmpty) {
+      _fToken = response.fToken.trim();
+    }
     _isNewUser = response.isNewUser;
-    _selectedCategoryValue = null;
-    _selectedCategoryName = null;
-    _selectedRole = UserRole.traveller;
+
+    // Preserve provisional category from Login response without wiping any
+    // valid category state that may already be present.
+    final loginCategory = _resolveCategoryFromLoginResponse(response);
+    if (loginCategory != null) {
+      _provisionalCategoryValue = loginCategory['cus_type'];
+      _provisionalCategoryName = loginCategory['cus_type_name'];
+      _selectedCategoryValue = loginCategory['cus_type'];
+      _selectedCategoryName = loginCategory['cus_type_name'];
+      _selectedRole = resolveUserRole(
+        cusType: _selectedCategoryValue,
+        cusTypeName: _selectedCategoryName,
+      );
+    }
 
     final resolvedMobile = response.mobile.isNotEmpty
         ? sanitizePhone(response.mobile)
@@ -631,8 +930,8 @@ class AuthProvider extends ChangeNotifier {
   }
 
   /// Validates mobile input and sends the login API request via [AuthApiService].
-  /// Returns `null` if invalid, loading, or backend/network error; `'bypass'`
-  /// for developer bypass `8888888888`; or `'otp'` when login succeeds.
+  /// Returns `null` if invalid, loading, or backend/network error; or `'otp'`
+  /// when login succeeds.
   Future<String?> submitMobileNumber(String rawInput) async {
     if (_isLoading) return null;
 
@@ -645,14 +944,6 @@ class AuthProvider extends ChangeNotifier {
       return null;
     }
 
-    if (isDeveloperBypassNumber(phone)) {
-      _errorMessage = null;
-      _isAuthenticated = false;
-      UserProfileService.setPhone('+91 $phone');
-      notifyListeners();
-      return 'bypass';
-    }
-
     _errorMessage = null;
     _isAuthenticated = false;
     _loginResponse = null;
@@ -661,6 +952,8 @@ class AuthProvider extends ChangeNotifier {
     _userId = null;
     _cid = null;
     _fToken = null;
+    _provisionalCategoryValue = null;
+    _provisionalCategoryName = null;
     _selectedCategoryValue = null;
     _selectedCategoryName = null;
     _selectedRole = UserRole.traveller;
@@ -668,9 +961,10 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
+      // Referral UI state (_hasReferralCode / _referralCode) is preserved while
+      // backend referral_code API submission is pending backend API support.
       final response = await AuthApiService.loginWithMobile(
         mobile: phone,
-        referralCode: _hasReferralCode ? _referralCode : '',
       );
 
       if (response.error) {
@@ -698,15 +992,66 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  /// Resend OTP is pending a dedicated backend API confirmation.
-  /// Avoids re-calling Login API (`type: 2500`) or TextBee/WhatsApp gateways.
+  /// Resends OTP via the existing Login API (`type: 2500`) using the same
+  /// request parameters, preserving valid in-memory `f_token` if omitted and
+  /// updating it when a new non-empty token is returned.
   Future<bool> resendOtp(String phoneNumber) async {
-    if (_secondsRemaining > 0 || _isLoading) return false;
+    if (_secondsRemaining > 0 ||
+        _isLoading ||
+        _isResendingOtp ||
+        _verificationPhase != VerificationPhase.idle) {
+      return false;
+    }
 
-    _otp = '';
-    _errorMessage = 'Resend OTP API is pending backend confirmation.';
+    final digits = sanitizePhone(phoneNumber);
+    final fallbackMobile =
+        digits.length > 10 ? digits.substring(digits.length - 10) : digits;
+    final resolvedMobile =
+        _mobileNumber.isNotEmpty ? _mobileNumber : fallbackMobile;
+
+    if (!isValidIndianMobile(resolvedMobile)) {
+      _errorMessage =
+          'Verified mobile number is unavailable. Please log in again.';
+      notifyListeners();
+      return false;
+    }
+
+    _errorMessage = null;
+    _isResendingOtp = true;
     notifyListeners();
-    return false;
+
+    try {
+      final response = await AuthApiService.loginWithMobile(
+        mobile: resolvedMobile,
+      );
+
+      if (response.error) {
+        _errorMessage = response.errorMsg.isNotEmpty
+            ? response.errorMsg
+            : 'Unable to resend OTP. Please try again.';
+        return false;
+      }
+
+      final previousToken = (_fToken ?? '').trim();
+      final incomingToken = response.fToken.trim();
+      _otp = '';
+      _applyLoginResponse(response, fallbackPhone: resolvedMobile);
+      if (incomingToken.isEmpty && previousToken.isNotEmpty) {
+        _fToken = previousToken;
+      }
+      _errorMessage = null;
+      startCountdown(seconds: otpCountdownSeconds);
+      return true;
+    } on AuthApiException catch (e) {
+      _errorMessage = e.message;
+      return false;
+    } catch (_) {
+      _errorMessage = 'Unable to resend OTP right now. Please try again.';
+      return false;
+    } finally {
+      _isResendingOtp = false;
+      notifyListeners();
+    }
   }
 
   /// Verifies the entered 6-digit OTP via [AuthApiService.verifyLoginOtp].
@@ -775,9 +1120,14 @@ class AuthProvider extends ChangeNotifier {
       _isAuthenticated = true;
       _verifyOtpResponse = response;
       _authResponse = response.rawJson;
-      _userId = response.userId?.toString() ?? _userId;
+      _userId = _resolveValidId(response.userId) ??
+          _resolveValidId(response.ledId) ??
+          _resolveValidId(_loginResponse?.userId) ??
+          _resolveValidId(_loginResponse?.ledId) ??
+          _resolveValidIdString(_userId);
       _cid = response.cid.isNotEmpty ? response.cid : resolvedCid;
-      _fToken = response.fToken.isNotEmpty ? response.fToken : resolvedToken;
+      final verifiedToken = response.fToken.trim();
+      _fToken = verifiedToken.isNotEmpty ? verifiedToken : resolvedToken;
       if (response.mobile.isNotEmpty) {
         final digits = sanitizePhone(response.mobile);
         _mobileNumber =
@@ -786,15 +1136,14 @@ class AuthProvider extends ChangeNotifier {
         _mobileNumber = resolvedMobile;
       }
 
-      final backendCategory =
+      final otpCategory = _resolveCategoryFromOtpResponse(response);
+      final loginCategory =
+          _resolveCategoryFromLoginResponse(_loginResponse) ??
           AuthStorageService.normalizeValidCategory(
-            cusType: response.cusType,
-            cusTypeName: response.cusTypeName,
-          ) ??
-          AuthStorageService.normalizeValidCategory(
-            cusType: _loginResponse?.cusType,
-            cusTypeName: _loginResponse?.cusTypeName,
+            cusType: _provisionalCategoryValue,
+            cusTypeName: _provisionalCategoryName,
           );
+      final backendCategory = otpCategory ?? loginCategory;
 
       Map<String, String>? resolvedCategory = backendCategory;
       if (backendCategory != null) {
@@ -833,6 +1182,15 @@ class AuthProvider extends ChangeNotifier {
       final resolvedReferralCode = response.referralCode.isNotEmpty
           ? response.referralCode
           : (_loginResponse?.referralCode ?? '');
+      final resolvedEmail = response.email.isNotEmpty
+          ? response.email
+          : UserProfileService.profile.value.email;
+      final responseLocation = response.location.isNotEmpty
+          ? response.location
+          : response.city;
+      final resolvedLocation = responseLocation.isNotEmpty
+          ? responseLocation
+          : UserProfileService.profile.value.location;
 
       if (resolvedCategory != null) {
         _selectedCategoryValue = resolvedCusType;
@@ -861,14 +1219,20 @@ class AuthProvider extends ChangeNotifier {
         fallbackCusType: resolvedCusType,
         fallbackCusTypeName: resolvedCusTypeName,
         fallbackName: resolvedName,
+        fallbackLocation: resolvedLocation,
+        fallbackEmail: resolvedEmail,
         fallbackProfileImage: resolvedProfileImage,
         fallbackReferralCode: resolvedReferralCode,
       );
-      if (resolvedName.isNotEmpty || resolvedProfileImage.isNotEmpty) {
+      if (resolvedName.isNotEmpty ||
+          resolvedProfileImage.isNotEmpty ||
+          resolvedEmail.isNotEmpty ||
+          resolvedLocation.isNotEmpty) {
         UserProfileService.updateProfile(
           name: resolvedName,
           phone: '+91 $_mobileNumber',
-          location: UserProfileService.profile.value.location,
+          location: resolvedLocation,
+          email: resolvedEmail.isNotEmpty ? resolvedEmail : null,
           avatarFilePath:
               resolvedProfileImage.isNotEmpty ? resolvedProfileImage : null,
         );
@@ -888,6 +1252,78 @@ class AuthProvider extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
     }
+  }
+
+  /// Synchronizes `user_id`, `led_id`, and category details from a verified
+  /// Profile Insert/Update (`type: 2510`) response without overwriting valid
+  /// existing credentials with empty or invalid values.
+  Future<void> applyProfileSaveData(ProfileSaveData data) async {
+    final resolvedUserId =
+        _resolveValidId(data.userId) ??
+        _resolveValidId(data.ledId) ??
+        _resolveValidIdString(_userId);
+    if (resolvedUserId != null) {
+      _userId = resolvedUserId;
+    }
+    final resolvedProfileLedId = _resolveValidId(data.ledId);
+    if (resolvedProfileLedId != null) {
+      _storedLedId = resolvedProfileLedId;
+      await AuthStorageService.saveLedId(resolvedProfileLedId);
+    }
+    if (data.cid.trim().isNotEmpty) {
+      _cid = data.cid.trim();
+    }
+    if (data.mobile.trim().isNotEmpty) {
+      final digits = sanitizePhone(data.mobile);
+      final normalizedMobile =
+          digits.length > 10 ? digits.substring(digits.length - 10) : digits;
+      if (isValidIndianMobile(normalizedMobile) && _mobileNumber.isEmpty) {
+        _mobileNumber = normalizedMobile;
+      }
+    }
+    if (data.coinsBalance > 0) {
+      _profileCoinsBalance = data.coinsBalance;
+    }
+    if (data.expiryDate.trim().isNotEmpty) {
+      _profileExpiryDate = data.expiryDate.trim();
+    }
+    if (data.daysLeft > 0) {
+      _profileDaysLeft = data.daysLeft;
+    }
+    _profileCoinsExpired = data.coinsExpired;
+
+    final resolvedCategory =
+        AuthStorageService.normalizeValidCategory(
+          cusType: data.cusType,
+          cusTypeName: data.cusTypeName,
+        ) ??
+        AuthStorageService.normalizeValidCategory(
+          cusType: data.cat,
+          cusTypeName: data.catName.isNotEmpty
+              ? data.catName
+              : data.cusTypeName,
+        ) ??
+        _resolveCategoryFromRole(data.role);
+
+    if (resolvedCategory != null) {
+      _selectedCategoryValue = resolvedCategory['cus_type'];
+      _selectedCategoryName = resolvedCategory['cus_type_name'];
+      _selectedRole = resolveUserRole(
+        cusType: _selectedCategoryValue,
+        cusTypeName: _selectedCategoryName,
+      );
+      await AuthStorageService.saveSelectedCategory(
+        cusType: _selectedCategoryValue!,
+        cusTypeName: _selectedCategoryName!,
+      );
+      await AuthStorageService.saveAccountCategory(
+        mobile: _mobileNumber,
+        userId: _userId,
+        cusType: _selectedCategoryValue!,
+        cusTypeName: _selectedCategoryName!,
+      );
+    }
+    notifyListeners();
   }
 
   void beginVerification() {
@@ -930,7 +1366,7 @@ class AuthProvider extends ChangeNotifier {
     _isAuthenticated = false;
     _verifyOtpResponse = null;
     _verificationPhase = VerificationPhase.idle;
-    _secondsRemaining = 35;
+    _secondsRemaining = otpCountdownSeconds;
     notifyListeners();
   }
 

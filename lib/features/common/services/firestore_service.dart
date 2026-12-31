@@ -371,7 +371,8 @@ class FirestoreService {
   static Future<void> updateEnquiryStatus(
       String enquiryId, String newStatus) async {
     await Future.delayed(const Duration(milliseconds: 100));
-    final list = _ensureOwnerEnquiriesCache();
+    final list = _ownerEnquiriesCache;
+    if (list == null) return;
     final idx = list.indexWhere((e) => e.id == enquiryId);
     if (idx == -1) return;
     final old = list[idx];
@@ -405,135 +406,13 @@ class FirestoreService {
     String? district,
     bool verifiedOnly = false,
   }) {
-    final list = [
-      const VehicleModel(
-        id: 'veh_001',
-        ownerId: 'owner_cbe_01',
-        name: 'Force Urbania 12 Seater Luxury',
-        category: 'Tempo Traveller',
-        capacity: 12,
-        serviceDistricts: ['Coimbatore', 'Ooty', 'Tiruppur', 'Madurai'],
-        tripTypes: ['Local', 'Outstation'],
-        amenities: ['AC', 'Pushback Seats', 'Audio System', 'USB Charging'],
-        indicativeRate: '₹22/km (Confirm quote with owner)',
-        status: 'approved',
-        verificationBadge: 'Verified Documents',
-        imageUrl: 'Assets/loginscreen_Assets/onbording_image_2.png',
-        createdAt: 1729900000,
-      ),
-      const VehicleModel(
-        id: 'veh_002',
-        ownerId: 'owner_chn_02',
-        name: 'Ashok Leyland 45 Seater AC Sleeper',
-        category: 'Tour Bus',
-        capacity: 45,
-        serviceDistricts: ['Chennai', 'Kanchipuram', 'Vellore', 'Trichy'],
-        tripTypes: ['Outstation'],
-        amenities: ['AC', 'Air Suspension', 'LED TV', 'Individual Charging'],
-        indicativeRate: '₹55/km (Confirm quote with owner)',
-        status: 'approved',
-        verificationBadge: 'Verified Documents',
-        imageUrl: 'Assets/loginscreen_Assets/onbording_image_1.png',
-        createdAt: 1729910000,
-      ),
-      const VehicleModel(
-        id: 'veh_003',
-        ownerId: 'owner_mdu_03',
-        name: 'Innova Crysta 7 Seater Captain Seats',
-        category: 'Car',
-        capacity: 7,
-        serviceDistricts: ['Madurai', 'Dindigul', 'Rameshwaram', 'Kanyakumari'],
-        tripTypes: ['Local', 'Outstation'],
-        amenities: ['Dual AC', 'Pushback Seats', 'Luggage Carrier'],
-        indicativeRate: '₹16/km (Confirm quote with owner)',
-        status: 'approved',
-        verificationBadge: 'Verified Documents',
-        imageUrl: 'Assets/loginscreen_Assets/onbording_image_3.png',
-        createdAt: 1729920000,
-      ),
-      const VehicleModel(
-        id: 'veh_004',
-        ownerId: 'owner_slm_04',
-        name: 'Force Traveller 17 Seater Executive',
-        category: 'Tempo Traveller',
-        capacity: 17,
-        serviceDistricts: ['Salem', 'Namakkal', 'Yercaud', 'Erode'],
-        tripTypes: ['Local', 'Outstation'],
-        amenities: ['AC', 'High Roof', 'Music System'],
-        indicativeRate: '₹26/km (Confirm quote with owner)',
-        status: 'approved',
-        verificationBadge: 'Verified Documents',
-        imageUrl: 'Assets/loginscreen_Assets/onbording_image_2.png',
-        createdAt: 1729930000,
-      ),
-      const VehicleModel(
-        id: 'veh_005',
-        ownerId: 'owner_cbe_01',
-        name: 'SML Isuzu 24 Seater Mini Bus',
-        category: 'Mini Bus',
-        capacity: 24,
-        serviceDistricts: ['Coimbatore', 'Pollachi', 'Valparai'],
-        tripTypes: ['Local', 'Outstation'],
-        amenities: ['Air Suspension', 'Comfort Seats', 'Audio System'],
-        indicativeRate: '₹34/km (Confirm quote with owner)',
-        status: 'under_review',
-        verificationBadge: 'Verification Pending',
-        imageUrl: 'Assets/loginscreen_Assets/onbording_image_1.png',
-        createdAt: 1729940000,
-      ),
-    ];
-
-    return list.where((v) {
-      // Customer discovery must only expose admin-approved & document-verified vehicles.
-      if (v.status != 'approved' ||
-          v.verificationBadge != 'Verified Documents') {
-        return false;
-      }
-      if (category != null && category != 'All' && v.category != category) {
-        return false;
-      }
-      if (district != null &&
-          district != 'All Districts' &&
-          !v.serviceDistricts.contains(district)) {
-        return false;
-      }
-      return true;
-    }).toList();
+    // Hardcoded runtime sample vehicles removed; vehicles are fetched via API 2515.
+    return const <VehicleModel>[];
   }
 
   static List<VehicleModel> _getSampleOwnerVehicles(String uid) {
-    return [
-      VehicleModel(
-        id: 'veh_owner_01',
-        ownerId: uid,
-        name: 'Force Urbania 12 Seater Luxury',
-        category: 'Tempo Traveller',
-        capacity: 12,
-        serviceDistricts: const ['Coimbatore', 'Ooty', 'Tiruppur'],
-        tripTypes: const ['Local', 'Outstation'],
-        amenities: const ['AC', 'Pushback Seats', 'USB Charging'],
-        indicativeRate: '₹22/km',
-        status: 'approved',
-        verificationBadge: 'Verified Documents',
-        imageUrl: 'Assets/loginscreen_Assets/onbording_image_2.png',
-        createdAt: 1729900000,
-      ),
-      VehicleModel(
-        id: 'veh_owner_02',
-        ownerId: uid,
-        name: 'Innova Crysta 7 Seater Captain',
-        category: 'Car',
-        capacity: 7,
-        serviceDistricts: const ['Coimbatore', 'Madurai'],
-        tripTypes: const ['Local', 'Outstation'],
-        amenities: const ['Dual AC', 'Pushback Seats'],
-        indicativeRate: '₹16/km',
-        status: 'under_review',
-        verificationBadge: 'Verification Pending',
-        imageUrl: 'Assets/loginscreen_Assets/onbording_image_3.png',
-        createdAt: 1729920000,
-      ),
-    ];
+    // Hardcoded runtime owner sample vehicles removed; Owner fleet uses API 2516.
+    return const <VehicleModel>[];
   }
 
   static List<EnquiryModel> _getSampleTravellerEnquiries(String uid) {
@@ -593,41 +472,6 @@ class FirestoreService {
   }
 
   static List<EnquiryModel> _getSampleOwnerIncomingEnquiries(String uid) {
-    return [
-      EnquiryModel(
-        id: 'enq_in_001',
-        vehicleId: 'veh_owner_01',
-        vehicleName: 'Force Urbania 12 Seater Luxury',
-        travellerId: 'traveller_ram',
-        travellerName: 'Ramesh Kumar',
-        travellerPhone: '+91 94432 11000',
-        ownerId: uid,
-        pickupLocation: 'Tiruppur',
-        destination: 'Munnar Hill Tour',
-        tripDate: '15 Nov 2026',
-        passengerCount: 11,
-        tripType: 'Round Trip',
-        message: 'Need AC tempo traveller for 3 days Munnar sightseeing.',
-        status: 'awaiting_response',
-        createdAt: 1729950000,
-      ),
-      EnquiryModel(
-        id: 'enq_in_002',
-        vehicleId: 'veh_owner_01',
-        vehicleName: 'Force Urbania 12 Seater Luxury',
-        travellerId: 'traveller_anitha',
-        travellerName: 'Anitha S.',
-        travellerPhone: '+91 97890 22334',
-        ownerId: uid,
-        pickupLocation: 'Coimbatore Airport',
-        destination: 'Isha Yoga Centre',
-        tripDate: '18 Nov 2026',
-        passengerCount: 8,
-        tripType: 'One Way',
-        message: 'Airport pickup for wedding guests with luggage.',
-        status: 'responded',
-        createdAt: 1729945000,
-      ),
-    ];
+    return const <EnquiryModel>[];
   }
 }

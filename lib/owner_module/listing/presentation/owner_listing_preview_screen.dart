@@ -458,6 +458,12 @@ class _OwnerListingPreviewScreenState extends State<OwnerListingPreviewScreen> {
                 icon: Icons.credit_card_outlined,
                 text: regText,
               ),
+              if (_data.listingStatus != null &&
+                  _data.listingStatus!.trim().isNotEmpty)
+                _buildOverviewBadge(
+                  icon: Icons.toggle_on_outlined,
+                  text: 'Status: ${_data.listingStatus!.trim()}',
+                ),
             ],
           ),
           if (_data.rating != null) ...[
@@ -501,6 +507,35 @@ class _OwnerListingPreviewScreenState extends State<OwnerListingPreviewScreen> {
                 color: bodyText,
                 height: 1.4,
               ),
+            ),
+          ],
+          if (_data.baseCity != null && _data.baseCity!.trim().isNotEmpty) ...[
+            SizedBox(height: (12).h),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: EdgeInsets.only(top: (2).h),
+                  child: Icon(
+                    Icons.location_on_outlined,
+                    size: (16).sp,
+                    color: cyanBrandDark,
+                  ),
+                ),
+                SizedBox(width: (6).w),
+                Expanded(
+                  child: Text(
+                    (_data.state != null && _data.state!.trim().isNotEmpty)
+                        ? 'Base Location: ${_data.baseCity!.trim()}, ${_data.state!.trim()}'
+                        : 'Base City: ${_data.baseCity!.trim()}',
+                    style: GoogleFonts.poppins(
+                      fontSize: (12.5).sp,
+                      color: bodyText,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
           if (_data.serviceAreas.isNotEmpty) ...[
@@ -677,7 +712,7 @@ class _OwnerListingPreviewScreenState extends State<OwnerListingPreviewScreen> {
     );
   }
 
-  /// Vehicle Information grid + Service Areas + Trip Types.
+  /// Vehicle Information grid + optional Base City / Legacy Service Areas / Trip Types.
   Widget _buildVehicleInfoSection() {
     final List<Widget> infoTiles = <Widget>[
       _buildInfoGridTile(
@@ -685,74 +720,57 @@ class _OwnerListingPreviewScreenState extends State<OwnerListingPreviewScreen> {
         value: _data.regNumber ?? 'Not provided',
         isMuted: _data.regNumber == null,
       ),
-      _buildInfoGridTile(
-        label: 'Luggage Space',
-        value: _data.luggageSpace ?? 'Not provided',
-        isMuted: _data.luggageSpace == null,
-      ),
-      _buildInfoGridTile(
-        label: 'AC Facility',
-        valueWidget: _data.hasAcAmenity
-            ? Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    padding: EdgeInsets.all((2.5).w),
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFD7F2F4),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      Icons.check_rounded,
-                      size: (11).sp,
-                      color: const Color(0xFF007D56),
-                    ),
-                  ),
-                  SizedBox(width: (5).w),
-                  Flexible(
-                    child: Text(
-                      'Available',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.poppins(
-                        fontSize: (12).sp,
-                        fontWeight: FontWeight.w700,
-                        color: darkText,
-                      ),
-                    ),
-                  ),
-                ],
-              )
-            : Text(
-                'No',
-                style: GoogleFonts.poppins(
-                  fontSize: (12.5).sp,
-                  fontWeight: FontWeight.w700,
-                  color: darkText,
-                ),
-              ),
-      ),
-      if (_data.hasAcAmenity &&
-          _data.acFacilityType != null &&
-          _data.acFacilityType!.trim().isNotEmpty)
+      if (_data.acType != null && _data.acType!.trim().isNotEmpty)
         _buildInfoGridTile(
-          label: 'AC Facility Type',
-          value: _data.acFacilityType!.trim(),
+          label: 'AC Type',
+          value: _data.acType!.trim(),
+        )
+      else if (_data.acFacilityType != null &&
+          _data.acFacilityType!.trim().isNotEmpty) ...[
+        _buildInfoGridTile(
+          label: 'AC Facility',
+          value: _data.hasAcAmenity ? 'Available' : 'No',
         ),
+        if (_data.hasAcAmenity)
+          _buildInfoGridTile(
+            label: 'AC Facility Type',
+            value: _data.acFacilityType!.trim(),
+          ),
+      ],
       if (_data.seatingLayout != null && _data.seatingLayout!.trim().isNotEmpty)
         _buildInfoGridTile(
           label: 'Seating Layout',
           value: _data.seatingLayout!.trim(),
         ),
-      if (_data.sleeperType != null && _data.sleeperType!.trim().isNotEmpty)
-        _buildInfoGridTile(
-          label: 'Configuration',
-          value: _data.sleeperType!.trim(),
-        ),
       if (_data.fuelType != null && _data.fuelType!.trim().isNotEmpty)
         _buildInfoGridTile(
           label: 'Fuel Type',
           value: _data.fuelType!.trim(),
+        ),
+      if (_data.baseCity != null && _data.baseCity!.trim().isNotEmpty)
+        _buildInfoGridTile(
+          label: 'Base City',
+          value: _data.baseCity!.trim(),
+        ),
+      if (_data.state != null && _data.state!.trim().isNotEmpty)
+        _buildInfoGridTile(
+          label: 'State',
+          value: _data.state!.trim(),
+        ),
+      if (_data.listingStatus != null && _data.listingStatus!.trim().isNotEmpty)
+        _buildInfoGridTile(
+          label: 'Listing Status',
+          value: _data.listingStatus!.trim(),
+        ),
+      if (_data.luggageSpace != null && _data.luggageSpace!.trim().isNotEmpty)
+        _buildInfoGridTile(
+          label: 'Luggage Space',
+          value: _data.luggageSpace!.trim(),
+        ),
+      if (_data.sleeperType != null && _data.sleeperType!.trim().isNotEmpty)
+        _buildInfoGridTile(
+          label: 'Configuration',
+          value: _data.sleeperType!.trim(),
         ),
     ];
 
@@ -806,25 +824,17 @@ class _OwnerListingPreviewScreenState extends State<OwnerListingPreviewScreen> {
         ),
         SizedBox(height: (10).h),
         ...rows,
-        SizedBox(height: (16).h),
-        Text(
-          'Service Areas',
-          style: GoogleFonts.poppins(
-            fontSize: (14).sp,
-            fontWeight: FontWeight.w700,
-            color: darkText,
-          ),
-        ),
-        SizedBox(height: (8).h),
-        if (_data.serviceAreas.isEmpty)
+        if (_data.serviceAreas.isNotEmpty) ...[
+          SizedBox(height: (16).h),
           Text(
-            'Not provided',
+            'Service Areas',
             style: GoogleFonts.poppins(
-              fontSize: (12.5).sp,
-              color: mutedText,
+              fontSize: (14).sp,
+              fontWeight: FontWeight.w700,
+              color: darkText,
             ),
-          )
-        else
+          ),
+          SizedBox(height: (8).h),
           Wrap(
             spacing: (8).w,
             runSpacing: (8).h,
@@ -837,25 +847,18 @@ class _OwnerListingPreviewScreenState extends State<OwnerListingPreviewScreen> {
                 )
                 .toList(),
           ),
-        SizedBox(height: (16).h),
-        Text(
-          'Suitable For',
-          style: GoogleFonts.poppins(
-            fontSize: (14).sp,
-            fontWeight: FontWeight.w700,
-            color: darkText,
-          ),
-        ),
-        SizedBox(height: (8).h),
-        if (_data.selectedTripTypes.isEmpty)
+        ],
+        if (_data.selectedTripTypes.isNotEmpty) ...[
+          SizedBox(height: (16).h),
           Text(
-            'Not provided',
+            'Suitable For',
             style: GoogleFonts.poppins(
-              fontSize: (12.5).sp,
-              color: mutedText,
+              fontSize: (14).sp,
+              fontWeight: FontWeight.w700,
+              color: darkText,
             ),
-          )
-        else
+          ),
+          SizedBox(height: (8).h),
           Wrap(
             spacing: (8).w,
             runSpacing: (8).h,
@@ -868,6 +871,7 @@ class _OwnerListingPreviewScreenState extends State<OwnerListingPreviewScreen> {
                 )
                 .toList(),
           ),
+        ],
         if (_data.suitableFor != null && _data.suitableFor!.isNotEmpty) ...[
           SizedBox(height: (16).h),
           Text(
@@ -1107,9 +1111,12 @@ class _OwnerListingPreviewScreenState extends State<OwnerListingPreviewScreen> {
     );
   }
 
-  /// Documents card showing all 5 documents with actual upload statuses.
+  /// Documents card showing listing documents with actual upload statuses.
   Widget _buildDocumentsSection() {
-    const orderedKeys = <String>['rc', 'insurance', 'fitness', 'permit', 'puc'];
+    const defaultKeys = <String>['rc', 'permit', 'fitness'];
+    final List<String> orderedKeys = _data.documents.isNotEmpty
+        ? _data.documents.keys.toList(growable: false)
+        : defaultKeys;
 
     return Container(
       width: double.infinity,
@@ -1314,46 +1321,55 @@ class _OwnerListingPreviewScreenState extends State<OwnerListingPreviewScreen> {
           fallbackIcon: Icons.ac_unit_rounded,
         );
       case 'reclining':
+      case 'pushback seats':
         return const _AmenityVisual(
           assetPath:
               'Assets/owner_module/owner_homescreen_assets/seat_puchback_icon.png',
           fallbackIcon: Icons.event_seat_rounded,
         );
       case 'music':
+      case 'music system':
         return const _AmenityVisual(
           assetPath: 'Assets/traveller_module/home_assets/music_icon_1.png',
           fallbackIcon: Icons.music_note_rounded,
         );
       case 'luggage':
+      case 'luggage space':
         return const _AmenityVisual(
           assetPath:
               'Assets/owner_module/owner_homescreen_assets/lagage_icon_5.png',
           fallbackIcon: Icons.luggage_rounded,
         );
       case 'tv':
+      case 'led tv audio':
         return const _AmenityVisual(
           assetPath: 'Assets/owner_module/owner_homescreen_assets/tv_icon_3.png',
           fallbackIcon: Icons.tv_rounded,
         );
       case 'wi-fi':
+      case 'fast wi-fi':
         return const _AmenityVisual(
           assetPath: 'Assets/traveller_module/images/wifi_icon_1.png',
           fallbackIcon: Icons.wifi_rounded,
         );
       case 'charging':
+      case 'usb ports':
         return const _AmenityVisual(
           assetPath:
               'Assets/owner_module/owner_homescreen_assets/charge_icon_2.png',
-          fallbackIcon: Icons.bolt_rounded,
+          fallbackIcon: Icons.usb_rounded,
         );
       case 'gps tracker':
+      case 'gps tracking':
         return const _AmenityVisual(fallbackIcon: Icons.gps_fixed_rounded);
       case 'first aid box':
+      case 'first aid kit':
         return const _AmenityVisual(
           assetPath: 'Assets/traveller_module/images/firstaid_icon_1.png',
           fallbackIcon: Icons.medical_services_outlined,
         );
       case 'water bottle holder':
+      case 'water bottles':
         return const _AmenityVisual(
           assetPath: 'Assets/traveller_module/images/bottle_icon_1.png',
           fallbackIcon: Icons.local_drink_outlined,
@@ -1361,6 +1377,7 @@ class _OwnerListingPreviewScreenState extends State<OwnerListingPreviewScreen> {
       case 'reading light':
         return const _AmenityVisual(fallbackIcon: Icons.lightbulb_outline);
       case 'fire extinguisher':
+      case 'fire safety':
         return const _AmenityVisual(
           assetPath: 'Assets/traveller_module/images/fireexit_icon_1.png',
           fallbackIcon: Icons.fire_extinguisher_outlined,

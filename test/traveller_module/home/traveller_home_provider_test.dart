@@ -1,11 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:true_travels/traveller_module/home_screen/providers/traveller_home_provider.dart';
+import '../../helpers/test_fixtures.dart';
 
 void main() {
   test(
     'TravellerHomeProvider live search maps categories, matches actual fields, respects missing data, and preserves filters',
     () {
       final homeProvider = TravellerHomeProvider();
+      homeProvider.setHomeVehicles(sampleHomeVehiclesForTests());
       addTearDown(homeProvider.dispose);
 
       const keywordExpectations = <String, String>{

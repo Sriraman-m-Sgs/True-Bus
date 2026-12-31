@@ -1,14 +1,21 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
-import 'package:true_travels/features/common/services/firestore_service.dart';
+import 'package:true_travels/features/bookings/models/booking_models.dart';
+import 'package:true_travels/features/common/navigation/app_route_observer.dart';
 import 'package:true_travels/features/common/validation/form_validation_helper.dart';
-import 'package:true_travels/owner_module/listing/models/owner_listing_preview_data.dart';
-import 'package:true_travels/owner_module/listing/presentation/owner_listing_preview_screen.dart';
+import 'package:true_travels/owner_module/bookings/presentation/owner_booking_details_screen.dart';
+import 'package:true_travels/owner_module/home/providers/owner_dashboard_provider.dart';
+import 'package:true_travels/owner_module/listing/models/bus_list_models.dart';
+import 'package:true_travels/owner_module/listing/presentation/list_vehicle_screen.dart';
 import 'package:true_travels/owner_module/listing/providers/owner_vehicle_listing_provider.dart';
 import 'package:true_travels/owner_module/slots/presentation/owner_manage_slots_screen.dart';
 import 'package:true_travels/owner_module/subscription/presentation/owner_subscription_screen.dart';
 import 'package:true_travels/owner_module/subscription/providers/owner_subscription_provider.dart';
+import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
+import 'package:true_travels/traveller_module/features/vehicles/presentation/vehicle_details_screen.dart';
 import 'package:true_travels/utils/screen_util.dart';
 
 class ListingWorkspaceScreen extends StatefulWidget {
@@ -18,162 +25,182 @@ class ListingWorkspaceScreen extends StatefulWidget {
   State<ListingWorkspaceScreen> createState() => _ListingWorkspaceScreenState();
 }
 
-class _ListingWorkspaceScreenState extends State<ListingWorkspaceScreen> {
+class _ListingWorkspaceScreenState extends State<ListingWorkspaceScreen>
+    with WidgetsBindingObserver, RouteAware {
   static const Color cyanBrand = Color(0xFF02B7C7);
   static const Color limeBrand = Color(0xFFB3EF04);
   static const Color darkTextColor = Color(0xFF1E2022);
   static const Color mutedTextColor = Color(0xFF757575);
   static const Color cardBg = Color(0xFFF8F9FA);
+  ModalRoute<void>? _subscribedRoute;
+  bool _wasInBackground = false;
 
-  void _openAddVehicleWizard({VehicleModel? initialVehicle}) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular((24).r)),
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _refreshWorkspaceFleet();
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (!identical(_subscribedRoute, route)) {
+      if (_subscribedRoute != null) {
+        appRouteObserver.unsubscribe(this);
+      }
+      _subscribedRoute = route;
+      if (route != null) {
+        appRouteObserver.subscribe(this, route);
+      }
+    }
+  }
+
+  Future<void> _refreshWorkspaceFleet() async {
+    if (!mounted) return;
+    final listingProvider = context.read<OwnerVehicleListingProvider>();
+    final dashboardProvider = context.read<OwnerDashboardProvider>();
+    await Future.wait<void>([
+      listingProvider.refreshMyBuses(),
+      dashboardProvider.loadOwnerBookings(
+        statusFilter: '0',
+        forceRefresh: true,
       ),
-      builder: (ctx) => _AddVehicleWizardSheet(initialVehicle: initialVehicle),
+    ]);
+  }
+
+  Future<void> _handlePullToRefresh() async {
+    final provider = context.read<OwnerVehicleListingProvider>();
+    final dashboardProvider = context.read<OwnerDashboardProvider>();
+    final bool hadBuses = provider.myBuses.isNotEmpty;
+    final bool hadBookings = dashboardProvider.dashboardPendingBookings.isNotEmpty;
+    final busesFuture = provider.refreshMyBuses();
+    final bookingsFuture = dashboardProvider.loadOwnerBookings(
+      statusFilter: '0',
+      forceRefresh: true,
+    );
+    final bool busesSuccess = await busesFuture;
+    await bookingsFuture;
+    final bool bookingsSuccess = dashboardProvider.ownerBookingsError == null;
+    if (!mounted) return;
+    if (!busesSuccess && hadBuses && provider.myBusesError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(provider.myBusesError!)),
+      );
+      return;
+    }
+    if (!bookingsSuccess &&
+        hadBookings &&
+        dashboardProvider.ownerBookingsError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(dashboardProvider.ownerBookingsError!)),
+      );
+    }
+  }
+
+  Future<void> _pushAndRefreshWhenUnobserved(Route<void> route) async {
+    final navigator = Navigator.of(context);
+    final bool hasRouteObserver =
+        navigator.widget.observers.contains(appRouteObserver);
+    await navigator.push(route);
+    if (!hasRouteObserver && mounted) {
+      await _refreshWorkspaceFleet();
+    }
+  }
+
+  @override
+  void didPopNext() {
+    _refreshWorkspaceFleet();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _wasInBackground = true;
+    } else if (state == AppLifecycleState.resumed && _wasInBackground) {
+      _wasInBackground = false;
+      if (!mounted) return;
+      if (ModalRoute.of(context)?.isCurrent == false) return;
+      _refreshWorkspaceFleet();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    appRouteObserver.unsubscribe(this);
+    super.dispose();
+  }
+
+  Future<void> _openAddBusFlow() async {
+    final provider = context.read<OwnerVehicleListingProvider>();
+    provider.resetListingForm();
+    await _pushAndRefreshWhenUnobserved(
+      MaterialPageRoute<void>(
+        builder: (_) => const ListVehicleScreen(),
+      ),
     );
   }
 
-  void _showRespondToEnquiryDialog(EnquiryModel enquiry) {
-    final responseCtrl = TextEditingController(
-      text:
-          'Hello ${enquiry.travellerName}, vehicle is available on ${enquiry.tripDate}. Indicative quote is ₹22/km + driver beta. Kindly confirm.',
+  Future<void> _openBusDetails(BusSummaryItem bus) async {
+    await _pushAndRefreshWhenUnobserved(
+      MaterialPageRoute<void>(
+        builder: (_) => VehicleDetailsScreen(
+          busId: bus.id,
+          vehicle: bus.toCustomerVehicleModel(),
+          isOwnerView: true,
+        ),
+      ),
     );
+  }
 
-    bool hasResponseError = false;
-    showDialog<void>(
-      context: context,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setDialogState) {
-            final radius = BorderRadius.circular((12).r);
-            return AlertDialog(
-              backgroundColor: Theme.of(context).colorScheme.surface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular((20).r),
-              ),
-              title: Text(
-                'Respond to Traveller',
-                style: GoogleFonts.poppins(
-                  fontSize: (16).sp,
-                  fontWeight: FontWeight.w700,
-                  color: darkTextColor,
-                ),
-              ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Traveller: ${enquiry.travellerName} (${enquiry.passengerCount} Passengers)',
-                    style: GoogleFonts.poppins(
-                      fontSize: (12).sp,
-                      color: mutedTextColor,
-                    ),
-                  ),
-                  Text(
-                    'Route: ${enquiry.pickupLocation} ➔ ${enquiry.destination}',
-                    style: GoogleFonts.poppins(
-                      fontSize: (12).sp,
-                      fontWeight: FontWeight.w600,
-                      color: darkTextColor,
-                    ),
-                  ),
-                  SizedBox(height: (12).h),
-                  TextField(
-                    key: const ValueKey('workspace_enquiry_response_input'),
-                    controller: responseCtrl,
-                    maxLines: 3,
-                    style: GoogleFonts.poppins(fontSize: (12.5).sp),
-                    decoration: InputDecoration(
-                      labelText: 'Your Quote / Availability Note',
-                      labelStyle: GoogleFonts.poppins(fontSize: (12).sp),
-                      border: FormValidationHelper.inputBorder(
-                        borderRadius: radius,
-                        hasError: hasResponseError,
-                        normalColor: const Color(0xFF94A3B8),
-                      ),
-                      enabledBorder: FormValidationHelper.inputBorder(
-                        borderRadius: radius,
-                        hasError: hasResponseError,
-                        normalColor: const Color(0xFF94A3B8),
-                      ),
-                      focusedBorder: FormValidationHelper.inputBorder(
-                        borderRadius: radius,
-                        hasError: hasResponseError,
-                        normalColor: cyanBrand,
-                        normalWidth: 1.4,
-                      ),
-                    ),
-                  ),
-                  if (hasResponseError) ...[
-                    SizedBox(height: (6).h),
-                    Text(
-                      'Please enter your quote or availability note.',
-                      style: GoogleFonts.poppins(
-                        fontSize: (10.5).sp,
-                        color: FormValidationHelper.errorBorderColor,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  child: Text(
-                    'Cancel',
-                    style: GoogleFonts.poppins(
-                      color: mutedTextColor,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: cyanBrand,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular((10).r),
-                    ),
-                  ),
-                  onPressed: () async {
-                    final empty = responseCtrl.text.trim().isEmpty;
-                    setDialogState(() {
-                      hasResponseError = empty;
-                    });
-                    if (empty) return;
-                    await context
-                        .read<OwnerVehicleListingProvider>()
-                        .respondToEnquiry(enquiryId: enquiry.id);
-                    if (!ctx.mounted) return;
-                    Navigator.of(ctx).pop();
-                    if (!mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content:
-                            Text('Response sent to traveller successfully!'),
-                        backgroundColor: Color(0xFF2E7D32),
-                        behavior: SnackBarBehavior.floating,
-                      ),
-                    );
-                  },
-                  child: Text(
-                    'Send Response',
-                    style: GoogleFonts.poppins(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            );
-          },
-        );
-      },
+  Future<void> _openBusEdit(BusSummaryItem bus) async {
+    final provider = context.read<OwnerVehicleListingProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    final loaded = await provider.prepareEditForBus(bus.id);
+    if (!mounted) return;
+    if (!loaded) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            provider.busDetailError ?? 'Unable to load bus details for editing.',
+          ),
+          backgroundColor: FormValidationHelper.errorBorderColor,
+        ),
+      );
+      return;
+    }
+    await _pushAndRefreshWhenUnobserved(
+      MaterialPageRoute<void>(
+        builder: (_) => const ListVehicleScreen(),
+      ),
+    );
+  }
+
+  Future<void> _openBookingDetails(OwnerBookingItem booking) async {
+    final bookingId = booking.id.trim();
+    if (bookingId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Booking details unavailable right now.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    await _pushAndRefreshWhenUnobserved(
+      MaterialPageRoute<void>(
+        builder: (_) => OwnerBookingDetailsScreen(
+          bookingId: bookingId,
+          initialBooking: booking,
+          useRemoteApiDetail: true,
+        ),
+      ),
     );
   }
 
@@ -189,9 +216,22 @@ class _ListingWorkspaceScreenState extends State<ListingWorkspaceScreen> {
             constraints: BoxConstraints(
               maxWidth: ScreenUtil.maxContentWidth,
             ),
-            child: SingleChildScrollView(
-              padding: EdgeInsets.symmetric(horizontal: (16).w, vertical: (12).h),
-              child: Column(
+            child: RefreshIndicator(
+              key: const ValueKey('owner_workspace_refresh_indicator'),
+              color: cyanBrand,
+              onRefresh: _handlePullToRefresh,
+              child: LayoutBuilder(
+                builder: (context, constraints) => SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: (16).w,
+                    vertical: (12).h,
+                  ),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: math.max(0.0, constraints.maxHeight - (24).h),
+                    ),
+                    child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // Owner Header with Back Action & Subscription Badge
@@ -246,48 +286,54 @@ class _ListingWorkspaceScreenState extends State<ListingWorkspaceScreen> {
                     ),
                   ),
                   SizedBox(width: (8).w),
-                  Builder(
-                    builder: (context) {
-                      String activePlan = 'Growing Fleet';
-                      try {
-                        activePlan = context
-                            .watch<OwnerSubscriptionProvider>()
-                            .currentPlan;
-                      } on ProviderNotFoundException {
-                        activePlan = 'Growing Fleet';
-                      }
-                      return GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => const OwnerSubscriptionScreen(),
+                  Flexible(
+                    child: Builder(
+                      builder: (context) {
+                        String activePlan =
+                            OwnerSubscriptionProvider.unavailablePlanLabel;
+                        try {
+                          activePlan = context
+                              .watch<OwnerSubscriptionProvider>()
+                              .currentPlan;
+                        } on ProviderNotFoundException {
+                          activePlan =
+                              OwnerSubscriptionProvider.unavailablePlanLabel;
+                        }
+                        return GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const OwnerSubscriptionScreen(),
+                              ),
+                            );
+                          },
+                          child: Container(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: (10).w,
+                              vertical: (4).h,
                             ),
-                          );
-                        },
-                        child: Container(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: (10).w,
-                            vertical: (4).h,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFE0F7FA),
-                            borderRadius: BorderRadius.circular((12).r),
-                            border: Border.all(
-                              color: cyanBrand.withValues(alpha: 0.4),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE0F7FA),
+                              borderRadius: BorderRadius.circular((12).r),
+                              border: Border.all(
+                                color: cyanBrand.withValues(alpha: 0.4),
+                              ),
+                            ),
+                            child: Text(
+                              activePlan,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.poppins(
+                                fontSize: (10.5).sp,
+                                fontWeight: FontWeight.w700,
+                                color: cyanBrand,
+                              ),
                             ),
                           ),
-                          child: Text(
-                            activePlan,
-                            style: GoogleFonts.poppins(
-                              fontSize: (10.5).sp,
-                              fontWeight: FontWeight.w700,
-                              color: cyanBrand,
-                            ),
-                          ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
                 ],
               ),
@@ -301,7 +347,8 @@ class _ListingWorkspaceScreenState extends State<ListingWorkspaceScreen> {
 
               // Floating Gradient Button: "+ Add New Vehicle"
               GestureDetector(
-                onTap: _openAddVehicleWizard,
+                key: const ValueKey('workspace_add_vehicle_button'),
+                onTap: _openAddBusFlow,
                 child: Container(
                   height: (48).h,
                   width: double.infinity,
@@ -367,95 +414,155 @@ class _ListingWorkspaceScreenState extends State<ListingWorkspaceScreen> {
 
               SizedBox(height: (24).h),
 
-              // Section B: My Vehicles
-              Text(
-                'My Registered Fleet',
-                style: GoogleFonts.poppins(
-                  fontSize: (16).sp,
-                  fontWeight: FontWeight.w700,
-                  color: darkTextColor,
-                ),
+              // Section B: My Vehicles (API 2516)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Text(
+                      'My Registered Fleet',
+                      style: GoogleFonts.poppins(
+                        fontSize: (16).sp,
+                        fontWeight: FontWeight.w700,
+                        color: darkTextColor,
+                      ),
+                    ),
+                  ),
+                  GestureDetector(
+                    key: const ValueKey('owner_buses_refresh_button'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      context.read<OwnerVehicleListingProvider>().fetchMyBuses(
+                            forceRefresh: true,
+                          );
+                    },
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: (6).w,
+                        vertical: (2).h,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.refresh_rounded,
+                            size: (16).sp,
+                            color: cyanBrand,
+                          ),
+                          SizedBox(width: (4).w),
+                          Text(
+                            'Refresh',
+                            style: GoogleFonts.poppins(
+                              fontSize: (11.5).sp,
+                              fontWeight: FontWeight.w600,
+                              color: cyanBrand,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
               SizedBox(height: (10).h),
               _buildOwnerVehiclesList(),
               ],
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
         ),
       ),
-    ),
     );
   }
 
   Widget _buildMetricSummaryRow() {
-    final provider = context.read<OwnerVehicleListingProvider>();
-    return StreamBuilder<List<VehicleModel>>(
-      stream: provider.getOwnerVehiclesStream(),
-      builder: (context, vehicleSnap) {
-        final vehicles = vehicleSnap.data ?? const <VehicleModel>[];
-        final totalCount = vehicles.length;
-        final approvedCount =
-            vehicles.where((v) => v.status == 'approved').length;
-        final underReviewCount = vehicles
-            .where(
-              (v) =>
-                  v.status == 'under_review' ||
-                  v.status == 'pending' ||
-                  v.verificationBadge == 'Verification Pending' ||
-                  v.verificationBadge == 'Under Review',
-            )
-            .length;
-        return StreamBuilder<List<EnquiryModel>>(
-          stream: provider.getOwnerIncomingEnquiriesStream(),
-          builder: (context, enqSnap) {
-            final enquiriesCount = enqSnap.data?.length ?? 0;
-            return Row(
-              children: [
-                Expanded(
-                  child: _buildStatCard(
-                    'Total Listed',
-                    '$totalCount',
-                    cyanBrand,
-                    Icons.directions_bus_rounded,
-                  ),
-                ),
-                SizedBox(width: (8).w),
-                Expanded(
-                  child: _buildStatCard(
-                    'Approved',
-                    '$approvedCount',
-                    const Color(0xFF2E7D32),
-                    Icons.check_circle_rounded,
-                  ),
-                ),
-                SizedBox(width: (8).w),
-                Expanded(
-                  child: _buildStatCard(
-                    'Under Review',
-                    '$underReviewCount',
-                    const Color(0xFFEF6C00),
-                    Icons.hourglass_top_rounded,
-                  ),
-                ),
-                SizedBox(width: (8).w),
-                Expanded(
-                  child: _buildStatCard(
-                    'New Enquiries',
-                    '$enquiriesCount',
-                    const Color(0xFF0288D1),
-                    Icons.mark_email_unread_rounded,
-                  ),
-                ),
-              ],
-            );
-          },
-        );
-      },
+    final provider = context.watch<OwnerVehicleListingProvider>();
+    final dashboardProvider = context.watch<OwnerDashboardProvider>();
+    final buses = provider.myBuses;
+    final bool fleetUnavailable =
+        provider.myBusesError != null && !provider.hasLoadedMyBuses;
+    final int totalCount =
+        provider.myBusesCount > 0 ? provider.myBusesCount : buses.length;
+    final bool hasVerificationFlags =
+        buses.isEmpty || buses.any((b) => b.hasExplicitVerificationStatus);
+    final int approvedCount = buses
+        .where(
+          (b) =>
+              b.isVerified == true ||
+              b.verificationStatus.toLowerCase().contains('verified'),
+        )
+        .length;
+    final int underReviewCount =
+        (totalCount - approvedCount) < 0 ? 0 : (totalCount - approvedCount);
+
+    final bool enquiriesUnavailable = dashboardProvider.ownerBookingsError != null &&
+        !dashboardProvider.hasLoadedOwnerBookings;
+    final String totalText = fleetUnavailable ? '—' : '$totalCount';
+    final String approvedText =
+        (fleetUnavailable || !hasVerificationFlags) ? '—' : '$approvedCount';
+    final String underReviewText =
+        (fleetUnavailable || !hasVerificationFlags) ? '—' : '$underReviewCount';
+    final String enquiriesText = enquiriesUnavailable
+        ? '—'
+        : '${dashboardProvider.ownerBookingCounts.pending}';
+
+    return Row(
+      children: [
+        Expanded(
+          child: _buildStatCard(
+            'Total Listed',
+            totalText,
+            cyanBrand,
+            Icons.directions_bus_rounded,
+            cardKey: const ValueKey('workspace_metric_total_listed'),
+          ),
+        ),
+        SizedBox(width: (8).w),
+        Expanded(
+          child: _buildStatCard(
+            'Approved',
+            approvedText,
+            const Color(0xFF2E7D32),
+            Icons.check_circle_rounded,
+            cardKey: const ValueKey('workspace_metric_approved'),
+          ),
+        ),
+        SizedBox(width: (8).w),
+        Expanded(
+          child: _buildStatCard(
+            'Under Review',
+            underReviewText,
+            const Color(0xFFEF6C00),
+            Icons.hourglass_top_rounded,
+            cardKey: const ValueKey('workspace_metric_under_review'),
+          ),
+        ),
+        SizedBox(width: (8).w),
+        Expanded(
+          child: _buildStatCard(
+            'New Enquiries',
+            enquiriesText,
+            const Color(0xFF0288D1),
+            Icons.mark_email_unread_rounded,
+            cardKey: const ValueKey('workspace_metric_new_enquiries'),
+          ),
+        ),
+      ],
     );
   }
 
-  Widget _buildStatCard(String title, String count, Color color, IconData icon) {
+  Widget _buildStatCard(
+    String title,
+    String count,
+    Color color,
+    IconData icon, {
+    Key? cardKey,
+  }) {
     return Container(
+      key: cardKey,
       padding: EdgeInsets.symmetric(vertical: (12).h, horizontal: (8).w),
       decoration: BoxDecoration(
         color: cardBg,
@@ -492,47 +599,182 @@ class _ListingWorkspaceScreenState extends State<ListingWorkspaceScreen> {
   }
 
   Widget _buildIncomingEnquiriesList() {
-    return StreamBuilder<List<EnquiryModel>>(
-      stream: context
-          .read<OwnerVehicleListingProvider>()
-          .getOwnerIncomingEnquiriesStream(),
-      builder: (context, snapshot) {
-        final enquiries = snapshot.data ?? [];
-        if (enquiries.isEmpty) {
-          return Container(
-            padding: EdgeInsets.all((16).w),
-            decoration: BoxDecoration(
-              color: cardBg,
-              borderRadius: BorderRadius.circular((14).r),
-            ),
-            child: Center(
+    final dashboardProvider = context.watch<OwnerDashboardProvider>();
+    final bookings = dashboardProvider.dashboardPendingBookings;
+
+    if (dashboardProvider.isOwnerBookingsLoading && bookings.isEmpty) {
+      return Container(
+        key: const ValueKey('owner_workspace_enquiries_loading'),
+        padding: EdgeInsets.all((16).w),
+        decoration: BoxDecoration(
+          color: cardBg,
+          borderRadius: BorderRadius.circular((14).r),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.sync_rounded, size: (18).sp, color: cyanBrand),
+            SizedBox(width: (10).w),
+            Expanded(
               child: Text(
-                'No new enquiries from travellers yet.',
+                'Loading incoming enquiries...',
                 style: GoogleFonts.poppins(
                   fontSize: (12).sp,
                   color: mutedTextColor,
                 ),
               ),
             ),
-          );
-        }
+          ],
+        ),
+      );
+    }
 
-        final double textScale =
-            MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.6);
-        final double scaledBase = (165).h;
-        final double minCardHeight = scaledBase < 165.0 ? 165.0 : scaledBase;
-        final double cardHeight =
-            minCardHeight + (textScale > 1.0 ? (textScale - 1.0) * 200.0 : 0.0);
-        return SizedBox(
+    if (dashboardProvider.ownerBookingsError != null && bookings.isEmpty) {
+      return Container(
+        key: const ValueKey('owner_workspace_enquiries_error_card'),
+        padding: EdgeInsets.all((14).w),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFEF2F2),
+          borderRadius: BorderRadius.circular((14).r),
+          border: Border.all(color: const Color(0xFFFECACA)),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.error_outline_rounded,
+              size: (20).sp,
+              color: FormValidationHelper.errorBorderColor,
+            ),
+            SizedBox(width: (10).w),
+            Expanded(
+              child: Text(
+                dashboardProvider.ownerBookingsError!,
+                style: GoogleFonts.poppins(
+                  fontSize: (11.5).sp,
+                  color: const Color(0xFF991B1B),
+                ),
+              ),
+            ),
+            TextButton(
+              key: const ValueKey('owner_workspace_enquiries_retry_button'),
+              onPressed: () {
+                context.read<OwnerDashboardProvider>().loadOwnerBookings(
+                      statusFilter: '0',
+                      forceRefresh: true,
+                    );
+              },
+              child: Text(
+                'Retry',
+                style: GoogleFonts.poppins(
+                  fontSize: (12).sp,
+                  fontWeight: FontWeight.w700,
+                  color: cyanBrand,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (bookings.isEmpty) {
+      return Container(
+        key: const ValueKey('owner_workspace_enquiries_empty_state'),
+        padding: EdgeInsets.all((16).w),
+        decoration: BoxDecoration(
+          color: cardBg,
+          borderRadius: BorderRadius.circular((14).r),
+        ),
+        child: Center(
+          child: Text(
+            'No pending enquiries from customers yet.',
+            style: GoogleFonts.poppins(
+              fontSize: (12).sp,
+              color: mutedTextColor,
+            ),
+          ),
+        ),
+      );
+    }
+
+    final double textScale =
+        MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.6);
+    final double scaledBase = (182).h;
+    final double minCardHeight = scaledBase < 182.0 ? 182.0 : scaledBase;
+    final double cardHeight =
+        minCardHeight + (textScale > 1.0 ? (textScale - 1.0) * 210.0 : 0.0);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (dashboardProvider.ownerBookingsError != null) ...[
+          Container(
+            margin: EdgeInsets.only(bottom: (10).h),
+            padding: EdgeInsets.symmetric(horizontal: (12).w, vertical: (8).h),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFEF2F2),
+              borderRadius: BorderRadius.circular((10).r),
+              border: Border.all(color: const Color(0xFFFECACA)),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    dashboardProvider.ownerBookingsError!,
+                    style: GoogleFonts.poppins(
+                      fontSize: (11).sp,
+                      color: const Color(0xFF991B1B),
+                    ),
+                  ),
+                ),
+                TextButton(
+                  key: const ValueKey('owner_workspace_enquiries_retry_button'),
+                  onPressed: () {
+                    context.read<OwnerDashboardProvider>().loadOwnerBookings(
+                          statusFilter: '0',
+                          forceRefresh: true,
+                        );
+                  },
+                  child: Text(
+                    'Retry',
+                    style: GoogleFonts.poppins(
+                      fontSize: (11).sp,
+                      fontWeight: FontWeight.w700,
+                      color: cyanBrand,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        SizedBox(
           height: cardHeight,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
-            itemCount: enquiries.length,
+            itemCount: bookings.length,
             separatorBuilder: (context, index) => SizedBox(width: (12).w),
             itemBuilder: (context, index) {
-              final enq = enquiries[index];
+              final booking = bookings[index];
+              final customerName = booking.customerName.trim().isNotEmpty
+                  ? booking.customerName.trim()
+                  : 'Customer';
+              final routeText = booking.formattedRoute.trim().isNotEmpty
+                  ? booking.formattedRoute.trim()
+                  : 'Route unavailable';
+              final dateRange = booking.formattedDateRange.trim();
+              final tripType = booking.resolvedTripTypeLabel.trim();
+              final dateLine = dateRange.isNotEmpty
+                  ? (tripType.isNotEmpty ? '$dateRange ($tripType)' : dateRange)
+                  : (tripType.isNotEmpty ? tripType : 'Date unavailable');
+              final vehicleName = booking.busName.trim();
+              final statusLabel = booking.resolvedStatusLabel.trim().isNotEmpty
+                  ? booking.resolvedStatusLabel.trim()
+                  : 'Pending';
+
               return Container(
-                width: (260).w,
+                key: ValueKey('owner_workspace_enquiry_card_${booking.id}'),
+                width: (264).w,
                 padding: EdgeInsets.all((12).w),
                 decoration: BoxDecoration(
                   color: Colors.white,
@@ -557,7 +799,7 @@ class _ListingWorkspaceScreenState extends State<ListingWorkspaceScreen> {
                           children: [
                             Expanded(
                               child: Text(
-                                enq.travellerName,
+                                customerName,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: GoogleFonts.poppins(
@@ -567,30 +809,32 @@ class _ListingWorkspaceScreenState extends State<ListingWorkspaceScreen> {
                                 ),
                               ),
                             ),
-                            SizedBox(width: (6).w),
-                            Container(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: (6).w,
-                                vertical: (2).h,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFE1F5FE),
-                                borderRadius: BorderRadius.circular((6).r),
-                              ),
-                              child: Text(
-                                '${enq.passengerCount} Pass.',
-                                style: GoogleFonts.poppins(
-                                  fontSize: (10).sp,
-                                  color: const Color(0xFF0288D1),
-                                  fontWeight: FontWeight.w600,
+                            if (booking.passengers != null) ...[
+                              SizedBox(width: (6).w),
+                              Container(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: (6).w,
+                                  vertical: (2).h,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFE1F5FE),
+                                  borderRadius: BorderRadius.circular((6).r),
+                                ),
+                                child: Text(
+                                  '${booking.passengers} Pass.',
+                                  style: GoogleFonts.poppins(
+                                    fontSize: (10).sp,
+                                    color: const Color(0xFF0288D1),
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
-                            ),
+                            ],
                           ],
                         ),
                         SizedBox(height: (4).h),
                         Text(
-                          'Route: ${enq.pickupLocation} ➔ ${enq.destination}',
+                          'Route: $routeText',
                           style: GoogleFonts.poppins(
                             fontSize: (11).sp,
                             color: mutedTextColor,
@@ -599,13 +843,25 @@ class _ListingWorkspaceScreenState extends State<ListingWorkspaceScreen> {
                           overflow: TextOverflow.ellipsis,
                         ),
                         Text(
-                          'Date: ${enq.tripDate} (${enq.tripType})',
+                          'Date: $dateLine',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.poppins(
                             fontSize: (11).sp,
                             fontWeight: FontWeight.w500,
                             color: cyanBrand,
                           ),
                         ),
+                        if (vehicleName.isNotEmpty)
+                          Text(
+                            'Vehicle: $vehicleName',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.poppins(
+                              fontSize: (10.5).sp,
+                              color: mutedTextColor,
+                            ),
+                          ),
                       ],
                     ),
                     Row(
@@ -613,23 +869,20 @@ class _ListingWorkspaceScreenState extends State<ListingWorkspaceScreen> {
                       children: [
                         Expanded(
                           child: Text(
-                            enq.status == 'responded'
-                                ? 'Responded'
-                                : 'Pending Action',
+                            statusLabel,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.poppins(
                               fontSize: (11).sp,
-                              color: enq.status == 'responded'
-                                  ? const Color(0xFF2E7D32)
-                                  : const Color(0xFFEF6C00),
+                              color: const Color(0xFFEF6C00),
                               fontWeight: FontWeight.w600,
                             ),
                           ),
                         ),
                         SizedBox(width: (6).w),
                         GestureDetector(
-                          onTap: () => _showRespondToEnquiryDialog(enq),
+                          key: ValueKey('workspace_respond_booking_${booking.id}'),
+                          onTap: () => _openBookingDetails(booking),
                           child: Container(
                             padding: EdgeInsets.symmetric(
                               horizontal: (12).w,
@@ -656,84 +909,197 @@ class _ListingWorkspaceScreenState extends State<ListingWorkspaceScreen> {
               );
             },
           ),
-        );
-      },
+        ),
+      ],
     );
   }
 
   Widget _buildOwnerVehiclesList() {
-    return StreamBuilder<List<VehicleModel>>(
-      stream: context
-          .read<OwnerVehicleListingProvider>()
-          .getOwnerVehiclesStream(),
-      builder: (context, snapshot) {
-        final vehicles = snapshot.data ?? [];
-        if (vehicles.isEmpty) {
-          return Center(
-            child: Text(
-              'No vehicles listed yet. Tap "+ Add New Vehicle" above.',
-              style: GoogleFonts.poppins(
-                fontSize: (12).sp,
-                color: mutedTextColor,
+    final provider = context.watch<OwnerVehicleListingProvider>();
+    final buses = provider.myBuses;
+
+    if (provider.isMyBusesLoading && buses.isEmpty) {
+      return Container(
+        key: const ValueKey('owner_buses_loading'),
+        padding: EdgeInsets.all((16).w),
+        decoration: BoxDecoration(
+          color: cardBg,
+          borderRadius: BorderRadius.circular((14).r),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.sync_rounded, size: (18).sp, color: cyanBrand),
+            SizedBox(width: (10).w),
+            Expanded(
+              child: Text(
+                'Loading your registered buses...',
+                style: GoogleFonts.poppins(
+                  fontSize: (12).sp,
+                  color: mutedTextColor,
+                ),
               ),
             ),
-          );
-        }
+          ],
+        ),
+      );
+    }
 
-        return ListView.separated(
+    if (provider.myBusesError != null && buses.isEmpty) {
+      return Container(
+        key: const ValueKey('owner_buses_error_card'),
+        padding: EdgeInsets.all((14).w),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFEF2F2),
+          borderRadius: BorderRadius.circular((14).r),
+          border: Border.all(color: const Color(0xFFFECACA)),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.error_outline_rounded,
+              size: (20).sp,
+              color: FormValidationHelper.errorBorderColor,
+            ),
+            SizedBox(width: (10).w),
+            Expanded(
+              child: Text(
+                provider.myBusesError!,
+                style: GoogleFonts.poppins(
+                  fontSize: (11.5).sp,
+                  color: const Color(0xFF991B1B),
+                ),
+              ),
+            ),
+            TextButton(
+              key: const ValueKey('owner_buses_retry_button'),
+              onPressed: () {
+                context.read<OwnerVehicleListingProvider>().fetchMyBuses(
+                      forceRefresh: true,
+                    );
+              },
+              child: Text(
+                'Retry',
+                style: GoogleFonts.poppins(
+                  fontSize: (12).sp,
+                  fontWeight: FontWeight.w700,
+                  color: cyanBrand,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (buses.isEmpty) {
+      return Container(
+        key: const ValueKey('owner_buses_empty_state'),
+        padding: EdgeInsets.all((18).w),
+        decoration: BoxDecoration(
+          color: cardBg,
+          borderRadius: BorderRadius.circular((14).r),
+        ),
+        child: Center(
+          child: Text(
+            'No vehicles listed yet. Tap "+ Add New Vehicle" above.',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.poppins(
+              fontSize: (12).sp,
+              color: mutedTextColor,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (provider.myBusesError != null) ...[
+          Container(
+            margin: EdgeInsets.only(bottom: (10).h),
+            padding: EdgeInsets.symmetric(horizontal: (12).w, vertical: (8).h),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFEF2F2),
+              borderRadius: BorderRadius.circular((10).r),
+              border: Border.all(color: const Color(0xFFFECACA)),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    provider.myBusesError!,
+                    style: GoogleFonts.poppins(
+                      fontSize: (11).sp,
+                      color: const Color(0xFF991B1B),
+                    ),
+                  ),
+                ),
+                TextButton(
+                  key: const ValueKey('owner_buses_retry_button'),
+                  onPressed: () {
+                    context.read<OwnerVehicleListingProvider>().fetchMyBuses(
+                          forceRefresh: true,
+                        );
+                  },
+                  child: Text(
+                    'Retry',
+                    style: GoogleFonts.poppins(
+                      fontSize: (11).sp,
+                      fontWeight: FontWeight.w700,
+                      color: cyanBrand,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        ListView.separated(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          itemCount: vehicles.length,
+          itemCount: buses.length,
           separatorBuilder: (context, index) => SizedBox(height: (12).h),
           itemBuilder: (context, index) {
-            final v = vehicles[index];
-            final isApproved = v.status == 'approved';
-            final isRejected = v.status == 'rejected';
-            final Color badgeBgColor = isApproved
+            final bus = buses[index];
+            final isVerified = bus.isVerified == true ||
+                bus.verificationStatus.toLowerCase().contains('verified');
+            final isRejected =
+                bus.verificationStatus.toLowerCase().contains('reject');
+            final Color badgeBgColor = isVerified
                 ? const Color(0xFFE8F5E9)
                 : (isRejected
                     ? const Color(0xFFFEE2E2)
                     : const Color(0xFFFFF3E0));
-            final Color badgeTextColor = isApproved
+            final Color badgeTextColor = isVerified
                 ? const Color(0xFF2E7D32)
                 : (isRejected
                     ? const Color(0xFFDC2626)
                     : const Color(0xFFEF6C00));
-            final String badgeLabel = isApproved
-                ? v.verificationBadge
-                : (isRejected
-                    ? 'Rejected'
-                    : (v.verificationBadge == 'Under Review' ||
-                            v.verificationBadge.trim().isEmpty
-                        ? 'Verification Pending'
-                        : v.verificationBadge));
+            final String verificationBadge = bus.verificationStatus.isNotEmpty
+                ? bus.verificationStatus
+                : (bus.isVerified == true
+                    ? 'Verified Documents'
+                    : (bus.isVerified == false ? 'Verification Pending' : ''));
+            final String statusLabel = bus.resolvedStatusLabel;
+            final bool isUnderMaintenance = bus.isUnderMaintenance;
+            final bool isTogglingStatus =
+                provider.isStatusToggleInProgress(bus.id);
+            final bool isDeletingBus = provider.isDeleteInProgress(bus.id);
+            final Color statusBadgeBg = bus.isPaused
+                ? const Color(0xFFFEF3C7)
+                : (isUnderMaintenance
+                    ? const Color(0xFFF1F5F9)
+                    : const Color(0xFFE0F7FA));
+            final Color statusBadgeFg = bus.isPaused
+                ? const Color(0xFFB45309)
+                : (isUnderMaintenance ? const Color(0xFF475569) : cyanBrand);
 
             return GestureDetector(
+              key: ValueKey('owner_bus_card_${bus.id}'),
               behavior: HitTestBehavior.opaque,
-              onTap: () {
-                final previewData = OwnerListingPreviewData(
-                  vehicleType: v.category,
-                  vehicleName: v.name,
-                  seatingCapacityText: '${v.capacity}',
-                  seatingCapacity: v.capacity,
-                  exteriorPhoto: OwnerListingPhoto(
-                    label: 'Exterior',
-                    pathOrUrl: v.imageUrl,
-                  ),
-                  selectedAmenities: v.amenities,
-                  serviceAreas: v.serviceDistricts,
-                  selectedTripTypes: v.tripTypes,
-                  priceText: v.indicativeRate,
-                  verificationStatus: v.verificationBadge,
-                );
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => OwnerListingPreviewScreen(
-                      data: previewData,
-                    ),
-                  ),
-                );
-              },
+              onTap: () => _openBusDetails(bus),
               child: Container(
                 padding: EdgeInsets.all((12).w),
                 decoration: BoxDecoration(
@@ -742,714 +1108,588 @@ class _ListingWorkspaceScreenState extends State<ListingWorkspaceScreen> {
                   border: Border.all(color: const Color(0xFFEEEEEE)),
                 ),
                 child: Row(
+                  key: ValueKey('owner_bus_card_row_${bus.id}'),
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
+                    // Left section: slightly taller vehicle image with rounded corners
                     ClipRRect(
                       borderRadius: BorderRadius.circular((10).r),
                       child: Container(
-                        width: (64).w,
-                        height: (64).w,
+                        key: ValueKey('owner_bus_image_${bus.id}'),
+                        width: (76).w,
+                        height: (102).w,
                         color: cardBg,
-                        child: Image.asset(
-                          v.imageUrl,
-                          fit: BoxFit.cover,
-                          errorBuilder: (context, error, stackTrace) => Icon(
-                            Icons.directions_bus_rounded,
-                            color: cyanBrand,
-                            size: (28).sp,
-                          ),
-                        ),
+                        child: bus.coverPhotoUrl.isNotEmpty
+                            ? CustomerVehicleModel.buildPhotoWidget(
+                                bus.coverPhotoUrl,
+                                fit: BoxFit.cover,
+                                errorBuilder: () => Icon(
+                                  Icons.directions_bus_rounded,
+                                  color: cyanBrand,
+                                  size: (28).sp,
+                                ),
+                              )
+                            : Icon(
+                                Icons.directions_bus_rounded,
+                                color: cyanBrand,
+                                size: (28).sp,
+                              ),
                       ),
                     ),
-                    SizedBox(width: (12).w),
+                    SizedBox(width: (10).w),
+                    // Middle section: stacked info with verification badge directly below title
                     Expanded(
                       child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            v.name,
+                            bus.busName.isNotEmpty
+                                ? bus.busName
+                                : bus.busNumber,
+                            key: ValueKey('owner_bus_title_${bus.id}'),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.poppins(
                               fontSize: (13.5).sp,
                               fontWeight: FontWeight.w700,
                               color: darkTextColor,
                             ),
                           ),
-                          SizedBox(height: (4).h),
-                          Text(
-                            '${v.capacity} Seater • ${v.serviceDistricts.take(2).join(', ')}',
-                            style: GoogleFonts.poppins(
-                              fontSize: (11.5).sp,
-                              color: mutedTextColor,
-                            ),
-                          ),
-                          SizedBox(height: (4).h),
-                          Wrap(
-                            spacing: (6).w,
-                            runSpacing: (4).h,
-                            children: [
-                              Container(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: (6).w,
-                                  vertical: (2).h,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: badgeBgColor,
-                                  borderRadius: BorderRadius.circular((6).r),
-                                ),
-                                child: Text(
-                                  badgeLabel,
-                                  style: GoogleFonts.poppins(
-                                    fontSize: (10).sp,
-                                    fontWeight: FontWeight.w600,
-                                    color: badgeTextColor,
-                                  ),
+                          if (verificationBadge.isNotEmpty) ...[
+                            SizedBox(height: (4).h),
+                            Container(
+                              key: ValueKey(
+                                'owner_bus_verification_badge_${bus.id}',
+                              ),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: (8).w,
+                                vertical: (3).h,
+                              ),
+                              decoration: BoxDecoration(
+                                color: badgeBgColor,
+                                borderRadius: BorderRadius.circular((6).r),
+                              ),
+                              child: Text(
+                                verificationBadge,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.poppins(
+                                  fontSize: (10).sp,
+                                  fontWeight: FontWeight.w600,
+                                  color: badgeTextColor,
                                 ),
                               ),
-                              if (v.status == 'paused')
-                                Container(
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: (6).w,
-                                    vertical: (2).h,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFFEF3C7),
-                                    borderRadius: BorderRadius.circular((6).r),
-                                  ),
-                                  child: Text(
-                                    'Paused',
-                                    style: GoogleFonts.poppins(
-                                      fontSize: (10).sp,
-                                      fontWeight: FontWeight.w600,
-                                      color: const Color(0xFFB45309),
-                                    ),
-                                  ),
+                            ),
+                          ],
+                          if (bus.seats != null || bus.city.isNotEmpty) ...[
+                            SizedBox(height: (5).h),
+                            Text(
+                              [
+                                if (bus.seats != null) '${bus.seats} Seater',
+                                if (bus.city.isNotEmpty) bus.city,
+                              ].join(' · '),
+                              key: ValueKey('owner_bus_specs_${bus.id}'),
+                              style: GoogleFonts.poppins(
+                                fontSize: (11).sp,
+                                color: mutedTextColor,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                          if (bus.busName.isNotEmpty &&
+                              bus.busNumber.isNotEmpty) ...[
+                            SizedBox(height: (2).h),
+                            Text(
+                              bus.busNumber,
+                              key: ValueKey('owner_bus_reg_${bus.id}'),
+                              style: GoogleFonts.poppins(
+                                fontSize: (10.5).sp,
+                                color: mutedTextColor,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                          if (bus.hasBackendBookingCounts) ...[
+                            SizedBox(height: (4).h),
+                            Text(
+                              'Bookings: ${bus.bookingsTotal} · Pending: ${bus.bookingsPending}',
+                              key: ValueKey('owner_bus_bookings_${bus.id}'),
+                              style: GoogleFonts.poppins(
+                                fontSize: (10.5).sp,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF0369A1),
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                          if (statusLabel.isNotEmpty) ...[
+                            SizedBox(height: (6).h),
+                            Container(
+                              key: ValueKey('owner_bus_status_badge_${bus.id}'),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: (8).w,
+                                vertical: (2.5).h,
+                              ),
+                              decoration: BoxDecoration(
+                                color: statusBadgeBg,
+                                borderRadius: BorderRadius.circular((6).r),
+                              ),
+                              child: Text(
+                                statusLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.poppins(
+                                  fontSize: (10).sp,
+                                  fontWeight: FontWeight.w600,
+                                  color: statusBadgeFg,
                                 ),
-                            ],
-                          ),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
-                    // Edit Vehicle shortcut
-                    IconButton(
-                      key: ValueKey('workspace_edit_button_${v.id}'),
-                      padding: EdgeInsets.zero,
-                      constraints: BoxConstraints(
-                        minWidth: (32).w,
-                        minHeight: (32).w,
-                      ),
-                      icon: const Icon(
-                        Icons.edit_outlined,
-                        color: cyanBrand,
-                      ),
-                      onPressed: () =>
-                          _openAddVehicleWizard(initialVehicle: v),
-                    ),
-                    // Manage Slots shortcut
-                    IconButton(
-                      key: ValueKey('workspace_slots_button_${v.id}'),
-                      padding: EdgeInsets.zero,
-                      constraints: BoxConstraints(
-                        minWidth: (32).w,
-                        minHeight: (32).w,
-                      ),
-                      icon: const Icon(
-                        Icons.calendar_month_outlined,
-                        color: cyanBrand,
-                      ),
-                      onPressed: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => const OwnerManageSlotsScreen(),
+                    SizedBox(width: (6).w),
+                    // Right section: vertically centered action column (More, Calendar, Pause/Activate)
+                    Column(
+                      key: ValueKey('owner_bus_actions_${bus.id}'),
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        // Three-dot overflow menu -> Edit Vehicle / Delete Vehicle
+                        PopupMenuButton<String>(
+                          key: ValueKey('workspace_more_button_${bus.id}'),
+                          enabled: !isDeletingBus && !isTogglingStatus,
+                          padding: EdgeInsets.zero,
+                          tooltip: 'More options',
+                          color: Colors.white,
+                          surfaceTintColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular((12).r),
                           ),
-                        );
-                      },
-                    ),
-                    // Pause / Unpause toggle
-                    IconButton(
-                      key: ValueKey('workspace_toggle_status_${v.id}'),
-                      padding: EdgeInsets.zero,
-                      constraints: BoxConstraints(
-                        minWidth: (32).w,
-                        minHeight: (32).w,
-                      ),
-                      icon: Icon(
-                        v.status == 'paused'
-                            ? Icons.play_circle_filled_rounded
-                            : Icons.pause_circle_filled_rounded,
-                        color: v.status == 'paused' ? Colors.orange : cyanBrand,
-                      ),
-                      onPressed: () {
-                        context
-                            .read<OwnerVehicleListingProvider>()
-                            .toggleVehicleStatus(v.id, v.status);
-                      },
+                          onSelected: (value) {
+                            if (value == 'edit') {
+                              _openBusEdit(bus);
+                            } else if (value == 'delete') {
+                              _showDeleteBusConfirmationDialog(bus);
+                            }
+                          },
+                          itemBuilder: (menuCtx) => [
+                            PopupMenuItem<String>(
+                              key: ValueKey('workspace_menu_edit_${bus.id}'),
+                              value: 'edit',
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.edit_outlined,
+                                    size: (18).sp,
+                                    color: cyanBrand,
+                                  ),
+                                  SizedBox(width: (8).w),
+                                  Flexible(
+                                    child: Text(
+                                      'Edit Vehicle',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.poppins(
+                                        fontSize: (12.5).sp,
+                                        fontWeight: FontWeight.w500,
+                                        color: darkTextColor,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            PopupMenuItem<String>(
+                              key: ValueKey('workspace_menu_delete_${bus.id}'),
+                              value: 'delete',
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.delete_outline_rounded,
+                                    size: (18).sp,
+                                    color: FormValidationHelper.errorBorderColor,
+                                  ),
+                                  SizedBox(width: (8).w),
+                                  Flexible(
+                                    child: Text(
+                                      'Delete Vehicle',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.poppins(
+                                        fontSize: (12.5).sp,
+                                        fontWeight: FontWeight.w500,
+                                        color:
+                                            FormValidationHelper.errorBorderColor,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                          child: SizedBox(
+                            width: (38).w,
+                            height: (32).w,
+                            child: Center(
+                              child: Icon(
+                                Icons.more_vert_rounded,
+                                color: cyanBrand,
+                                size: (20).sp,
+                              ),
+                            ),
+                          ),
+                        ),
+                        SizedBox(height: (4).h),
+                        // Manage Slots shortcut
+                        IconButton(
+                          key: ValueKey('workspace_slots_button_${bus.id}'),
+                          padding: EdgeInsets.zero,
+                          constraints: BoxConstraints(
+                            minWidth: (38).w,
+                            minHeight: (34).w,
+                          ),
+                          style: IconButton.styleFrom(
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          icon: Icon(
+                            Icons.calendar_month_outlined,
+                            color: cyanBrand,
+                            size: (20).sp,
+                          ),
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => OwnerManageSlotsScreen(
+                                  initialVehicleId: bus.id,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                        // Pause / Activate toggle via API 2517 (omitted for Under Maintenance)
+                        if (!isUnderMaintenance) ...[
+                          SizedBox(height: (4).h),
+                          IconButton(
+                            key: ValueKey('workspace_toggle_status_${bus.id}'),
+                            padding: EdgeInsets.zero,
+                            constraints: BoxConstraints(
+                              minWidth: (38).w,
+                              minHeight: (34).w,
+                            ),
+                            style: IconButton.styleFrom(
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            icon: isTogglingStatus
+                                ? SizedBox(
+                                    key: ValueKey(
+                                      'workspace_toggle_loading_${bus.id}',
+                                    ),
+                                    width: (18).w,
+                                    height: (18).w,
+                                    child: const CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: cyanBrand,
+                                    ),
+                                  )
+                                : Icon(
+                                    bus.isPaused
+                                        ? Icons.play_circle_filled_rounded
+                                        : Icons.pause_circle_filled_rounded,
+                                    size: (22).sp,
+                                    color:
+                                        bus.isPaused ? Colors.orange : cyanBrand,
+                                  ),
+                            onPressed: isTogglingStatus
+                                ? null
+                                : () async {
+                                    final messenger =
+                                        ScaffoldMessenger.of(context);
+                                    final outcome = await context
+                                        .read<OwnerVehicleListingProvider>()
+                                        .toggleOwnerBusStatus(bus);
+                                    if (!mounted) return;
+                                    messenger.hideCurrentSnackBar();
+                                    messenger.showSnackBar(
+                                      SnackBar(
+                                        content: Text(outcome.message),
+                                        backgroundColor: outcome.success
+                                            ? const Color(0xFF059669)
+                                            : FormValidationHelper
+                                                .errorBorderColor,
+                                        behavior: SnackBarBehavior.floating,
+                                      ),
+                                    );
+                                  },
+                          ),
+                        ],
+                      ],
                     ),
                   ],
                 ),
               ),
             );
           },
-        );
-      },
+        ),
+      ],
+    );
+  }
+
+  Future<void> _showDeleteBusConfirmationDialog(BusSummaryItem bus) {
+    return showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (_) => _DeleteVehicleConfirmationDialog(
+        bus: bus,
+        hostContext: context,
+      ),
     );
   }
 }
 
-/// Stepped Modal Wizard for Adding or Editing a Vehicle
-class _AddVehicleWizardSheet extends StatefulWidget {
-  final VehicleModel? initialVehicle;
+class _DeleteVehicleConfirmationDialog extends StatefulWidget {
+  final BusSummaryItem bus;
+  final BuildContext hostContext;
 
-  const _AddVehicleWizardSheet({this.initialVehicle});
+  const _DeleteVehicleConfirmationDialog({
+    required this.bus,
+    required this.hostContext,
+  });
 
   @override
-  State<_AddVehicleWizardSheet> createState() => _AddVehicleWizardSheetState();
+  State<_DeleteVehicleConfirmationDialog> createState() =>
+      _DeleteVehicleConfirmationDialogState();
 }
 
-class _AddVehicleWizardSheetState extends State<_AddVehicleWizardSheet> {
-  static const Color cyanBrand = Color(0xFF02B7C7);
-  static const Color limeBrand = Color(0xFFB3EF04);
+class _DeleteVehicleConfirmationDialogState
+    extends State<_DeleteVehicleConfirmationDialog> {
   static const Color darkTextColor = Color(0xFF1E2022);
+  static const Color mutedTextColor = Color(0xFF757575);
 
-  static const List<String> _validCategories = [
-    'Tempo Traveller',
-    'Tour Bus',
-    'Car',
-    'Van',
-    'Mini Bus',
-  ];
+  bool _isDeleting = false;
+  String? _errorMessage;
 
-  int _currentStep = 1;
-
-  // Step 1 Controllers
-  late String _category;
-  late final TextEditingController _makeModelCtrl;
-  late final TextEditingController _capacityCtrl;
-
-  // Step 2 Controllers
-  late final List<String> _districts;
-  late bool _isLocal;
-  late bool _isOutstation;
-  late bool _hasAc;
-  late bool _hasReclining;
-  late bool _hasAudio;
-
-  // Step 3 Controllers
-  late final TextEditingController _rateCtrl;
-
-  @override
-  void initState() {
-    super.initState();
-    final initial = widget.initialVehicle;
-    _category = (initial != null && _validCategories.contains(initial.category))
-        ? initial.category
-        : 'Tempo Traveller';
-    _makeModelCtrl = TextEditingController(
-      text: initial?.name ?? 'Force Urbania 2024',
-    );
-    _capacityCtrl = TextEditingController(
-      text: initial != null ? '${initial.capacity}' : '12',
-    );
-    _districts = initial != null && initial.serviceDistricts.isNotEmpty
-        ? List<String>.from(initial.serviceDistricts)
-        : ['Coimbatore', 'Ooty', 'Tiruppur'];
-    _isLocal = initial == null ||
-        initial.tripTypes.any((t) => t.toLowerCase().contains('local'));
-    _isOutstation = initial == null ||
-        initial.tripTypes.any((t) => t.toLowerCase().contains('outstation'));
-    _hasAc = initial == null ||
-        initial.amenities.any((a) => a.toLowerCase().contains('ac'));
-    _hasReclining = initial == null ||
-        initial.amenities.any((a) =>
-            a.toLowerCase().contains('reclin') ||
-            a.toLowerCase().contains('pushback'));
-    _hasAudio = initial == null ||
-        initial.amenities.any((a) =>
-            a.toLowerCase().contains('music') ||
-            a.toLowerCase().contains('audio'));
-    _rateCtrl = TextEditingController(
-      text: initial?.indicativeRate ?? '₹24/km',
-    );
-  }
-
-  // Step 4 Document Checkboxes
-  bool _rcChecked = true;
-  bool _permitChecked = true;
-  bool _insuranceChecked = true;
-  bool _fitnessChecked = true;
-
-  bool _isSubmitting = false;
-  Set<String> _invalidFields = <String>{};
-  String? _validationError;
-
-  bool _validateCurrentWizardStep() {
-    final Set<String> nextInvalid = <String>{};
-    String? nextError;
-
-    if (_currentStep == 1) {
-      if (_makeModelCtrl.text.trim().isEmpty) {
-        nextInvalid.add('make_model');
-        nextError ??= 'Please enter vehicle make & model.';
-      }
-      if (!FormValidationHelper.isPositiveInt(_capacityCtrl.text)) {
-        nextInvalid.add('capacity');
-        nextError ??= 'Seating capacity must be a positive integer.';
-      }
-    } else if (_currentStep == 2) {
-      if (_districts.isEmpty) {
-        nextInvalid.add('districts');
-        nextError ??= 'Please select at least one service area.';
-      }
-      if (!_isLocal && !_isOutstation) {
-        nextInvalid.add('trip_types');
-        nextError ??= 'Please select at least one trip type.';
-      }
-    } else if (_currentStep == 3) {
-      if (_rateCtrl.text.trim().isEmpty) {
-        nextInvalid.add('rate');
-        nextError ??= 'Please enter an indicative rate.';
-      }
-    } else if (_currentStep == 4) {
-      if (!_rcChecked || !_insuranceChecked || !_fitnessChecked) {
-        nextInvalid.add('documents');
-        nextError ??=
-            'RC, Insurance Certificate, and Fitness Certificate must be confirmed.';
-      }
-    }
-
+  Future<void> _confirmDelete() async {
+    if (_isDeleting) return;
     setState(() {
-      _invalidFields = nextInvalid;
-      _validationError = nextError;
+      _isDeleting = true;
+      _errorMessage = null;
     });
-    return nextInvalid.isEmpty;
-  }
 
-  @override
-  void dispose() {
-    _makeModelCtrl.dispose();
-    _capacityCtrl.dispose();
-    _rateCtrl.dispose();
-    super.dispose();
-  }
+    final listingProvider =
+        widget.hostContext.read<OwnerVehicleListingProvider>();
+    final messenger = ScaffoldMessenger.maybeOf(widget.hostContext);
+    final dialogNavigator = Navigator.of(context);
 
-  Future<void> _submitListing() async {
-    setState(() => _isSubmitting = true);
+    final outcome = await listingProvider.deleteOwnerBus(widget.bus);
+    if (!mounted) return;
 
-    final List<String> tripTypes = [];
-    if (_isLocal) tripTypes.add('Local');
-    if (_isOutstation) tripTypes.add('Outstation');
-
-    final List<String> amenities = [];
-    if (_hasAc) amenities.add('AC');
-    if (_hasReclining) amenities.add('Reclining');
-    if (_hasAudio) amenities.add('Music');
-
-    final provider = context.read<OwnerVehicleListingProvider>();
-    final initial = widget.initialVehicle;
-    if (initial != null) {
-      await provider.updateWorkspaceListing(
-        vehicleId: initial.id,
-        name: _makeModelCtrl.text.trim(),
-        category: _category,
-        capacity: int.tryParse(_capacityCtrl.text.trim()) ?? 12,
-        serviceDistricts: _districts,
-        tripTypes: tripTypes,
-        amenities: amenities,
-        indicativeRate: _rateCtrl.text.trim(),
-      );
-    } else {
-      await provider.submitWorkspaceListing(
-        name: _makeModelCtrl.text.trim(),
-        category: _category,
-        capacity: int.tryParse(_capacityCtrl.text.trim()) ?? 12,
-        serviceDistricts: _districts,
-        tripTypes: tripTypes,
-        amenities: amenities,
-        indicativeRate: _rateCtrl.text.trim(),
-      );
-    }
-
-    if (mounted) {
-      Navigator.of(context).pop();
-      ScaffoldMessenger.of(context).showSnackBar(
+    if (outcome.success) {
+      dialogNavigator.pop();
+      messenger?.hideCurrentSnackBar();
+      messenger?.showSnackBar(
         SnackBar(
-          content: Text(
-            initial != null
-                ? 'Vehicle updated locally (backend sync pending).'
-                : 'Vehicle saved locally for review (backend sync pending).',
-          ),
-          backgroundColor: const Color(0xFF2E7D32),
+          content: Text(outcome.message),
+          backgroundColor: const Color(0xFF059669),
           behavior: SnackBarBehavior.floating,
         ),
       );
+      return;
     }
+
+    if (outcome.unauthorized) {
+      dialogNavigator.pop();
+      return;
+    }
+
+    setState(() {
+      _isDeleting = false;
+      _errorMessage = outcome.message;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(
-        bottom: MediaQuery.of(context).viewInsets.bottom,
-        left: (20).w,
-        right: (20).w,
-        top: (16).h,
-      ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: (40).w,
-                height: (4).h,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFDDDDDD),
-                  borderRadius: BorderRadius.circular((2).r),
-                ),
-              ),
-            ),
-            SizedBox(height: (12).h),
+    final vehicleName = widget.bus.busName.trim().isNotEmpty
+        ? widget.bus.busName.trim()
+        : (widget.bus.busNumber.trim().isNotEmpty
+            ? widget.bus.busNumber.trim()
+            : 'this vehicle');
+    final reg = widget.bus.busNumber.trim();
+    final vehicleDisplay = (reg.isNotEmpty && reg != vehicleName)
+        ? '$vehicleName ($reg)'
+        : vehicleName;
 
-            // Stepper Indicator
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return PopScope(
+      canPop: !_isDeleting,
+      child: Dialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular((20).r),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380.0),
+          child: SingleChildScrollView(
+            padding: EdgeInsets.all((20).w),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Text(
-                    widget.initialVehicle != null
-                        ? 'Edit Vehicle (Step $_currentStep of 4)'
-                        : 'Add Vehicle (Step $_currentStep of 4)',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.poppins(
-                      fontSize: (16).sp,
-                      fontWeight: FontWeight.w700,
-                      color: darkTextColor,
-                    ),
-                  ),
-                ),
-                SizedBox(width: (8).w),
-                Text(
-                  _getStepTitle(_currentStep),
-                  style: GoogleFonts.poppins(
-                    fontSize: (12).sp,
-                    fontWeight: FontWeight.w600,
-                    color: cyanBrand,
-                  ),
-                ),
-              ],
-            ),
-            const Divider(),
-            SizedBox(height: (8).h),
-
-            if (_currentStep == 1) _buildStep1Basics(),
-            if (_currentStep == 2) _buildStep2Service(),
-            if (_currentStep == 3) _buildStep3Pricing(),
-            if (_currentStep == 4) _buildStep4Documents(),
-
-            if (_validationError != null) ...[
-              SizedBox(height: (10).h),
-              Text(
-                _validationError!,
-                style: GoogleFonts.poppins(
-                  fontSize: (11).sp,
-                  color: FormValidationHelper.errorBorderColor,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-
-            SizedBox(height: (20).h),
-
-            // Next / Back Navigation Row
-            Row(
-              children: [
-                if (_currentStep > 1) ...[
-                  OutlinedButton(
-                    onPressed: () => setState(() {
-                      _currentStep--;
-                      _invalidFields = <String>{};
-                      _validationError = null;
-                    }),
-                    child: Text(
-                      'Back',
-                      style: GoogleFonts.poppins(color: darkTextColor),
-                    ),
-                  ),
-                  SizedBox(width: (12).w),
-                ],
-                Expanded(
-                  child: GestureDetector(
-                    onTap: _isSubmitting
-                        ? null
-                        : () {
-                            if (!_validateCurrentWizardStep()) return;
-                            if (_currentStep < 4) {
-                              setState(() {
-                                _currentStep++;
-                                _invalidFields = <String>{};
-                                _validationError = null;
-                              });
-                            } else {
-                              _submitListing();
-                            }
-                          },
-                    child: Container(
-                      height: (48).h,
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [cyanBrand, limeBrand],
-                        ),
-                        borderRadius: BorderRadius.circular((12).r),
+                Row(
+                  children: [
+                    Container(
+                      padding: EdgeInsets.all((8).w),
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFFEE2E2),
+                        shape: BoxShape.circle,
                       ),
-                      child: Center(
-                        child: _isSubmitting
-                            ? const CircularProgressIndicator(color: Colors.white)
+                      child: Icon(
+                        Icons.delete_outline_rounded,
+                        color: FormValidationHelper.errorBorderColor,
+                        size: (22).sp,
+                      ),
+                    ),
+                    SizedBox(width: (10).w),
+                    Expanded(
+                      child: Text(
+                        'Delete Vehicle?',
+                        style: GoogleFonts.poppins(
+                          fontSize: (16).sp,
+                          fontWeight: FontWeight.w700,
+                          color: darkTextColor,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: (12).h),
+                Text(
+                  'Are you sure you want to delete $vehicleDisplay? This vehicle will be removed from your registered fleet.',
+                  style: GoogleFonts.poppins(
+                    fontSize: (12.5).sp,
+                    color: mutedTextColor,
+                    height: 1.45,
+                  ),
+                ),
+                if (_errorMessage != null && _errorMessage!.isNotEmpty) ...[
+                  SizedBox(height: (12).h),
+                  Container(
+                    key: const ValueKey('delete_bus_error_message'),
+                    width: double.infinity,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: (10).w,
+                      vertical: (8).h,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF2F2),
+                      borderRadius: BorderRadius.circular((10).r),
+                      border: Border.all(color: const Color(0xFFFECACA)),
+                    ),
+                    child: Text(
+                      _errorMessage!,
+                      style: GoogleFonts.poppins(
+                        fontSize: (11.5).sp,
+                        fontWeight: FontWeight.w500,
+                        color: const Color(0xFFB91C1C),
+                      ),
+                    ),
+                  ),
+                ],
+                SizedBox(height: (18).h),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        key: const ValueKey('delete_bus_cancel_button'),
+                        onPressed: _isDeleting
+                            ? null
+                            : () => Navigator.of(context).pop(),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: darkTextColor,
+                          side: const BorderSide(color: Color(0xFFCBD5E1)),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular((12).r),
+                          ),
+                          padding: EdgeInsets.symmetric(vertical: (11).h),
+                        ),
+                        child: Text(
+                          'Cancel',
+                          style: GoogleFonts.poppins(
+                            fontSize: (13).sp,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: (10).w),
+                    Expanded(
+                      child: ElevatedButton(
+                        key: const ValueKey('delete_bus_confirm_button'),
+                        onPressed: _isDeleting ? null : _confirmDelete,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor:
+                              FormValidationHelper.errorBorderColor,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular((12).r),
+                          ),
+                          padding: EdgeInsets.symmetric(vertical: (11).h),
+                        ),
+                        child: _isDeleting
+                            ? Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const SizedBox(
+                                    width: 15,
+                                    height: 15,
+                                    child: CircularProgressIndicator(
+                                      key: ValueKey(
+                                        'delete_bus_loading_indicator',
+                                      ),
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  SizedBox(width: (6).w),
+                                  Flexible(
+                                    child: Text(
+                                      'Deleting...',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.poppins(
+                                        fontSize: (12.5).sp,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              )
                             : Text(
-                                _currentStep == 4
-                                    ? (widget.initialVehicle != null
-                                        ? 'Save Changes'
-                                        : 'Submit for Review')
-                                    : 'Next Step',
+                                'Delete',
                                 style: GoogleFonts.poppins(
-                                  fontSize: (14).sp,
-                                  fontWeight: FontWeight.w700,
-                                  color: const Color(0xFF0D0E12),
+                                  fontSize: (13).sp,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                       ),
                     ),
-                  ),
+                  ],
                 ),
               ],
             ),
-            SizedBox(height: (16).h),
-          ],
+          ),
         ),
       ),
-    );
-  }
-
-  String _getStepTitle(int step) {
-    switch (step) {
-      case 1:
-        return 'Basics';
-      case 2:
-        return 'Amenities';
-      case 3:
-        return 'Pricing';
-      case 4:
-      default:
-        return 'Verification';
-    }
-  }
-
-  Widget _buildStep1Basics() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Vehicle Category', style: GoogleFonts.poppins(fontSize: (12).sp)),
-        SizedBox(height: (4).h),
-        DropdownButtonFormField<String>(
-          initialValue: _category,
-          items: const [
-            DropdownMenuItem(value: 'Tempo Traveller', child: Text('Tempo Traveller')),
-            DropdownMenuItem(value: 'Tour Bus', child: Text('Tour Bus')),
-            DropdownMenuItem(value: 'Car', child: Text('Car / MUV / SUV')),
-            DropdownMenuItem(value: 'Van', child: Text('Van / Omni')),
-            DropdownMenuItem(value: 'Mini Bus', child: Text('Mini Bus')),
-          ],
-          onChanged: (val) => setState(() => _category = val!),
-        ),
-        SizedBox(height: (10).h),
-        TextField(
-          key: const ValueKey('wizard_make_model_input'),
-          controller: _makeModelCtrl,
-          decoration: InputDecoration(
-            labelText: 'Make & Model Name',
-            border: FormValidationHelper.inputBorder(
-              borderRadius: BorderRadius.circular((8).r),
-              hasError: _invalidFields.contains('make_model'),
-              normalColor: const Color(0xFF94A3B8),
-            ),
-            enabledBorder: FormValidationHelper.inputBorder(
-              borderRadius: BorderRadius.circular((8).r),
-              hasError: _invalidFields.contains('make_model'),
-              normalColor: const Color(0xFF94A3B8),
-            ),
-            focusedBorder: FormValidationHelper.inputBorder(
-              borderRadius: BorderRadius.circular((8).r),
-              hasError: _invalidFields.contains('make_model'),
-              normalColor: cyanBrand,
-            ),
-          ),
-        ),
-        SizedBox(height: (10).h),
-        TextField(
-          key: const ValueKey('wizard_capacity_input'),
-          controller: _capacityCtrl,
-          keyboardType: TextInputType.number,
-          decoration: InputDecoration(
-            labelText: 'Seating Capacity (e.g. 12)',
-            border: FormValidationHelper.inputBorder(
-              borderRadius: BorderRadius.circular((8).r),
-              hasError: _invalidFields.contains('capacity'),
-              normalColor: const Color(0xFF94A3B8),
-            ),
-            enabledBorder: FormValidationHelper.inputBorder(
-              borderRadius: BorderRadius.circular((8).r),
-              hasError: _invalidFields.contains('capacity'),
-              normalColor: const Color(0xFF94A3B8),
-            ),
-            focusedBorder: FormValidationHelper.inputBorder(
-              borderRadius: BorderRadius.circular((8).r),
-              hasError: _invalidFields.contains('capacity'),
-              normalColor: cyanBrand,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildStep2Service() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Service Districts: Coimbatore, Ooty, Tiruppur',
-            style: GoogleFonts.poppins(fontSize: (12).sp, fontWeight: FontWeight.w600)),
-        SizedBox(height: (8).h),
-        Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular((8).r),
-            border: Border.all(
-              color: _invalidFields.contains('trip_types')
-                  ? FormValidationHelper.errorBorderColor
-                  : Colors.transparent,
-              width: 1.5,
-            ),
-          ),
-          child: Column(
-            children: [
-              CheckboxListTile(
-                title: const Text('Local Trips'),
-                value: _isLocal,
-                onChanged: (v) => setState(() => _isLocal = v!),
-              ),
-              CheckboxListTile(
-                title: const Text('Outstation Trips'),
-                value: _isOutstation,
-                onChanged: (v) => setState(() => _isOutstation = v!),
-              ),
-            ],
-          ),
-        ),
-        const Divider(),
-        SwitchListTile(
-          title: const Text('Air Conditioned (AC)'),
-          value: _hasAc,
-          onChanged: (v) => setState(() => _hasAc = v),
-        ),
-        SwitchListTile(
-          title: const Text('Reclining'),
-          value: _hasReclining,
-          onChanged: (v) => setState(() => _hasReclining = v),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildStep3Pricing() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        TextField(
-          key: const ValueKey('wizard_rate_input'),
-          controller: _rateCtrl,
-          decoration: InputDecoration(
-            labelText: 'Indicative Rate (e.g. ₹22/km or ₹4500/day)',
-            border: FormValidationHelper.inputBorder(
-              borderRadius: BorderRadius.circular((8).r),
-              hasError: _invalidFields.contains('rate'),
-              normalColor: const Color(0xFF94A3B8),
-            ),
-            enabledBorder: FormValidationHelper.inputBorder(
-              borderRadius: BorderRadius.circular((8).r),
-              hasError: _invalidFields.contains('rate'),
-              normalColor: const Color(0xFF94A3B8),
-            ),
-            focusedBorder: FormValidationHelper.inputBorder(
-              borderRadius: BorderRadius.circular((8).r),
-              hasError: _invalidFields.contains('rate'),
-              normalColor: cyanBrand,
-            ),
-          ),
-        ),
-        SizedBox(height: (12).h),
-        Text(
-          'Disclaimer: Rates displayed on True Travel are indicative only. Travellers must confirm exact quote, tolls, driver allowances, and night halts directly with you.',
-          style: GoogleFonts.poppins(
-            fontSize: (11.5).sp,
-            color: Colors.brown,
-            height: 1.4,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildStep4Documents() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Document Check Declaration',
-          style: GoogleFonts.poppins(
-            fontSize: (13).sp,
-            fontWeight: FontWeight.w700,
-            color: darkTextColor,
-          ),
-        ),
-        Text(
-          'True Travel provides "Verified Documents" badge based on verified RC, Insurance & Permit checks.',
-          style: GoogleFonts.poppins(fontSize: (11.5).sp, color: Colors.grey),
-        ),
-        SizedBox(height: (8).h),
-        Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular((8).r),
-            border: Border.all(
-              color: _invalidFields.contains('documents')
-                  ? FormValidationHelper.errorBorderColor
-                  : Colors.transparent,
-              width: 1.5,
-            ),
-          ),
-          child: Column(
-            children: [
-              CheckboxListTile(
-                title: const Text('RC (Registration Certificate) Valid'),
-                value: _rcChecked,
-                onChanged: (v) => setState(() => _rcChecked = v!),
-              ),
-              CheckboxListTile(
-                title: const Text('Commercial Tourist Vehicle Permit'),
-                value: _permitChecked,
-                onChanged: (v) => setState(() => _permitChecked = v!),
-              ),
-              CheckboxListTile(
-                title: const Text('Commercial Vehicle Insurance Valid'),
-                value: _insuranceChecked,
-                onChanged: (v) => setState(() => _insuranceChecked = v!),
-              ),
-              CheckboxListTile(
-                title: const Text('Fitness Certificate (FC) Updated'),
-                value: _fitnessChecked,
-                onChanged: (v) => setState(() => _fitnessChecked = v!),
-              ),
-            ],
-          ),
-        ),
-      ],
     );
   }
 }

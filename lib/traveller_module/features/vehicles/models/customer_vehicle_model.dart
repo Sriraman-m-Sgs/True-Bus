@@ -140,6 +140,23 @@ class CustomerVehicleModel {
 
   String? get primaryPhoto => allPhotos.isNotEmpty ? allPhotos.first : null;
 
+  /// Common fallback description shown in Customer views when a vehicle's API
+  /// description is null, empty, or whitespace-only.
+  static const String fallbackDescription =
+      'A comfortable and reliable travel option for your journey, with suitable facilities to make your trip convenient.';
+
+  /// Resolves display-ready description text without altering raw model or
+  /// API response data. Returns trimmed [rawDescription] when non-empty;
+  /// otherwise returns [fallbackDescription].
+  static String resolveDisplayDescription(String? rawDescription) {
+    final cleaned = _cleanOptionalString(rawDescription);
+    return cleaned ?? fallbackDescription;
+  }
+
+  /// Display-ready description for Customer screens using [fallbackDescription]
+  /// whenever [description] is null, empty, or whitespace-only.
+  String get displayDescription => resolveDisplayDescription(description);
+
   static const Set<String> _blockedDiscoveryStates = <String>{
     'pending',
     'under_review',
@@ -635,11 +652,17 @@ class CustomerVehicleModel {
       regNumber: preview.regNumber,
       seatingCapacity: preview.seatingCapacity,
       mfgYear: preview.mfgYear,
-      luggageSpace: preview.luggageSpace,
+      luggageSpace: preview.luggageSpace ??
+          (preview.displayAmenities
+                  .any((a) => a.trim().toLowerCase() == 'luggage space')
+              ? 'Yes'
+              : null),
       fuelType: preview.fuelType,
       seatingConfiguration: preview.sleeperType,
       seatingLayout: preview.seatingLayout,
-      hasAc: preview.hasAcAmenity,
+      hasAc: preview.hasAcAmenity
+          ? true
+          : (preview.acType?.trim().toLowerCase() == 'non-ac' ? false : null),
       acFacilityType: preview.hasAcAmenity ? preview.acFacilityType : null,
       amenities: preview.displayAmenities
           .where((a) {
@@ -654,7 +677,11 @@ class CustomerVehicleModel {
           .map((photo) => photo.pathOrUrl)
           .toList(growable: false),
       hasExplicitGallery: true,
-      serviceAreas: preview.serviceAreas,
+      serviceAreas: preview.serviceAreas.isNotEmpty
+          ? preview.serviceAreas
+          : ((preview.baseCity != null && preview.baseCity!.trim().isNotEmpty)
+              ? <String>[preview.baseCity!.trim()]
+              : const <String>[]),
       tripTypes: preview.selectedTripTypes,
       rating: preview.rating?.toStringAsFixed(1),
       reviews: reviewsText,

@@ -5,7 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:true_travels/features/auth/providers/auth_provider.dart';
 import 'package:true_travels/features/common/providers/profile_provider.dart';
 import 'package:true_travels/features/common/providers/theme_provider.dart';
-import 'package:true_travels/login_screen/login_screen.dart';
+import 'package:true_travels/features/auth/presentation/widgets/logout_confirmation_dialog.dart';
 import 'package:true_travels/traveller_module/features/profile/domain/user_profile_service.dart';
 import 'package:true_travels/traveller_module/features/profile/presentation/edit_profile_screen.dart';
 import 'package:true_travels/utils/screen_util.dart';
@@ -27,6 +27,17 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   // Brand & Semantic Colors matching reference Figma screen
   static const Color cyanBrand = Color(0xFF00A3B4);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      context.read<ProfileProvider>().fetchProfile(
+            authProvider: context.read<AuthProvider>(),
+          );
+    });
+  }
 
   void _showEditProfileDialog() {
     Navigator.of(context).push(
@@ -364,177 +375,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   /// Shows the Logout Confirmation Dialog matching Frame 2147228964
   void _showLogoutDialog() {
-    showDialog<void>(
-      context: context,
-      barrierDismissible: true,
-      barrierColor: const Color(0xFF333333).withValues(alpha: 0.72),
-      builder: (dialogCtx) {
-        return Dialog(
-          backgroundColor: Colors.white,
-          elevation: 0,
-          insetPadding: EdgeInsets.symmetric(horizontal: (24).w, vertical: (16).h),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular((24).r),
-          ),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: 380.0,
-              maxHeight: MediaQuery.sizeOf(context).height * 0.85,
-            ),
-            child: SingleChildScrollView(
-              padding: EdgeInsets.fromLTRB((20).w, (24).h, (20).w, (20).h),
-              child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                // Illustration matching Frame 2147228964
-                Image.asset(
-                  'Assets/traveller_module/profile_assets/logout_icon_2.png',
-                  width: (170).w,
-                  height: (125).h,
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, error, stackTrace) => Container(
-                    width: (90).w,
-                    height: (90).w,
-                    decoration: const BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Color(0xFFFFECEC),
-                    ),
-                    child: Icon(
-                      Icons.logout_rounded,
-                      size: (44).sp,
-                      color: const Color(0xFFE53935),
-                    ),
-                  ),
-                ),
-                SizedBox(height: (16).h),
-
-                // Title: Log Out?
-                Text(
-                  'Log Out?',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.poppins(
-                    fontSize: (19).sp,
-                    fontWeight: FontWeight.w700,
-                    color: const Color(0xFF1E2022),
-                  ),
-                ),
-                SizedBox(height: (8).h),
-
-                // Subtitle: Are you sure you want to log out of your account?
-                Text(
-                  'Are you sure you want to log out\nof your account?',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.poppins(
-                    fontSize: (12.5).sp,
-                    fontWeight: FontWeight.w400,
-                    color: const Color(0xFF64748B),
-                    height: 1.45,
-                  ),
-                ),
-                SizedBox(height: (24).h),
-
-                // Action Buttons: Cancel and Logout side by side
-                Row(
-                  children: [
-                    // Cancel button (white with cyan outline)
-                    Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => Navigator.pop(dialogCtx),
-                        child: Container(
-                          height: (44).h,
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular((22).r),
-                            border: Border.all(
-                              color: const Color(0xFF00BDD6),
-                              width: 1.5,
-                            ),
-                          ),
-                          child: Center(
-                            child: Text(
-                              'Cancel',
-                              style: GoogleFonts.poppins(
-                                fontSize: (13.5).sp,
-                                fontWeight: FontWeight.w600,
-                                color: const Color(0xFF00BDD6),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    SizedBox(width: (12).w),
-
-                    // Logout button (cyan filled with logout icon and text)
-                    Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () async {
-                          final authProvider = context.read<AuthProvider>();
-                          final rootNavigator = Navigator.of(context);
-                          final dialogNavigator = Navigator.of(dialogCtx);
-                          await authProvider.logout();
-                          if (dialogCtx.mounted) {
-                            dialogNavigator.pop();
-                          }
-                          if (!mounted) return;
-                          rootNavigator.pushAndRemoveUntil(
-                            MaterialPageRoute(
-                              builder: (_) => const LoginScreen(),
-                            ),
-                            (route) => false,
-                          );
-                        },
-                        child: Container(
-                          height: (44).h,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF00BDD6),
-                            borderRadius: BorderRadius.circular((22).r),
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(0xFF00BDD6).withValues(alpha: 0.35),
-                                blurRadius: (8).r,
-                                offset: Offset(0, (2).h),
-                              ),
-                            ],
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                Icons.logout_rounded,
-                                color: Colors.white,
-                                size: (17).sp,
-                              ),
-                              SizedBox(width: (6).w),
-                              Flexible(
-                                child: Text(
-                                  'Logout',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: GoogleFonts.poppins(
-                                    fontSize: (13.5).sp,
-                                    fontWeight: FontWeight.w600,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-        );
-      },
-    );
+    showLogoutConfirmationDialog(context);
   }
 
   @override
@@ -542,7 +383,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     ScreenUtil.init(context);
 
     final isDark = context.watch<ThemeProvider>().isDark;
-    final userProfile = context.watch<ProfileProvider>().profile;
+    final profileProvider = context.watch<ProfileProvider>();
+    final userProfile = profileProvider.profile;
     final scaffoldBg = isDark ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC);
     final darkTextColor = isDark ? Colors.white : const Color(0xFF1E2022);
     final cardBg = isDark ? const Color(0xFF1E293B) : Colors.white;
@@ -559,6 +401,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
             // Top App Bar: Back Arrow + "Profile" Title
             _buildTopAppBar(darkTextColor),
 
+            if (profileProvider.isProfileLoading)
+              const LinearProgressIndicator(
+                minHeight: 2.5,
+                color: cyanBrand,
+                backgroundColor: Color(0xFFE0F7FA),
+              ),
+
             // Scrollable Content matching Profile Screen Frame
             Expanded(
               child: SingleChildScrollView(
@@ -570,6 +419,59 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (profileProvider.profileErrorMessage != null) ...[
+                      Container(
+                        width: double.infinity,
+                        margin: EdgeInsets.only(bottom: (14).h),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: (14).w,
+                          vertical: (10).h,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.redAccent.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular((12).r),
+                          border: Border.all(
+                            color: Colors.redAccent.withValues(alpha: 0.3),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.error_outline_rounded,
+                              color: Colors.redAccent,
+                              size: (18).sp,
+                            ),
+                            SizedBox(width: (8).w),
+                            Expanded(
+                              child: Text(
+                                profileProvider.profileErrorMessage!,
+                                style: GoogleFonts.poppins(
+                                  fontSize: (12).sp,
+                                  fontWeight: FontWeight.w500,
+                                  color: darkTextColor,
+                                ),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () =>
+                                  context.read<ProfileProvider>().fetchProfile(
+                                        authProvider:
+                                            context.read<AuthProvider>(),
+                                        force: true,
+                                      ),
+                              child: Text(
+                                'Retry',
+                                style: GoogleFonts.poppins(
+                                  fontSize: (12).sp,
+                                  fontWeight: FontWeight.w600,
+                                  color: cyanBrand,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     // 1. Profile Header Card (Avatar, Welcome text, Traveller Badge, Edit Profile button)
                     _buildProfileHeaderCard(
                       userProfile: userProfile,
@@ -684,41 +586,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
       child: Column(
         children: [
-          // Circular Avatar Image (Sanjay avatar centered)
+          // Circular Avatar Image (Local file, verified network imageUrl, or default asset)
           ClipOval(
-            child: (userProfile.avatarFilePath != null &&
-                    File(userProfile.avatarFilePath!).existsSync())
-                ? Image.file(
-                    File(userProfile.avatarFilePath!),
-                    width: (78).w,
-                    height: (78).w,
-                    fit: BoxFit.cover,
-                    alignment: Alignment.topCenter,
-                    errorBuilder: (_, error, stackTrace) => Image.asset(
-                      userProfile.avatarAsset,
-                      width: (78).w,
-                      height: (78).w,
-                      fit: BoxFit.cover,
-                      alignment: Alignment.topCenter,
-                    ),
-                  )
-                : Image.asset(
-                    userProfile.avatarAsset,
-                    width: (78).w,
-                    height: (78).w,
-                    fit: BoxFit.cover,
-                    alignment: Alignment.topCenter,
-                    errorBuilder: (_, error, stackTrace) => Container(
-                      width: (78).w,
-                      height: (78).w,
-                      color: const Color(0xFFE2E8F0),
-                      child: Icon(
-                        Icons.person_rounded,
-                        size: 42.sp,
-                        color: cyanBrand,
-                      ),
-                    ),
-                  ),
+            child: _buildProfileAvatarImage(userProfile),
           ),
 
           SizedBox(height: (14).h),
@@ -818,6 +688,59 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ],
       ),
     );
+  }
+
+  Widget _buildProfileAvatarImage(UserProfile userProfile) {
+    final fallbackAsset = Image.asset(
+      userProfile.avatarAsset,
+      width: (78).w,
+      height: (78).w,
+      fit: BoxFit.cover,
+      alignment: Alignment.topCenter,
+      errorBuilder: (_, error, stackTrace) => Container(
+        width: (78).w,
+        height: (78).w,
+        color: const Color(0xFFE2E8F0),
+        child: Icon(
+          Icons.person_rounded,
+          size: 42.sp,
+          color: cyanBrand,
+        ),
+      ),
+    );
+
+    final localPath = userProfile.avatarFilePath?.trim() ?? '';
+    if (localPath.isNotEmpty &&
+        !localPath.startsWith('http://') &&
+        !localPath.startsWith('https://') &&
+        File(localPath).existsSync()) {
+      return Image.file(
+        File(localPath),
+        width: (78).w,
+        height: (78).w,
+        fit: BoxFit.cover,
+        alignment: Alignment.topCenter,
+        errorBuilder: (_, error, stackTrace) => fallbackAsset,
+      );
+    }
+
+    final networkUrl = userProfile.imageUrl.trim().isNotEmpty
+        ? userProfile.imageUrl.trim()
+        : ((localPath.startsWith('http://') || localPath.startsWith('https://'))
+              ? localPath
+              : '');
+    if (networkUrl.isNotEmpty) {
+      return Image.network(
+        networkUrl,
+        width: (78).w,
+        height: (78).w,
+        fit: BoxFit.cover,
+        alignment: Alignment.topCenter,
+        errorBuilder: (_, error, stackTrace) => fallbackAsset,
+      );
+    }
+
+    return fallbackAsset;
   }
 
   /// 2. Personal Information Card

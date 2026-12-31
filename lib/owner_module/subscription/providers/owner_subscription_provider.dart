@@ -1,18 +1,30 @@
 import 'package:flutter/foundation.dart';
 
-/// Manages Owner subscription plan selection shared between Subscription and Profile screens.
+/// Holds Owner subscription status shared across Owner Home, Workspace, Profile,
+/// and Subscription screens without fabricated pricing or expiry dates until
+/// backend subscription APIs are available.
 class OwnerSubscriptionProvider extends ChangeNotifier {
-  String _currentPlan = 'Growing Fleet';
+  static const String unavailablePlanLabel = 'Subscription Unavailable';
+  static const String unavailableStatusLabel = 'NOT CONFIGURED';
+  static const String unavailableSummary =
+      'Subscription plans are pending backend configuration.';
 
-  String get currentPlan => _currentPlan;
+  bool get isSubscriptionConfigured => false;
 
-  /// Switches to [planName] if different. Returns `true` when switched,
-  /// or `false` if already active.
+  String? _currentPlan;
+
+  String? get activePlanName => _currentPlan;
+
+  String get currentPlan => _currentPlan ?? unavailablePlanLabel;
+
+  String get statusLabel =>
+      isSubscriptionConfigured ? 'ACTIVE' : unavailableStatusLabel;
+
+  String get validitySummary =>
+      isSubscriptionConfigured ? '' : unavailableSummary;
+
   bool switchPlan(String planName) {
-    if (_currentPlan == planName) return false;
-    _currentPlan = planName;
-    notifyListeners();
-    return true;
+    return false;
   }
 }
 

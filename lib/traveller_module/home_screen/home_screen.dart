@@ -3,10 +3,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+import 'package:true_travels/features/auth/providers/auth_provider.dart';
+import 'package:true_travels/features/common/navigation/app_route_observer.dart';
+import 'package:true_travels/features/common/providers/profile_provider.dart';
+import 'package:true_travels/owner_module/listing/config/owner_listing_dropdown_config.dart';
+import 'package:true_travels/owner_module/listing/providers/owner_vehicle_listing_provider.dart';
 import 'package:true_travels/traveller_module/features/destinations/data/demo_destination_data.dart';
 import 'package:true_travels/traveller_module/features/destinations/models/destination_model.dart';
 import 'package:true_travels/traveller_module/features/destinations/presentation/destination_details_screen.dart';
 import 'package:true_travels/traveller_module/features/destinations/presentation/popular_destinations_screen.dart';
+import 'package:true_travels/traveller_module/features/destinations/presentation/widgets/destination_distance_label.dart';
+import 'package:true_travels/traveller_module/features/destinations/services/destination_distance_service.dart';
 import 'package:true_travels/traveller_module/features/enquiries/presentation/my_enquiry_screen.dart';
 import 'package:true_travels/traveller_module/features/profile/presentation/profile_screen.dart';
 import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
@@ -22,21 +29,29 @@ import 'package:true_travels/utils/screen_util.dart';
 
 class HomeScreen extends StatefulWidget {
   final int initialIndex;
+  final List<DestinationModel> popularDestinations;
+  final DestinationDistanceService? destinationDistanceService;
 
   const HomeScreen({
     super.key,
     this.initialIndex = 0,
+    this.popularDestinations = DemoDestinationData.popularDestinations,
+    this.destinationDistanceService,
   });
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen>
+    with WidgetsBindingObserver, RouteAware {
   // Brand Colors
   static const Color cyanBrand = Color(0xFF02B7C7);
   static const Color limeBrand = Color(0xFFB3EF04);
   static const Color darkTextColor = Color(0xFF1E2022);
+  ModalRoute<void>? _subscribedRoute;
+  bool _wasInBackground = false;
+  late int _lastObservedNavIndex;
 
   static const List<CurvedBottomNavTab> _navTabs = [
     CurvedBottomNavTab(
@@ -67,12 +82,36 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _lastObservedNavIndex = widget.initialIndex.clamp(0, 3);
+    WidgetsBinding.instance.addObserver(this);
+    final homeProvider = context.read<TravellerHomeProvider>();
+    homeProvider.setHomeHostMounted(true);
     _searchController = TextEditingController(
-      text: context.read<TravellerHomeProvider>().searchQuery,
+      text: homeProvider.searchQuery,
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      context.read<TravellerHomeProvider>().setNavIndex(widget.initialIndex);
+      final homeProvider = context.read<TravellerHomeProvider>();
+      homeProvider.setNavIndex(widget.initialIndex);
+      try {
+        context.read<OwnerVehicleListingProvider>().loadDropdownMasterList();
+      } catch (_) {}
+      try {
+        context.read<WishlistProvider>().ensureWishlistIdsLoaded();
+      } catch (_) {}
+      try {
+        final authProvider = context.read<AuthProvider>();
+        final profileProvider = context.read<ProfileProvider>();
+        if (authProvider.isAuthenticated &&
+            profileProvider.pincode.trim().isEmpty) {
+          unawaited(profileProvider.fetchProfile(authProvider: authProvider));
+        }
+      } catch (_) {}
+      homeProvider.refreshPublicBuses(
+        category: widget.initialIndex == 2
+            ? homeProvider.selectedCatalogCategory
+            : null,
+      );
     });
   }
 
@@ -86,6 +125,16 @@ class _HomeScreenState extends State<HomeScreen> {
       _homeProvider?.addListener(_syncSearchControllerFromProvider);
       _syncSearchControllerFromProvider();
     }
+    final route = ModalRoute.of(context);
+    if (!identical(_subscribedRoute, route)) {
+      if (_subscribedRoute != null) {
+        appRouteObserver.unsubscribe(this);
+      }
+      _subscribedRoute = route;
+      if (route != null) {
+        appRouteObserver.subscribe(this, route);
+      }
+    }
   }
 
   void _syncSearchControllerFromProvider() {
@@ -98,8 +147,69 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  void _refreshPublicBusesForActiveTab() {
+    if (!mounted) return;
+    final homeProvider = context.read<TravellerHomeProvider>();
+    final int navIndex = homeProvider.currentNavIndex;
+    if (navIndex != 0 && navIndex != 2) return;
+    try {
+      context.read<WishlistProvider>().ensureWishlistIdsLoaded();
+    } catch (_) {}
+    homeProvider.refreshPublicBuses(
+      category: navIndex == 2 ? homeProvider.selectedCatalogCategory : null,
+    );
+  }
+
+  Future<void> _handleHomePullToRefresh() async {
+    final homeProvider = context.read<TravellerHomeProvider>();
+    final bool hadVehicles = homeProvider.filteredPublicHomeModels.isNotEmpty;
+    try {
+      unawaited(
+        context.read<WishlistProvider>().fetchWishlistIds(forceRefresh: true),
+      );
+    } catch (_) {}
+    final bool success = await homeProvider.refreshPublicBuses();
+    if (!mounted || success) return;
+    if (hadVehicles && homeProvider.publicBusesError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(homeProvider.publicBusesError!)),
+      );
+    }
+  }
+
+  void _pushRouteAndRefreshOnReturn(Route<void> route) {
+    final navigator = Navigator.of(context);
+    final bool hasRouteObserver =
+        navigator.widget.observers.contains(appRouteObserver);
+    final Future<void> pushed = navigator.push(route);
+    if (!hasRouteObserver) {
+      pushed.then((_) => _refreshPublicBusesForActiveTab());
+    }
+  }
+
+  @override
+  void didPopNext() {
+    _refreshPublicBusesForActiveTab();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _wasInBackground = true;
+    } else if (state == AppLifecycleState.resumed && _wasInBackground) {
+      _wasInBackground = false;
+      if (!mounted) return;
+      if (ModalRoute.of(context)?.isCurrent == false) return;
+      _refreshPublicBusesForActiveTab();
+    }
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    appRouteObserver.unsubscribe(this);
+    _homeProvider?.setHomeHostMounted(false);
     _homeProvider?.removeListener(_syncSearchControllerFromProvider);
     _searchController.dispose();
     super.dispose();
@@ -110,6 +220,14 @@ class _HomeScreenState extends State<HomeScreen> {
     ScreenUtil.init(context);
     final homeProvider = context.watch<TravellerHomeProvider>();
     final currentNavIndex = homeProvider.currentNavIndex;
+    if (_lastObservedNavIndex != currentNavIndex) {
+      _lastObservedNavIndex = currentNavIndex;
+      if (currentNavIndex == 0 || currentNavIndex == 2) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _refreshPublicBusesForActiveTab();
+        });
+      }
+    }
 
     SystemChrome.setSystemUIOverlayStyle(
       const SystemUiOverlayStyle(
@@ -137,11 +255,13 @@ class _HomeScreenState extends State<HomeScreen> {
             // Tab 0: Home UI matching Android Large - 12
             _buildHomeTabContent(),
 
-            // Tab 1: My Booking
-            MyEnquiryScreen(
-              onBack: () =>
-                  context.read<TravellerHomeProvider>().switchToHome(),
-            ),
+            // Tab 1: My Booking (mount lazily when selected so offstage tab spinners/API calls do not run on Home startup)
+            currentNavIndex == 1
+                ? MyEnquiryScreen(
+                    onBack: () =>
+                        context.read<TravellerHomeProvider>().switchToHome(),
+                  )
+                : const SizedBox.shrink(),
 
             // Tab 2: Vehicle
             VehicleCatalogScreen(
@@ -150,15 +270,17 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
 
             // Tab 3: Profile
-            ProfileScreen(
-              onBack: () =>
-                  context.read<TravellerHomeProvider>().switchToHome(),
-              onSwitchTab: (index) {
-                context
-                    .read<TravellerHomeProvider>()
-                    .switchProfileActionTab(index);
-              },
-            ),
+            currentNavIndex == 3
+                ? ProfileScreen(
+                    onBack: () =>
+                        context.read<TravellerHomeProvider>().switchToHome(),
+                    onSwitchTab: (index) {
+                      context
+                          .read<TravellerHomeProvider>()
+                          .switchProfileActionTab(index);
+                    },
+                  )
+                : const SizedBox.shrink(),
           ],
         ),
         bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
@@ -172,10 +294,16 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildHomeTabContent() {
     final double statusBarHeight = MediaQuery.of(context).padding.top;
 
-    return SingleChildScrollView(
-      physics: const ClampingScrollPhysics(),
-      padding: EdgeInsets.zero,
-      child: Column(
+    return RefreshIndicator(
+      key: const ValueKey('home_refresh_indicator'),
+      color: cyanBrand,
+      onRefresh: _handleHomePullToRefresh,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(
+          parent: ClampingScrollPhysics(),
+        ),
+        padding: EdgeInsets.zero,
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // 1. Top Hero Section with Bus Banner & Floating Controls (Increased height & view)
@@ -260,6 +388,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
+      ),
     );
   }
 
@@ -340,8 +469,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
+                    _pushRouteAndRefreshOnReturn(
+                      MaterialPageRoute<void>(
                         builder: (_) => const WishlistScreen(),
                       ),
                     );
@@ -636,7 +765,10 @@ class _HomeScreenState extends State<HomeScreen> {
   /// 4. "Where To Go" Section with Horizontal Carousel of Vehicle Cards
   Widget _buildWhereToGoSection() {
     final homeProvider = context.watch<TravellerHomeProvider>();
-    final vehicles = homeProvider.filteredHomeVehicles;
+    final bool hasTestHomeOverride = homeProvider.homeVehicles.isNotEmpty;
+    final List<CustomerVehicleModel> models = hasTestHomeOverride
+        ? homeProvider.filteredHomeVehicleModels
+        : homeProvider.filteredPublicHomeModels;
     final bool hasSearchQuery = homeProvider.hasSearchQuery;
     final bool hasAdvancedFilters = homeProvider.hasActiveAdvancedFilters;
     final matchedCategories = hasSearchQuery
@@ -694,7 +826,19 @@ class _HomeScreenState extends State<HomeScreen> {
 
         SizedBox(height: (16).h),
 
-        if (vehicles.isEmpty)
+        if (!hasTestHomeOverride &&
+            homeProvider.isPublicBusesLoading &&
+            homeProvider.publicBuses.isEmpty)
+          _buildWhereToGoLoadingState()
+        else if (!hasTestHomeOverride &&
+            homeProvider.publicBusesError != null &&
+            homeProvider.publicBuses.isEmpty)
+          _buildWhereToGoErrorState(
+            homeProvider.publicBusesError!,
+            onRetry: () =>
+                homeProvider.fetchPublicBuses(forceRefresh: true),
+          )
+        else if (models.isEmpty)
           _buildWhereToGoEmptyState(
             hasSearchQuery: hasSearchQuery,
             hasAdvancedFilters: hasAdvancedFilters,
@@ -711,40 +855,25 @@ class _HomeScreenState extends State<HomeScreen> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (int i = 0; i < vehicles.length; i++) ...[
+                  for (int i = 0; i < models.length; i++) ...[
                     if (i > 0) SizedBox(width: (15).w),
                     Builder(
                       builder: (context) {
-                        final vehicleModel = CustomerVehicleModel.fromMap(
-                          vehicles[i],
-                        );
-                        final resolvedTitle =
-                            vehicleModel.vehicleName.isNotEmpty
-                                ? vehicleModel.vehicleName
-                                : ((vehicles[i]['title'] as String?) ?? '');
-                        final resolvedImage = vehicleModel.primaryPhoto ??
-                            ((vehicles[i]['image'] as String?) ?? '');
-                        final resolvedRating = vehicleModel.rating ??
-                            ((vehicles[i]['rating'] as String?) ?? '4.5');
-                        final resolvedSubtitle = vehicleModel.description ??
-                            (vehicles[i]['subtitle'] as String?) ??
-                            'Comfortable group travel for every journey...';
-                        final rawFeatures = ((vehicles[i]['features'] as List?) ??
-                                const [])
-                            .whereType<Map>()
-                            .map((f) => Map<String, String>.from(f))
+                        final vehicleModel = models[i];
+                        final resolvedTitle = vehicleModel.vehicleName;
+                        final resolvedImage = vehicleModel.primaryPhoto ?? '';
+                        final resolvedRating = vehicleModel.rating ?? '';
+                        final resolvedSubtitle =
+                            vehicleModel.displayDescription;
+                        final resolvedFeatures = vehicleModel.amenities
+                            .take(4)
+                            .map(
+                              (a) => <String, String>{
+                                'icon': '',
+                                'name': a,
+                              },
+                            )
                             .toList(growable: false);
-                        final resolvedFeatures = rawFeatures.isNotEmpty
-                            ? rawFeatures
-                            : vehicleModel.amenities
-                                .take(4)
-                                .map(
-                                  (a) => <String, String>{
-                                    'icon': '',
-                                    'name': a,
-                                  },
-                                )
-                                .toList(growable: false);
 
                         return _buildFigmaVehicleCard(
                           vehicle: vehicleModel,
@@ -768,6 +897,96 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
       ],
+    );
+  }
+
+  Widget _buildWhereToGoLoadingState() {
+    return Padding(
+      key: const ValueKey('home_where_to_go_loading'),
+      padding: EdgeInsets.symmetric(horizontal: (18).w),
+      child: Container(
+        width: double.infinity,
+        padding: EdgeInsets.symmetric(horizontal: (18).w, vertical: (20).h),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular((16).r),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.sync_rounded, color: cyanBrand, size: (20).sp),
+            SizedBox(width: (8).w),
+            Flexible(
+              child: Text(
+                'Loading available vehicles...',
+                style: GoogleFonts.poppins(
+                  fontSize: (13).sp,
+                  fontWeight: FontWeight.w500,
+                  color: darkTextColor,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWhereToGoErrorState(
+    String message, {
+    required VoidCallback onRetry,
+  }) {
+    return Padding(
+      key: const ValueKey('home_where_to_go_error_card'),
+      padding: EdgeInsets.symmetric(horizontal: (18).w),
+      child: Container(
+        width: double.infinity,
+        padding: EdgeInsets.symmetric(horizontal: (18).w, vertical: (20).h),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular((16).r),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.cloud_off_rounded,
+              color: const Color(0xFFEF4444),
+              size: (28).sp,
+            ),
+            SizedBox(height: (8).h),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: GoogleFonts.poppins(
+                fontSize: (12.5).sp,
+                fontWeight: FontWeight.w500,
+                color: darkTextColor,
+              ),
+            ),
+            SizedBox(height: (12).h),
+            ElevatedButton.icon(
+              key: const ValueKey('home_where_to_go_retry_button'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: cyanBrand,
+                foregroundColor: Colors.white,
+                elevation: 0,
+              ),
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh_rounded, size: 16),
+              label: Text(
+                'Retry',
+                style: GoogleFonts.poppins(
+                  fontSize: (12).sp,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -875,18 +1094,18 @@ class _HomeScreenState extends State<HomeScreen> {
         !isDemo && (vehicle?.isVerifiedListing ?? false);
 
     void openVehicleDetails() {
-      Navigator.of(context).push(
-        MaterialPageRoute(
+      _pushRouteAndRefreshOnReturn(
+        MaterialPageRoute<void>(
           builder: (context) => VehicleDetailsScreen(
+            busId: vehicle?.vehicleId,
             vehicle: vehicle,
             initialTitle: title,
-            initialRating: rating,
+            initialRating: rating.trim().isNotEmpty ? rating.trim() : null,
             initialImage: displayImage,
             isDemo: isDemo,
             vehicleCategory: vehicleCategory,
             seatingCapacity: seatingCapacity,
-            initialDescription:
-                vehicle?.description ?? (isDemo ? subtitle : null),
+            initialDescription: vehicle?.description,
             initialAmenities: amenities,
           ),
         ),
@@ -1019,35 +1238,25 @@ class _HomeScreenState extends State<HomeScreen> {
                           title: title,
                           imageAsset: displayImage,
                         );
+                        final bool isInFlight = wishlistProvider
+                            .isBusOperationInProgress(resolvedId);
 
                         return GestureDetector(
+                          key: ValueKey('home_vehicle_heart_${resolvedId ?? title}'),
                           behavior: HitTestBehavior.opaque,
-                          onTap: () {
-                            wishlistProvider.toggle(
-                              WishlistItem(
-                                vehicleId: resolvedId,
-                                title: title,
-                                imageAsset: displayImage,
-                                rating: rating,
-                                subtitle: subtitle,
-                                vehicle: vehicle,
-                              ),
-                            );
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  isFav
-                                      ? '$title removed from Wishlist'
-                                      : '$title saved to Wishlist',
-                                  style: GoogleFonts.poppins(
-                                    fontWeight: FontWeight.w500,
+                          onTap: isInFlight
+                              ? () {}
+                              : () => handleWishlistHeartTap(
+                                    context,
+                                    WishlistItem(
+                                      vehicleId: resolvedId,
+                                      title: title,
+                                      imageAsset: displayImage,
+                                      rating: rating,
+                                      subtitle: subtitle,
+                                      vehicle: vehicle,
+                                    ),
                                   ),
-                                ),
-                                duration: const Duration(milliseconds: 1400),
-                                behavior: SnackBarBehavior.floating,
-                              ),
-                            );
-                          },
                           child: Container(
                             width: (30).w,
                             height: (30).w,
@@ -1063,7 +1272,16 @@ class _HomeScreenState extends State<HomeScreen> {
                               ],
                             ),
                             child: Center(
-                              child: isFav
+                              child: isInFlight
+                                  ? SizedBox(
+                                      width: (14).sp,
+                                      height: (14).sp,
+                                      child: const CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Color(0xFFC9DE29),
+                                      ),
+                                    )
+                                  : isFav
                                   ? Icon(
                                       Icons.favorite_rounded,
                                       size: (18).sp,
@@ -1120,54 +1338,55 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               SizedBox(width: (6).w),
-              Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: (8).w,
-                  vertical: (3.5).h,
-                ),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular((12).r),
-                  border: Border.all(
-                    color: const Color(0xFFE2E8F0),
-                    width: 0.8,
+              if (isDemo || rating.trim().isNotEmpty)
+                Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: (8).w,
+                    vertical: (3.5).h,
                   ),
-                ),
-                child: isDemo
-                    ? Text(
-                        'Demo',
-                        style: GoogleFonts.poppins(
-                          fontSize: (10.5).sp,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFF475569),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular((12).r),
+                    border: Border.all(
+                      color: const Color(0xFFE2E8F0),
+                      width: 0.8,
+                    ),
+                  ),
+                  child: isDemo
+                      ? Text(
+                          'Demo',
+                          style: GoogleFonts.poppins(
+                            fontSize: (10.5).sp,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF475569),
+                          ),
+                        )
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Image.asset(
+                              'Assets/traveller_module/home_assets/star_icon_1.png',
+                              width: (12).w,
+                              height: (12).w,
+                              fit: BoxFit.contain,
+                              errorBuilder: (context, error, stackTrace) => Icon(
+                                Icons.star_rounded,
+                                size: (13).sp,
+                                color: const Color(0xFFFFB800),
+                              ),
+                            ),
+                            SizedBox(width: (4).w),
+                            Text(
+                              rating,
+                              style: GoogleFonts.poppins(
+                                fontSize: (11.5).sp,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF0F172A),
+                              ),
+                            ),
+                          ],
                         ),
-                      )
-                    : Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Image.asset(
-                            'Assets/traveller_module/home_assets/star_icon_1.png',
-                            width: (12).w,
-                            height: (12).w,
-                            fit: BoxFit.contain,
-                            errorBuilder: (context, error, stackTrace) => Icon(
-                              Icons.star_rounded,
-                              size: (13).sp,
-                              color: const Color(0xFFFFB800),
-                            ),
-                          ),
-                          SizedBox(width: (4).w),
-                          Text(
-                            rating,
-                            style: GoogleFonts.poppins(
-                              fontSize: (11.5).sp,
-                              fontWeight: FontWeight.w600,
-                              color: const Color(0xFF0F172A),
-                            ),
-                          ),
-                        ],
-                      ),
-              ),
+                ),
             ],
           ),
 
@@ -1342,29 +1561,37 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  void _openVehicleListingFromHome() {
+    context.read<TravellerHomeProvider>().setNavIndex(2);
+  }
+
   /// 5. "Explore by Travel Type" Section
   Widget _buildExploreTravelTypeSection() {
-    final types = [
-      {
-        'title': 'Family Trips',
-        'image': 'Assets/traveller_module/home_assets/fmaily_image_1.png',
-        'icon': 'Assets/traveller_module/home_assets/family_icon_1.png',
-      },
-      {
-        'title': 'Group Tours',
-        'image': 'Assets/traveller_module/home_assets/group_image_1.png',
-        'icon': 'Assets/traveller_module/home_assets/group_icon_1.png',
-      },
-      {
-        'title': 'Weekend\nGetaways',
-        'image': 'Assets/traveller_module/home_assets/weekend_image_1.png',
-        'icon': 'Assets/traveller_module/home_assets/mountain_icon_1.png',
-      },
-      {
-        'title': 'Devotional\nTour',
-        'image': 'Assets/traveller_module/home_assets/temple_image_1.png',
-        'icon': 'Assets/traveller_module/home_assets/temple_icon_1.png',
-      },
+    const types = <({String keyName, String title, String image, String icon})>[
+      (
+        keyName: 'home_travel_type_family',
+        title: 'Family Trips',
+        image: 'Assets/traveller_module/home_assets/fmaily_image_1.png',
+        icon: 'Assets/traveller_module/home_assets/family_icon_1.png',
+      ),
+      (
+        keyName: 'home_travel_type_group',
+        title: 'Group Tours',
+        image: 'Assets/traveller_module/home_assets/group_image_1.png',
+        icon: 'Assets/traveller_module/home_assets/group_icon_1.png',
+      ),
+      (
+        keyName: 'home_travel_type_weekend',
+        title: 'Weekend\nGetaways',
+        image: 'Assets/traveller_module/home_assets/weekend_image_1.png',
+        icon: 'Assets/traveller_module/home_assets/mountain_icon_1.png',
+      ),
+      (
+        keyName: 'home_travel_type_devotional',
+        title: 'Devotional\nTour',
+        image: 'Assets/traveller_module/home_assets/temple_image_1.png',
+        icon: 'Assets/traveller_module/home_assets/temple_icon_1.png',
+      ),
     ];
 
     return Column(
@@ -1394,107 +1621,112 @@ class _HomeScreenState extends State<HomeScreen> {
                     padding: EdgeInsets.only(
                       right: index < types.length - 1 ? (5).w : 0,
                     ),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular((14).r),
-                        border: Border.all(
-                          color: const Color(0xFFE2E8F0),
-                          width: 1.0,
+                    child: GestureDetector(
+                      key: ValueKey(item.keyName),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _openVehicleListingFromHome,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular((14).r),
+                          border: Border.all(
+                            color: const Color(0xFFE2E8F0),
+                            width: 1.0,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.04),
+                              blurRadius: (6).r,
+                              offset: Offset(0, (2).h),
+                            ),
+                          ],
                         ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.04),
-                            blurRadius: (6).r,
-                            offset: Offset(0, (2).h),
-                          ),
-                        ],
-                      ),
-                      child: Column(
-                        children: [
-                          // Image with Overlapping Circular Icon Badge
-                          SizedBox(
-                            height: (78).h,
-                            child: Stack(
-                              alignment: Alignment.topCenter,
-                              clipBehavior: Clip.none,
-                              children: [
-                                ClipRRect(
-                                  borderRadius: BorderRadius.vertical(
-                                    top: Radius.circular((13).r),
-                                  ),
-                                  child: Image.asset(
-                                    item['image']!,
-                                    width: double.infinity,
-                                    height: (64).h,
-                                    fit: BoxFit.cover,
-                                    errorBuilder:
-                                        (context, error, stackTrace) =>
-                                            Container(
+                        child: Column(
+                          children: [
+                            // Image with Overlapping Circular Icon Badge
+                            SizedBox(
+                              height: (78).h,
+                              child: Stack(
+                                alignment: Alignment.topCenter,
+                                clipBehavior: Clip.none,
+                                children: [
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.vertical(
+                                      top: Radius.circular((13).r),
+                                    ),
+                                    child: Image.asset(
+                                      item.image,
+                                      width: double.infinity,
                                       height: (64).h,
-                                      color: const Color(0xFFEDF2F7),
+                                      fit: BoxFit.cover,
+                                      errorBuilder:
+                                          (context, error, stackTrace) =>
+                                              Container(
+                                        height: (64).h,
+                                        color: const Color(0xFFEDF2F7),
+                                      ),
                                     ),
                                   ),
-                                ),
-                                Positioned(
-                                  bottom: 0,
-                                  child: Container(
-                                    width: (28).w,
-                                    height: (28).w,
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color: Colors.white,
-                                      border: Border.all(
-                                        color: const Color(0xFFE2E8F0),
-                                        width: 1.5,
-                                      ),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: Colors.black
-                                              .withValues(alpha: 0.08),
-                                          blurRadius: (4).r,
-                                          offset: Offset(0, (2).h),
+                                  Positioned(
+                                    bottom: 0,
+                                    child: Container(
+                                      width: (28).w,
+                                      height: (28).w,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: Colors.white,
+                                        border: Border.all(
+                                          color: const Color(0xFFE2E8F0),
+                                          width: 1.5,
                                         ),
-                                      ],
-                                    ),
-                                    child: Center(
-                                      child: Image.asset(
-                                        item['icon']!,
-                                        width: (16).w,
-                                        height: (16).w,
-                                        color: const Color(0xFF00A3B4),
-                                        fit: BoxFit.contain,
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: Colors.black
+                                                .withValues(alpha: 0.08),
+                                            blurRadius: (4).r,
+                                            offset: Offset(0, (2).h),
+                                          ),
+                                        ],
+                                      ),
+                                      child: Center(
+                                        child: Image.asset(
+                                          item.icon,
+                                          width: (16).w,
+                                          height: (16).w,
+                                          color: const Color(0xFF00A3B4),
+                                          fit: BoxFit.contain,
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
-                          ),
-                          // Label text
-                          Padding(
-                            padding: EdgeInsets.only(
-                              top: (4).h,
-                              bottom: (8).h,
-                              left: (4).w,
-                              right: (4).w,
-                            ),
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                item['title']!,
-                                textAlign: TextAlign.center,
-                                maxLines: 2,
-                                style: GoogleFonts.poppins(
-                                  fontSize: (12).sp,
-                                  fontWeight: FontWeight.w600,
-                                  color: darkTextColor,
-                                  height: 1.2,
+                            // Label text
+                            Padding(
+                              padding: EdgeInsets.only(
+                                top: (4).h,
+                                bottom: (8).h,
+                                left: (4).w,
+                                right: (4).w,
+                              ),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  item.title,
+                                  textAlign: TextAlign.center,
+                                  maxLines: 2,
+                                  style: GoogleFonts.poppins(
+                                    fontSize: (12).sp,
+                                    fontWeight: FontWeight.w600,
+                                    color: darkTextColor,
+                                    height: 1.2,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -1553,9 +1785,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 key: const ValueKey('home_popular_destinations_see_more'),
                 behavior: HitTestBehavior.opaque,
                 onTap: () {
-                  Navigator.of(context).push(
+                  _pushRouteAndRefreshOnReturn(
                     MaterialPageRoute<void>(
-                      builder: (_) => const PopularDestinationsScreen(),
+                      builder: (_) => PopularDestinationsScreen(
+                        destinations: widget.popularDestinations,
+                        distanceService: widget.destinationDistanceService,
+                      ),
                     ),
                   );
                 },
@@ -1582,17 +1817,23 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
         SizedBox(height: (12).h),
-        SizedBox(
-          height: (77).h,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            clipBehavior: Clip.none,
-            physics: const BouncingScrollPhysics(),
-            padding: EdgeInsets.symmetric(horizontal: (18).w),
-            itemCount: DemoDestinationData.popularDestinations.length,
-            separatorBuilder: (_, _) => SizedBox(width: (14).w),
-            itemBuilder: (context, index) => _buildDestinationCard(
-              destination: DemoDestinationData.popularDestinations[index],
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          clipBehavior: Clip.none,
+          physics: const BouncingScrollPhysics(),
+          padding: EdgeInsets.symmetric(horizontal: (18).w),
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (int i = 0; i < widget.popularDestinations.length; i++) ...[
+                  _buildDestinationCard(
+                    destination: widget.popularDestinations[i],
+                  ),
+                  if (i < widget.popularDestinations.length - 1)
+                    SizedBox(width: (14).w),
+                ],
+              ],
             ),
           ),
         ),
@@ -1603,130 +1844,322 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildDestinationCard({
     required DestinationModel destination,
   }) {
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final Color cardSurface =
+        isDark ? Theme.of(context).colorScheme.surface : Colors.white;
+    final String? cleanDescription =
+        destination.description != null && destination.description!.trim().isNotEmpty
+            ? destination.description!.trim()
+            : null;
+
     return GestureDetector(
       key: ValueKey('home_destination_card_${destination.id}'),
       behavior: HitTestBehavior.opaque,
       onTap: () {
-        Navigator.of(context).push(
+        _pushRouteAndRefreshOnReturn(
           MaterialPageRoute<void>(
-            builder: (_) => DestinationDetailsScreen(destination: destination),
+            builder: (_) => DestinationDetailsScreen(
+              destination: destination,
+              distanceService: widget.destinationDistanceService,
+            ),
           ),
         );
       },
       child: Container(
-      width: (154).w,
-      height: (77).h,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular((16).r),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
-            blurRadius: (8).r,
-            offset: Offset(0, (3).h),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular((16).r),
-        child: Stack(
-          fit: StackFit.expand,
+        width: (186).w,
+        decoration: BoxDecoration(
+          color: cardSurface,
+          borderRadius: BorderRadius.circular((16).r),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.06),
+              blurRadius: (8).r,
+              offset: Offset(0, (3).h),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Image.asset(
-              destination.imageAsset,
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) => Container(
-                color: const Color(0xFF4A708B),
+            ClipRRect(
+              key: ValueKey('home_destination_image_${destination.id}'),
+              borderRadius: BorderRadius.vertical(
+                top: Radius.circular((15).r),
+              ),
+              child: SizedBox(
+                width: double.infinity,
+                height: (88).h,
+                child: Image.asset(
+                  destination.imageAsset,
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stackTrace) => Container(
+                    color: const Color(0xFF4A708B),
+                    child: Icon(
+                      Icons.landscape_rounded,
+                      color: Colors.white70,
+                      size: (28).sp,
+                    ),
+                  ),
+                ),
               ),
             ),
-            // Bottom dark gradient overlay for text readability
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: (36).h,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.bottomCenter,
-                    end: Alignment.topCenter,
-                    colors: [
-                      Colors.black.withValues(alpha: 0.50),
-                      Colors.transparent,
+            Padding(
+              padding: EdgeInsets.fromLTRB((10).w, (8).h, (10).w, (10).h),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.location_on_rounded,
+                        size: (14).sp,
+                        color: const Color(0xFF0097A7),
+                      ),
+                      SizedBox(width: (4).w),
+                      Expanded(
+                        child: Text(
+                          destination.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                            fontSize: (13.5).sp,
+                            fontWeight: FontWeight.w700,
+                            color: isDark
+                                ? Theme.of(context).colorScheme.onSurface
+                                : darkTextColor,
+                          ),
+                        ),
+                      ),
                     ],
                   ),
-                ),
-              ),
-            ),
-            // Location Pin & Destination Title pill with image_border_animate_1 background
-            Positioned(
-              left: (8).w,
-              bottom: (6).h,
-              child: Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: (7).w,
-                  vertical: (3).h,
-                ),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular((10).r),
-                  image: const DecorationImage(
-                    image: AssetImage(
-                      'Assets/traveller_module/home_assets/image_border_animate_1.png',
-                    ),
-                    fit: BoxFit.fill,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Image.asset(
-                      'Assets/traveller_module/home_assets/location_icon_1.png',
-                      width: (10.5).w,
-                      height: (10.5).w,
-                      color: Colors.white,
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, error, stackTrace) => Icon(
-                        Icons.location_on,
-                        size: (10.5).sp,
-                        color: Colors.white,
-                      ),
-                    ),
-                    SizedBox(width: (4).w),
+                  if (cleanDescription != null) ...[
+                    SizedBox(height: (4).h),
                     Text(
-                      destination.name,
+                      cleanDescription,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.poppins(
-                        fontSize: (11.5).sp,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
+                        fontSize: (10.5).sp,
+                        height: 1.35,
+                        color: const Color(0xFF64748B),
                       ),
                     ),
                   ],
-                ),
+                  SizedBox(height: (6).h),
+                  DestinationDistanceLabel(
+                    key: ValueKey('home_destination_distance_${destination.id}'),
+                    destination: destination,
+                    distanceService: widget.destinationDistanceService,
+                    fontSize: (10.5).sp,
+                  ),
+                ],
               ),
             ),
           ],
         ),
       ),
-      ),
     );
   }
 
-  /// 8. Bottom Adventure Promo Banner (Filled right and left edge-to-edge)
+  /// 8. Bottom Adventure Hero Banner (Single integrated overlay hero matching website reference)
   Widget _buildBottomPromoBanner() {
-    return SizedBox(
-      width: double.infinity,
-      height: (185).h,
-      child: Image.asset(
-        'Assets/traveller_module/home_assets/home_banner_3.png',
-        width: double.infinity,
-        height: (185).h,
-        fit: BoxFit.cover,
-        errorBuilder: (context, error, stackTrace) => Container(
-          width: double.infinity,
-          height: (185).h,
-          color: const Color(0xFFD0F0F5),
-        ),
-      ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final double width = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final bool isWide = width >= 600;
+        final double radius = isWide ? 24.0 : (20).r;
+
+        return Padding(
+          padding: EdgeInsets.symmetric(horizontal: isWide ? 20.0 : (16).w),
+          child: Container(
+            key: const ValueKey('home_adventure_hero_banner'),
+            width: double.infinity,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(radius),
+              color: const Color(0xFF0D1B2A),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.14),
+                  blurRadius: (18).r,
+                  offset: Offset(0, (8).h),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(radius),
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: Image.asset(
+                      'Assets/traveller_module/home_assets/adventure_hero_banner.jpg',
+                      fit: BoxFit.cover,
+                      alignment: isWide
+                          ? Alignment.centerRight
+                          : const Alignment(0.45, -0.15),
+                      errorBuilder: (context, error, stackTrace) =>
+                          const SizedBox.shrink(),
+                    ),
+                  ),
+                  Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.centerLeft,
+                          end: Alignment.centerRight,
+                          colors: [
+                            const Color(0xFF09131D).withValues(
+                              alpha: isWide ? 0.84 : 0.82,
+                            ),
+                            const Color(0xFF09131D).withValues(
+                              alpha: isWide ? 0.56 : 0.68,
+                            ),
+                            const Color(0xFF09131D).withValues(
+                              alpha: isWide ? 0.16 : 0.34,
+                            ),
+                          ],
+                          stops: const [0.0, 0.58, 1.0],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: isWide ? 36.0 : (20).w,
+                      vertical: isWide ? 34.0 : (24).h,
+                    ),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: isWide ? 470.0 : double.infinity,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            key: const ValueKey('home_adventure_badge'),
+                            padding: EdgeInsets.symmetric(
+                              horizontal: isWide ? 14.0 : (11).w,
+                              vertical: isWide ? 6.0 : (5).h,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF1F2F12)
+                                  .withValues(alpha: 0.88),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: limeBrand.withValues(alpha: 0.55),
+                                width: 1.0,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.explore_outlined,
+                                  size: isWide ? 14.0 : (12.5).sp,
+                                  color: limeBrand,
+                                ),
+                                SizedBox(width: isWide ? 6.0 : (5).w),
+                                Text(
+                                  'START EXPLORING',
+                                  style: GoogleFonts.poppins(
+                                    fontSize: isWide ? 11.5 : (10).sp,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 1.1,
+                                    color: limeBrand,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          SizedBox(height: isWide ? 16.0 : (14).h),
+                          Text.rich(
+                            TextSpan(
+                              style: GoogleFonts.poppins(
+                                fontSize: isWide ? 30.0 : (22).sp,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                                height: 1.18,
+                                letterSpacing: -0.4,
+                              ),
+                              children: const [
+                                TextSpan(
+                                  text: 'Where can your next\nadventure ',
+                                ),
+                                TextSpan(
+                                  text: 'take you?',
+                                  style: TextStyle(color: limeBrand),
+                                ),
+                              ],
+                            ),
+                          ),
+                          SizedBox(height: isWide ? 12.0 : (10).h),
+                          Text(
+                            'From company team retreats to pilgrimage tours with grandparents, get matched with the most comfortable, verified vehicle fleets and experienced drivers at guaranteed best rates.',
+                            style: GoogleFonts.poppins(
+                              fontSize: isWide ? 14.0 : (12).sp,
+                              fontWeight: FontWeight.w400,
+                              color: const Color(0xFFE2E8F0),
+                              height: 1.48,
+                            ),
+                          ),
+                          SizedBox(height: isWide ? 22.0 : (18).h),
+                          ElevatedButton(
+                            key: const ValueKey(
+                              'home_adventure_explore_vehicles_button',
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF009CAD),
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              padding: EdgeInsets.symmetric(
+                                horizontal: isWide ? 24.0 : (20).w,
+                                vertical: isWide ? 14.0 : (12).h,
+                              ),
+                              minimumSize: Size(0, isWide ? 48.0 : (44).h),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                            ),
+                            onPressed: _openVehicleListingFromHome,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    'Explore Vehicles Now',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.poppins(
+                                      fontSize: isWide ? 14.0 : (13).sp,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                                SizedBox(width: isWide ? 8.0 : (6).w),
+                                Icon(
+                                  Icons.arrow_forward_rounded,
+                                  size: isWide ? 18.0 : (16).sp,
+                                  color: Colors.white,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -1789,8 +2222,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14),
                   onTap: () {
                     Navigator.of(ctx).pop();
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
+                    _pushRouteAndRefreshOnReturn(
+                      MaterialPageRoute<void>(
                         builder: (_) => const WishlistScreen(),
                       ),
                     );
@@ -1851,70 +2284,110 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Center(child: iconWidget),
         ),
         SizedBox(width: (8).w),
-        Text(
-          title,
-          style: GoogleFonts.poppins(
-            fontSize: (14).sp,
-            fontWeight: FontWeight.w600,
-            color: const Color(0xFF1E2022),
+        Flexible(
+          child: Text(
+            title,
+            style: GoogleFonts.poppins(
+              fontSize: (14).sp,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFF1E2022),
+            ),
           ),
         ),
       ],
     );
   }
 
-  /// Custom Pill Chip matching reference screenshot
+  /// Responsive chip wrap checking available width before constraining chips
+  Widget _buildFilterChipWrap({
+    required List<Widget> Function(double maxChipWidth) childrenBuilder,
+  }) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return Wrap(
+          spacing: (8).w,
+          runSpacing: (10).h,
+          children: childrenBuilder(constraints.maxWidth),
+        );
+      },
+    );
+  }
+
+  /// Custom Pill Chip with fixed-width icon slot for stable alignment
   Widget _buildFilterChip({
     required String label,
     required bool isSelected,
     required VoidCallback onTap,
+    double? maxWidth,
   }) {
+    final double checkIconSize = (13.5).sp;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      child: Container(
-        padding: EdgeInsets.symmetric(
-          horizontal: (14).w,
-          vertical: (7.5).h,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: maxWidth ?? double.infinity,
         ),
-        decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFFEFFBFC) : Colors.white,
-          borderRadius: BorderRadius.circular((18).r),
-          border: Border.all(
-            color: isSelected ? const Color(0xFF00BDD6) : const Color(0xFFE2E8F0),
-            width: isSelected ? 1.2 : 1.0,
+        child: Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: (14).w,
+            vertical: (7.5).h,
           ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            if (isSelected) ...[
-              Icon(
-                Icons.check,
-                color: const Color(0xFF0097A7),
-                size: (13.5).sp,
+          decoration: BoxDecoration(
+            color: isSelected ? const Color(0xFFEFFBFC) : Colors.white,
+            borderRadius: BorderRadius.circular((18).r),
+            border: Border.all(
+              color: isSelected
+                  ? const Color(0xFF00BDD6)
+                  : const Color(0xFFE2E8F0),
+              width: 1.0,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              SizedBox(
+                width: checkIconSize,
+                height: checkIconSize,
+                child: isSelected
+                    ? Icon(
+                        Icons.check,
+                        color: const Color(0xFF0097A7),
+                        size: checkIconSize,
+                      )
+                    : null,
               ),
               SizedBox(width: (4).w),
-            ],
-            Text(
-              label,
-              style: GoogleFonts.poppins(
-                fontSize: (12).sp,
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                color: isSelected
-                    ? const Color(0xFF008D9B)
-                    : const Color(0xFF64748B),
+              Flexible(
+                child: Text(
+                  label,
+                  style: GoogleFonts.poppins(
+                    fontSize: (12).sp,
+                    fontWeight: FontWeight.w500,
+                    color: isSelected
+                        ? const Color(0xFF008D9B)
+                        : const Color(0xFF64748B),
+                  ),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 
-  /// App-related filter bottom sheet matching Frame from uploaded image
+  /// App-related filter bottom sheet backed by API `2508` lists (`899`, `900`, `902`, `903`)
   void _showFilterBottomSheet(BuildContext context) {
+    try {
+      final listingProvider = context.read<OwnerVehicleListingProvider>();
+      if (!OwnerListingDropdownConfig.hasRemoteOptions &&
+          !listingProvider.isDropdownLoading) {
+        listingProvider.loadDropdownMasterList();
+      }
+    } catch (_) {}
+
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -1923,68 +2396,105 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (ctx) {
         return StatefulBuilder(
           builder: (context, setSheetState) {
-            return SafeArea(
-              top: false,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SizedBox(height: (8).h),
-                  // 1. Top floating circular close button with white radial glow (Assets/traveller_module/home_assets/cross_icon_3.png)
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => Navigator.of(ctx).pop(),
-                    child: Container(
-                      width: (50).w,
-                      height: (50).w,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: RadialGradient(
-                          colors: [
-                            Colors.white.withValues(alpha: 0.95),
-                            Colors.white.withValues(alpha: 0.70),
-                            Colors.white.withValues(alpha: 0.30),
-                            Colors.white.withValues(alpha: 0.0),
-                          ],
-                          stops: const [0.0, 0.35, 0.70, 1.0],
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.white.withValues(alpha: 0.50),
-                            blurRadius: (20).r,
-                            spreadRadius: (4).r,
+            OwnerVehicleListingProvider? listingProvider;
+            try {
+              listingProvider =
+                  Provider.of<OwnerVehicleListingProvider>(ctx, listen: true);
+            } catch (_) {}
+            final bool isDropdownLoading =
+                listingProvider?.isDropdownLoading ?? false;
+            final String? dropdownError = listingProvider?.dropdownError;
+            final bool hasRemoteDropdowns =
+                OwnerListingDropdownConfig.hasRemoteOptions;
+            final List<String> vehicleTypeOptions = <String>[
+              'All',
+              ...OwnerListingDropdownConfig.vehicleCategoryOptions,
+            ];
+            final List<String> acTypeOptions = <String>[
+              'Any',
+              ...OwnerListingDropdownConfig.acTypeOptions,
+            ];
+            final List<String> amenityOptions = <String>[
+              'All',
+              ...OwnerListingDropdownConfig.amenitiesOptions,
+            ];
+            final List<String> fuelTypeOptions = <String>[
+              'Any',
+              ...OwnerListingDropdownConfig.fuelTypeOptions,
+            ];
+
+            final double bottomInset = MediaQuery.viewInsetsOf(ctx).bottom;
+            final double bottomSafePadding = MediaQuery.paddingOf(ctx).bottom;
+            return Padding(
+              padding: EdgeInsets.only(bottom: bottomInset),
+              child: SafeArea(
+                top: true,
+                bottom: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(height: (8).h),
+                    // 1. Top floating circular close button with white radial glow (Assets/traveller_module/home_assets/cross_icon_3.png)
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => Navigator.of(ctx).pop(),
+                      child: Container(
+                        width: (50).w,
+                        height: (50).w,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: RadialGradient(
+                            colors: [
+                              Colors.white.withValues(alpha: 0.95),
+                              Colors.white.withValues(alpha: 0.70),
+                              Colors.white.withValues(alpha: 0.30),
+                              Colors.white.withValues(alpha: 0.0),
+                            ],
+                            stops: const [0.0, 0.35, 0.70, 1.0],
                           ),
-                        ],
-                      ),
-                      child: Center(
-                        child: Image.asset(
-                          'Assets/traveller_module/home_assets/cross_icon_3.png',
-                          width: (18).w,
-                          height: (18).w,
-                          fit: BoxFit.contain,
-                          errorBuilder: (_, error, stackTrace) => Icon(
-                            Icons.close_rounded,
-                            color: const Color(0xFF16AFC3),
-                            size: (18).sp,
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.white.withValues(alpha: 0.50),
+                              blurRadius: (20).r,
+                              spreadRadius: (4).r,
+                            ),
+                          ],
+                        ),
+                        child: Center(
+                          child: Image.asset(
+                            'Assets/traveller_module/home_assets/cross_icon_3.png',
+                            width: (18).w,
+                            height: (18).w,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, error, stackTrace) => Icon(
+                              Icons.close_rounded,
+                              color: const Color(0xFF16AFC3),
+                              size: (18).sp,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
 
-                  SizedBox(height: (12).h),
+                    SizedBox(height: (12).h),
 
-                  // 2. White Card Container
-                  Flexible(
-                    child: Container(
-                      width: double.infinity,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.vertical(
-                          top: Radius.circular((28).r),
+                    // 2. White Card Container
+                    Flexible(
+                      child: Container(
+                        width: double.infinity,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.vertical(
+                            top: Radius.circular((28).r),
+                          ),
                         ),
-                      ),
-                      padding: EdgeInsets.fromLTRB((20).w, (22).h, (20).w, (24).h),
-                      child: SingleChildScrollView(
+                        padding: EdgeInsets.fromLTRB(
+                          (20).w,
+                          (22).h,
+                          (20).w,
+                          (24).h + bottomSafePadding,
+                        ),
+                        child: SingleChildScrollView(
                         physics: const BouncingScrollPhysics(),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
@@ -2061,9 +2571,111 @@ class _HomeScreenState extends State<HomeScreen> {
                               ],
                             ),
 
+                          if (isDropdownLoading && !hasRemoteDropdowns) ...[
+                            SizedBox(height: (12).h),
+                            Container(
+                              key: const ValueKey('home_filter_dropdown_loading'),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: (10).w,
+                                vertical: (6).h,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF0FDFA),
+                                borderRadius: BorderRadius.circular((8).r),
+                                border: Border.all(
+                                  color: const Color(0xFF99F6E4),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  SizedBox(
+                                    width: (12).w,
+                                    height: (12).w,
+                                    child: const CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: cyanBrand,
+                                    ),
+                                  ),
+                                  SizedBox(width: (8).w),
+                                  Expanded(
+                                    child: Text(
+                                      'Loading latest filter options...',
+                                      style: GoogleFonts.poppins(
+                                        fontSize: (11).sp,
+                                        color: darkTextColor,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ] else if (!hasRemoteDropdowns &&
+                              dropdownError != null) ...[
+                            SizedBox(height: (12).h),
+                            Container(
+                              key: const ValueKey('home_filter_dropdown_error'),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: (10).w,
+                                vertical: (6).h,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFEF2F2),
+                                borderRadius: BorderRadius.circular((8).r),
+                                border: Border.all(
+                                  color: const Color(0xFFFECACA),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.warning_amber_rounded,
+                                    size: (14).sp,
+                                    color: const Color(0xFFDC2626),
+                                  ),
+                                  SizedBox(width: (6).w),
+                                  Expanded(
+                                    child: Text(
+                                      'Using default filters. $dropdownError',
+                                      style: GoogleFonts.poppins(
+                                        fontSize: (10.5).sp,
+                                        color: const Color(0xFF991B1B),
+                                      ),
+                                    ),
+                                  ),
+                                  if (listingProvider != null)
+                                    TextButton(
+                                      key: const ValueKey(
+                                        'home_filter_dropdown_retry',
+                                      ),
+                                      style: TextButton.styleFrom(
+                                        padding: EdgeInsets.symmetric(
+                                          horizontal: (8).w,
+                                        ),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      onPressed: () => listingProvider!
+                                          .loadDropdownMasterList(
+                                        forceRefresh: true,
+                                      ),
+                                      child: Text(
+                                        'Retry',
+                                        style: GoogleFonts.poppins(
+                                          fontSize: (10.5).sp,
+                                          fontWeight: FontWeight.w700,
+                                          color: cyanBrand,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
+
                           SizedBox(height: (20).h),
 
-                          // 1. Vehicle Type
+                          // 1. Vehicle Type (API 2508 list 899 + UI 'All')
                           _buildFilterSectionTitle(
                             iconWidget: Image.asset(
                               'Assets/traveller_module/home_assets/vechile_icon_2.png',
@@ -2079,16 +2691,9 @@ class _HomeScreenState extends State<HomeScreen> {
                             title: 'Vehicle Type',
                           ),
                           SizedBox(height: (10).h),
-                          Wrap(
-                            spacing: (8).w,
-                            runSpacing: (10).h,
-                            children: [
-                              'All',
-                              'Tourist Bus',
-                              'Tempo Traveller',
-                              'Mini Bus',
-                              'Luxury Van',
-                            ].map((type) {
+                          _buildFilterChipWrap(
+                            childrenBuilder: (maxChipWidth) =>
+                                vehicleTypeOptions.map((type) {
                               final homeFilter =
                                   context.read<TravellerHomeProvider>();
                               final isSelected =
@@ -2096,9 +2701,11 @@ class _HomeScreenState extends State<HomeScreen> {
                               return _buildFilterChip(
                                 label: type,
                                 isSelected: isSelected,
+                                maxWidth: maxChipWidth,
                                 onTap: () {
                                   homeFilter.applyFilters(
                                     vehicleType: type,
+                                    acType: homeFilter.selectedAcType,
                                     capacity: homeFilter.selectedCapacity,
                                     amenities: homeFilter.selectedAmenities,
                                     fuelType: homeFilter.selectedFuelType,
@@ -2111,7 +2718,61 @@ class _HomeScreenState extends State<HomeScreen> {
 
                           SizedBox(height: (20).h),
 
-                          // 2. Seating Capacity
+                          // 2. AC Type (API 2508 list 900, kept separate from Amenities 903)
+                          Container(
+                            key: const ValueKey('home_filter_ac_type_section'),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _buildFilterSectionTitle(
+                                  iconWidget: Image.asset(
+                                    'Assets/traveller_module/home_assets/ac_icone_1.png',
+                                    width: (18).w,
+                                    height: (18).w,
+                                    fit: BoxFit.contain,
+                                    errorBuilder: (_, error, stackTrace) =>
+                                        Icon(
+                                      Icons.ac_unit_rounded,
+                                      color: cyanBrand,
+                                      size: (18).sp,
+                                    ),
+                                  ),
+                                  title: 'AC Type',
+                                ),
+                                SizedBox(height: (10).h),
+                                _buildFilterChipWrap(
+                                  childrenBuilder: (maxChipWidth) =>
+                                      acTypeOptions.map((ac) {
+                                    final homeFilter = context
+                                        .read<TravellerHomeProvider>();
+                                    final isSelected =
+                                        homeFilter.selectedAcType == ac;
+                                    return _buildFilterChip(
+                                      label: ac,
+                                      isSelected: isSelected,
+                                      maxWidth: maxChipWidth,
+                                      onTap: () {
+                                        homeFilter.applyFilters(
+                                          vehicleType:
+                                              homeFilter.selectedVehicleType,
+                                          acType: ac,
+                                          capacity: homeFilter.selectedCapacity,
+                                          amenities:
+                                              homeFilter.selectedAmenities,
+                                          fuelType: homeFilter.selectedFuelType,
+                                        );
+                                        setSheetState(() {});
+                                      },
+                                    );
+                                  }).toList(),
+                                ),
+                              ],
+                            ),
+                          ),
+
+                          SizedBox(height: (20).h),
+
+                          // 3. Seating Capacity
                           _buildFilterSectionTitle(
                             iconWidget: Image.asset(
                               'Assets/traveller_module/home_assets/seat_icon_1.png',
@@ -2128,10 +2789,8 @@ class _HomeScreenState extends State<HomeScreen> {
                             title: 'Seating Capacity',
                           ),
                           SizedBox(height: (10).h),
-                          Wrap(
-                            spacing: (8).w,
-                            runSpacing: (10).h,
-                            children: [
+                          _buildFilterChipWrap(
+                            childrenBuilder: (maxChipWidth) => [
                               'Any',
                               '10-20 Seats',
                               '25-35 Seats',
@@ -2144,9 +2803,11 @@ class _HomeScreenState extends State<HomeScreen> {
                               return _buildFilterChip(
                                 label: cap,
                                 isSelected: isSelected,
+                                maxWidth: maxChipWidth,
                                 onTap: () {
                                   homeFilter.applyFilters(
                                     vehicleType: homeFilter.selectedVehicleType,
+                                    acType: homeFilter.selectedAcType,
                                     capacity: cap,
                                     amenities: homeFilter.selectedAmenities,
                                     fuelType: homeFilter.selectedFuelType,
@@ -2159,7 +2820,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
                           SizedBox(height: (20).h),
 
-                          // 3. Amenities
+                          // 4. Amenities (API 2508 list 903 + UI 'All')
                           _buildFilterSectionTitle(
                             iconWidget: Image.asset(
                               'Assets/traveller_module/home_assets/different_icon_1.png',
@@ -2175,17 +2836,9 @@ class _HomeScreenState extends State<HomeScreen> {
                             title: 'Amenities',
                           ),
                           SizedBox(height: (10).h),
-                          Wrap(
-                            spacing: (8).w,
-                            runSpacing: (10).h,
-                            children: [
-                              'All',
-                              'Air Conditioned',
-                              'Reclining',
-                              'Charging',
-                              'Luggage Space',
-                              'Wi-Fi',
-                            ].map((amenity) {
+                          _buildFilterChipWrap(
+                            childrenBuilder: (maxChipWidth) =>
+                                amenityOptions.map((amenity) {
                               final homeFilter =
                                   context.read<TravellerHomeProvider>();
                               final selectedAmenities =
@@ -2195,6 +2848,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               return _buildFilterChip(
                                 label: amenity,
                                 isSelected: isSelected,
+                                maxWidth: maxChipWidth,
                                 onTap: () {
                                   if (amenity == 'All') {
                                     selectedAmenities
@@ -2213,6 +2867,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   }
                                   homeFilter.applyFilters(
                                     vehicleType: homeFilter.selectedVehicleType,
+                                    acType: homeFilter.selectedAcType,
                                     capacity: homeFilter.selectedCapacity,
                                     amenities: selectedAmenities,
                                     fuelType: homeFilter.selectedFuelType,
@@ -2225,7 +2880,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
                           SizedBox(height: (20).h),
 
-                          // 4. Fuel Type
+                          // 5. Fuel Type (API 2508 list 902 + UI 'Any')
                           _buildFilterSectionTitle(
                             iconWidget: Image.asset(
                               'Assets/traveller_module/home_assets/fuel_icon_1.png',
@@ -2241,16 +2896,9 @@ class _HomeScreenState extends State<HomeScreen> {
                             title: 'Fuel Type',
                           ),
                           SizedBox(height: (10).h),
-                          Wrap(
-                            spacing: (8).w,
-                            runSpacing: (10).h,
-                            children: [
-                              'Any',
-                              'Petrol',
-                              'Diesel',
-                              'CNG',
-                              'Electric',
-                            ].map((fuel) {
+                          _buildFilterChipWrap(
+                            childrenBuilder: (maxChipWidth) =>
+                                fuelTypeOptions.map((fuel) {
                               final homeFilter =
                                   context.read<TravellerHomeProvider>();
                               final isSelected =
@@ -2258,9 +2906,11 @@ class _HomeScreenState extends State<HomeScreen> {
                               return _buildFilterChip(
                                 label: fuel,
                                 isSelected: isSelected,
+                                maxWidth: maxChipWidth,
                                 onTap: () {
                                   homeFilter.applyFilters(
                                     vehicleType: homeFilter.selectedVehicleType,
+                                    acType: homeFilter.selectedAcType,
                                     capacity: homeFilter.selectedCapacity,
                                     amenities: homeFilter.selectedAmenities,
                                     fuelType: fuel,
@@ -2279,7 +2929,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ],
             ),
-          );
+          ),
+            );
           },
         );
       },

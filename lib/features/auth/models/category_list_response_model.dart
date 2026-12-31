@@ -10,10 +10,15 @@ class CategoryItem {
     required this.name,
   });
 
+  static String _parseSafeString(dynamic value) {
+    if (value == null) return '';
+    return value.toString().trim();
+  }
+
   factory CategoryItem.fromJson(Map<String, dynamic> json) {
     return CategoryItem(
-      value: json['value']?.toString().trim() ?? '',
-      name: json['name']?.toString().trim() ?? '',
+      value: _parseSafeString(json['value']),
+      name: _parseSafeString(json['name']),
     );
   }
 
@@ -53,19 +58,24 @@ class CategoryListResponseModel {
     final List<CategoryItem> parsedData = <CategoryItem>[];
     if (rawData is List) {
       for (final item in rawData) {
+        Map<String, dynamic>? mapItem;
         if (item is Map<String, dynamic>) {
-          parsedData.add(CategoryItem.fromJson(item));
+          mapItem = item;
         } else if (item is Map) {
-          parsedData.add(
-            CategoryItem.fromJson(Map<String, dynamic>.from(item)),
-          );
+          mapItem = Map<String, dynamic>.from(item);
+        }
+        if (mapItem != null) {
+          final parsed = CategoryItem.fromJson(mapItem);
+          if (parsed.value.isNotEmpty && parsed.name.isNotEmpty) {
+            parsedData.add(parsed);
+          }
         }
       }
     }
 
     return CategoryListResponseModel(
       error: _parseBool(json['error']),
-      errorMsg: json['error_msg']?.toString() ?? '',
+      errorMsg: CategoryItem._parseSafeString(json['error_msg']),
       data: List<CategoryItem>.unmodifiable(parsedData),
       rawJson: Map<String, dynamic>.unmodifiable(json),
     );

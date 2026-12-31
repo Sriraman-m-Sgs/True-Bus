@@ -1,7 +1,15 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
+import 'package:true_travels/features/common/api/api_wrapper.dart';
+import 'package:true_travels/features/common/services/device_info_service.dart';
+import 'package:true_travels/owner_module/listing/config/owner_listing_dropdown_config.dart';
+import 'package:true_travels/owner_module/listing/providers/owner_vehicle_listing_provider.dart';
 import 'package:true_travels/traveller_module/features/wishlist/domain/wishlist_service.dart';
 import 'package:true_travels/utils/app_theme.dart';
 import 'package:true_travels/features/auth/providers/auth_provider.dart';
@@ -15,6 +23,7 @@ import 'package:true_travels/traveller_module/features/wishlist/providers/wishli
 import 'package:true_travels/traveller_module/home_screen/providers/traveller_home_provider.dart';
 import 'package:true_travels/traveller_module/home_screen/widgets/curved_bottom_navigation_bar.dart';
 import 'package:true_travels/traveller_module/home_screen/home_screen.dart';
+import '../../helpers/test_fixtures.dart';
 import '../../helpers/test_helpers.dart';
 
 void main() {
@@ -101,12 +110,24 @@ void main() {
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
+      FlutterSecureStorage.setMockInitialValues({});
+      DeviceInfoService.setTestDeviceId('home_screen_dev_1');
       addTearDown(() {
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
+        DeviceInfoService.setTestDeviceId(null);
+        FlutterSecureStorage.setMockInitialValues({});
+      });
+
+      FlutterSecureStorage.setMockInitialValues({});
+      DeviceInfoService.setTestDeviceId('home_screen_dev_2');
+      addTearDown(() {
+        DeviceInfoService.setTestDeviceId(null);
+        FlutterSecureStorage.setMockInitialValues({});
       });
 
       final homeProvider = TravellerHomeProvider();
+      homeProvider.setHomeVehicles(sampleHomeVehiclesForTests());
       final wishlistProvider = WishlistProvider();
       addTearDown(homeProvider.dispose);
       addTearDown(wishlistProvider.dispose);
@@ -263,12 +284,212 @@ void main() {
     (WidgetTester tester) async {
       tester.view.physicalSize = const Size(412, 915);
       tester.view.devicePixelRatio = 1.0;
+      FlutterSecureStorage.setMockInitialValues({});
+      DeviceInfoService.setTestDeviceId('home_cat_test_dev');
+      OwnerListingDropdownConfig.resetToDefaults();
+      WishlistService.items.value = {};
+
+      int mockMode = 0; // 0 = default fleet, 1 = bus-only empty-van test, 2 = 4-type fleet
+      ApiWrapper.client = MockClient((request) async {
+        final body = utf8.decode(request.bodyBytes, allowMalformed: true);
+        if (body.contains('name="type"\r\n\r\n2508')) {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'list_ids': {'899': 'vehicle_category', '900': 'ac_type'},
+              'data': {
+                '899': [
+                  {'value': '1', 'name': 'Tourist Bus'},
+                  {'value': '2', 'name': 'Tempo Traveller'},
+                  {'value': '4', 'name': 'Luxury Van'},
+                  {'value': '6', 'name': 'Urbania'},
+                ],
+                '900': [
+                  {'value': '1', 'name': 'AC'},
+                ],
+              },
+            }),
+            200,
+          );
+        }
+        if (body.contains('name="type"\r\n\r\n2514')) {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'error_msg': 'Bus details',
+              'data': {
+                'id': 303,
+                'bus_name': 'Executive Coach Van',
+                'bus_number': 'TN 38 EC 3030',
+                'category': '4',
+                'category_name': 'Coach Van',
+                'seats': 12,
+                'ac_type': '1',
+                'ac_type_name': 'AC',
+                'price_per_km': 28,
+                'city': 'Coimbatore',
+                'status': '1',
+                'status_name': 'Active',
+                'is_verified': true,
+                'verification_status': 'Verified',
+                'booked_dates': const [],
+              },
+            }),
+            200,
+          );
+        }
+        final catMatch = RegExp(
+          r'name="category"\r\n\r\n([^\r\n]+)',
+        ).firstMatch(body);
+        final cat = catMatch?.group(1)?.trim();
+        final List<Map<String, dynamic>> dataset;
+        if (mockMode == 1) {
+          dataset = [
+            {
+              'id': 1,
+              'bus_name': 'Tourist Bus',
+              'bus_number': 'TN 38 TB 1001',
+              'category': '1',
+              'category_name': 'Tourist Bus',
+              'seats': 44,
+              'ac_type': '1',
+              'ac_type_name': 'AC',
+              'price_per_km': 48,
+              'city': 'Coimbatore',
+              'status': '1',
+              'status_name': 'Active',
+            },
+          ];
+        } else if (mockMode == 2) {
+          dataset = [
+            {
+              'id': 301,
+              'bus_name': 'Mercedes Luxury Coach',
+              'category': '1',
+              'category_name': 'Tourist Bus',
+              'seats': 45,
+              'ac_type_name': 'AC',
+              'price_per_km': 55,
+              'city': 'Coimbatore',
+              'status': '1',
+            },
+            {
+              'id': 302,
+              'bus_name': 'Force Tempo Traveler',
+              'category': '2',
+              'category_name': 'Tempo Traveller',
+              'seats': 17,
+              'ac_type_name': 'AC',
+              'price_per_km': 28,
+              'city': 'Coimbatore',
+              'status': '1',
+            },
+            {
+              'id': 303,
+              'bus_name': 'Executive Coach Van',
+              'category': '4',
+              'category_name': 'Coach Van',
+              'seats': 12,
+              'ac_type_name': 'AC',
+              'price_per_km': 26,
+              'city': 'Coimbatore',
+              'status': '1',
+            },
+            {
+              'id': 304,
+              'bus_name': 'Force Urbania Premium',
+              'category': '6',
+              'category_name': 'Urbania',
+              'seats': 16,
+              'ac_type_name': 'AC',
+              'price_per_km': 42,
+              'city': 'Coimbatore',
+              'status': '1',
+            },
+          ];
+        } else {
+          dataset = [
+            {
+              'id': 1,
+              'bus_name': 'Tourist Bus',
+              'bus_number': 'TN 38 TB 1001',
+              'category': '1',
+              'category_name': 'Tourist Bus',
+              'seats': 45,
+              'ac_type_name': 'AC',
+              'price_per_km': 48,
+              'city': 'Coimbatore',
+              'status': '1',
+            },
+            {
+              'id': 2,
+              'bus_name': 'Traveller Van',
+              'bus_number': 'TN 38 TV 2002',
+              'category': '2',
+              'category_name': 'Tempo Traveller',
+              'seats': 17,
+              'ac_type_name': 'AC',
+              'price_per_km': 28,
+              'city': 'Coimbatore',
+              'status': '1',
+            },
+            {
+              'id': 3,
+              'bus_name': 'Tourist Van',
+              'category': '4',
+              'category_name': 'Coach Van',
+              'seats': 14,
+              'ac_type_name': 'AC',
+              'price_per_km': 26,
+              'city': 'Coimbatore',
+              'status': '1',
+            },
+            {
+              'id': 4,
+              'bus_name': 'Premium Travel Van',
+              'category': '4',
+              'category_name': 'Coach Van',
+              'seats': 14,
+              'ac_type_name': 'AC',
+              'price_per_km': 30,
+              'city': 'Coimbatore',
+              'status': '1',
+            },
+          ];
+        }
+        final filtered = (cat != null && cat.isNotEmpty)
+            ? dataset.where((e) => e['category'] == cat).toList()
+            : dataset;
+        return http.Response(
+          jsonEncode({
+            'error': false,
+            'error_msg': 'Bus list',
+            'count': filtered.length,
+            'data': filtered,
+          }),
+          200,
+        );
+      });
+
       addTearDown(() {
+        ApiWrapper.resetClient();
+        DeviceInfoService.setTestDeviceId(null);
+        OwnerListingDropdownConfig.resetToDefaults();
+        WishlistService.items.value = {};
+        FlutterSecureStorage.setMockInitialValues({});
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
       });
 
+      FlutterSecureStorage.setMockInitialValues({});
+      DeviceInfoService.setTestDeviceId('home_screen_dev_2');
+      addTearDown(() {
+        DeviceInfoService.setTestDeviceId(null);
+        FlutterSecureStorage.setMockInitialValues({});
+      });
+
       final homeProvider = TravellerHomeProvider();
+      homeProvider.setHomeVehicles(sampleHomeVehiclesForTests());
       final wishlistProvider = WishlistProvider();
       addTearDown(homeProvider.dispose);
       addTearDown(wishlistProvider.dispose);
@@ -282,6 +503,9 @@ void main() {
             ),
             ChangeNotifierProvider<ProfileProvider>(
               create: (_) => ProfileProvider(),
+            ),
+            ChangeNotifierProvider<OwnerVehicleListingProvider>(
+              create: (_) => OwnerVehicleListingProvider(),
             ),
             ChangeNotifierProvider<WishlistProvider>.value(
               value: wishlistProvider,
@@ -311,8 +535,8 @@ void main() {
         homeProvider.selectedCatalogCategory,
         TravellerHomeProvider.categoryBus,
       );
-      expect(find.text('Available Fleet'), findsOneWidget);
-      expect(find.text('Tourist Bus'), findsNWidgets(2));
+      expect(find.text('Available Vehicles'), findsOneWidget);
+      expect(find.text('Tourist Bus'), findsWidgets);
       expect(find.text('Traveller Van'), findsNothing);
 
       // 2. Return Home and tap Vehicle tab directly -> clears category filter and shows full fleet
@@ -322,7 +546,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(homeProvider.currentNavIndex, 2);
       expect(homeProvider.selectedCatalogCategory, isNull);
-      expect(find.text('Tourist Bus'), findsNWidgets(2));
+      expect(find.text('Tourist Bus'), findsWidgets);
+      await tester.scrollUntilVisible(
+        find.text('Traveller Van'),
+        250,
+        scrollable: find.descendant(
+          of: find.byType(VehicleCatalogScreen),
+          matching: find.byType(Scrollable),
+        ).first,
+      );
       expect(find.text('Traveller Van'), findsOneWidget);
 
       // 3. Return Home and tap Tempo Traveller -> filters to Traveller Van
@@ -354,28 +586,23 @@ void main() {
         TravellerHomeProvider.categoryVan,
       );
       expect(find.text('Tourist Van'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Premium Travel Van'),
+        250,
+        scrollable: find.descendant(
+          of: find.byType(VehicleCatalogScreen),
+          matching: find.byType(Scrollable),
+        ).first,
+      );
       expect(find.text('Premium Travel Van'), findsOneWidget);
       expect(find.text('Tourist Bus'), findsNothing);
 
       // 5. Verify empty category state and View All Vehicles recovery when a fleet has 0 Vans
-      homeProvider.setCatalogVehicles(const [
-        {
-          'title': 'Tourist Bus',
-          'ownerVehicleType': 'Luxury Bus',
-          'rating': '4.7',
-          'reviews': '(210)',
-          'image':
-              'Assets/traveller_module/home_assets/vehicle_example_image_1 (1).png',
-          'tags': [
-            {
-              'icon': 'Assets/traveller_module/home_assets/seat_icon_1.png',
-              'label': '44 Seater',
-            },
-          ],
-          'featureIcon': 'Assets/traveller_module/home_assets/music_icon_1.png',
-          'feature': 'Audio & Mic System',
-        },
-      ]);
+      mockMode = 1;
+      await homeProvider.fetchPublicBuses(
+        category: TravellerHomeProvider.categoryVan,
+        forceRefresh: true,
+      );
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('vehicle_catalog_empty_state')),
@@ -387,77 +614,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(homeProvider.selectedCatalogCategory, isNull);
-      expect(find.text('Tourist Bus'), findsOneWidget);
+      expect(find.text('Tourist Bus'), findsWidgets);
 
       // 6. Populate catalog with all 4 Owner types and verify Van, Urbania, and details/wishlist
-      const seatTagIcon =
-          'Assets/traveller_module/home_assets/seat_icon_1.png';
-      const acTagIcon = 'Assets/traveller_module/home_assets/ac_icone_1.png';
-      const musicFeatureIcon =
-          'Assets/traveller_module/home_assets/music_icon_1.png';
-      const busAsset =
-          'Assets/traveller_module/home_assets/vehicle_example_image_1 (1).png';
-      const vanAsset =
-          'Assets/traveller_module/home_assets/vehicle_example_image_2.png';
-
-      homeProvider.setCatalogVehicles(const [
-        {
-          'title': 'Mercedes Luxury Coach',
-          'ownerVehicleType': 'Luxury Bus',
-          'rating': '4.9',
-          'reviews': '(40)',
-          'description': 'Luxury coach for long trips',
-          'image': busAsset,
-          'featureIcon': musicFeatureIcon,
-          'feature': 'Audio & Mic System',
-          'tags': [
-            {'icon': seatTagIcon, 'label': '45 Seater'},
-            {'icon': acTagIcon, 'label': 'AC'},
-          ],
-        },
-        {
-          'title': 'Force Tempo Traveler',
-          'ownerVehicleType': 'Traveler',
-          'rating': '4.8',
-          'reviews': '(25)',
-          'description': 'Comfortable group traveler',
-          'image': vanAsset,
-          'featureIcon': musicFeatureIcon,
-          'feature': 'USB Ports onboard',
-          'tags': [
-            {'icon': seatTagIcon, 'label': '17 Seater'},
-            {'icon': acTagIcon, 'label': 'AC'},
-          ],
-        },
-        {
-          'title': 'Executive Coach Van',
-          'ownerVehicleType': 'Coach Van',
-          'rating': '4.7',
-          'reviews': '(18)',
-          'description': 'Compact coach van',
-          'image': vanAsset,
-          'featureIcon': musicFeatureIcon,
-          'feature': 'USB Ports onboard',
-          'tags': [
-            {'icon': seatTagIcon, 'label': '12 Seater'},
-            {'icon': acTagIcon, 'label': 'AC'},
-          ],
-        },
-        {
-          'title': 'Force Urbania Premium',
-          'ownerVehicleType': 'Urbania',
-          'rating': '5.0',
-          'reviews': '(32)',
-          'description': 'Premium Urbania van',
-          'image': vanAsset,
-          'featureIcon': musicFeatureIcon,
-          'feature': 'Audio & Mic System',
-          'tags': [
-            {'icon': seatTagIcon, 'label': '16 Seater'},
-            {'icon': acTagIcon, 'label': 'AC'},
-          ],
-        },
-      ]);
+      mockMode = 2;
 
       await tester.tap(find.byKey(const ValueKey('nav_tab_0')));
       await tester.pumpAndSettle();
@@ -492,7 +652,13 @@ void main() {
       );
       await tester.tap(catalogFavHeart.first);
       await tester.pumpAndSettle();
-      expect(wishlistProvider.isWishlisted('Executive Coach Van'), isTrue);
+      expect(
+        wishlistProvider.isVehicleWishlisted(
+          vehicleId: '303',
+          title: 'Executive Coach Van',
+        ),
+        isTrue,
+      );
       expect(find.byType(VehicleDetailsScreen), findsNothing);
 
       // Verify View Details / card tap opens VehicleDetailsScreen with selected vehicle
@@ -516,7 +682,15 @@ void main() {
         FlutterSecureStorage.setMockInitialValues({});
       });
 
+      FlutterSecureStorage.setMockInitialValues({});
+      DeviceInfoService.setTestDeviceId('home_screen_dev_2');
+      addTearDown(() {
+        DeviceInfoService.setTestDeviceId(null);
+        FlutterSecureStorage.setMockInitialValues({});
+      });
+
       final homeProvider = TravellerHomeProvider();
+      homeProvider.setHomeVehicles(sampleHomeVehiclesForTests());
       final wishlistProvider = WishlistProvider();
       addTearDown(homeProvider.dispose);
       addTearDown(wishlistProvider.dispose);
@@ -617,6 +791,236 @@ void main() {
         find.byKey(const ValueKey('customer_details_thumbnail_2')),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'Bottom adventure hero banner matches website overlay design, navigates to Vehicle Listing on CTA tap, travel-type cards navigate cleanly, and renders cleanly across 320x640 and 800x1280 at 1.4x text scale',
+    (WidgetTester tester) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      DeviceInfoService.setTestDeviceId('dev_home_banner');
+      ApiWrapper.client = MockClient((request) async {
+        return http.Response(
+          jsonEncode({'error': false, 'count': 0, 'data': const []}),
+          200,
+        );
+      });
+      addTearDown(() {
+        ApiWrapper.resetClient();
+        DeviceInfoService.setTestDeviceId(null);
+        FlutterSecureStorage.setMockInitialValues({});
+      });
+
+      FlutterSecureStorage.setMockInitialValues({});
+      DeviceInfoService.setTestDeviceId('home_screen_dev_2');
+      addTearDown(() {
+        DeviceInfoService.setTestDeviceId(null);
+        FlutterSecureStorage.setMockInitialValues({});
+      });
+
+      final homeProvider = TravellerHomeProvider();
+      addTearDown(homeProvider.dispose);
+
+      // 1. Mobile compact (320x640 at 1.4x text scale) -> zero overflow & verifies content/image/overlay/CTA
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        wrapWithProviders(
+          ChangeNotifierProvider<TravellerHomeProvider>.value(
+            value: homeProvider,
+            child: MediaQuery(
+              data: const MediaQueryData(
+                size: Size(320, 640),
+                textScaler: TextScaler.linear(1.4),
+              ),
+              child: MaterialApp(
+                theme: AppTheme.lightTheme,
+                home: const HomeScreen(),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      final bannerFinder =
+          find.byKey(const ValueKey('home_adventure_hero_banner'));
+      await tester.ensureVisible(bannerFinder);
+      await tester.pumpAndSettle();
+
+      expect(bannerFinder, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('home_adventure_badge')),
+        findsOneWidget,
+      );
+      expect(find.text('START EXPLORING'), findsOneWidget);
+      expect(find.textContaining('Where can your next'), findsOneWidget);
+      expect(find.textContaining('take you?'), findsOneWidget);
+      expect(
+        find.textContaining('company team retreats to pilgrimage tours'),
+        findsOneWidget,
+      );
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is Image &&
+              w.image is AssetImage &&
+              (w.image as AssetImage).assetName ==
+                  'Assets/traveller_module/home_assets/adventure_hero_banner.jpg',
+        ),
+        findsOneWidget,
+      );
+
+      final ctaBtn =
+          find.byKey(const ValueKey('home_adventure_explore_vehicles_button'));
+      await tester.ensureVisible(ctaBtn);
+      await tester.tap(ctaBtn);
+      await tester.pumpAndSettle();
+
+      expect(homeProvider.currentNavIndex, 2);
+      expect(find.byType(VehicleCatalogScreen), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // 2. Travel-type cards navigate to Customer Vehicle Listing while preserving filters
+      homeProvider.setNavIndex(0);
+      homeProvider.applyFilters(
+        vehicleType: 'Bus',
+        capacity: 'Any',
+        amenities: const {'AC'},
+        fuelType: 'Any',
+      );
+      await tester.pumpAndSettle();
+
+      for (final keyName in const [
+        'home_travel_type_family',
+        'home_travel_type_group',
+        'home_travel_type_weekend',
+        'home_travel_type_devotional',
+      ]) {
+        homeProvider.setNavIndex(0);
+        await tester.pumpAndSettle();
+        final card = find.byKey(ValueKey(keyName));
+        await tester.ensureVisible(card);
+        await tester.tap(card);
+        await tester.pumpAndSettle();
+        expect(homeProvider.currentNavIndex, 2);
+        expect(homeProvider.selectedVehicleType, 'Bus');
+        expect(homeProvider.selectedAmenities, contains('AC'));
+      }
+
+      // 3. Large tablet layout (800x1280) -> wider hero spacing, zero overflow
+      homeProvider.setNavIndex(0);
+      tester.view.physicalSize = const Size(800, 1280);
+      tester.view.devicePixelRatio = 1.0;
+      await tester.pumpWidget(
+        wrapWithProviders(
+          ChangeNotifierProvider<TravellerHomeProvider>.value(
+            value: homeProvider,
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              home: const HomeScreen(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('home_adventure_explore_vehicles_button')),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'HomeScreen displays actual vehicle description when present and common fallback for null, empty, and whitespace descriptions',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      FlutterSecureStorage.setMockInitialValues({});
+      DeviceInfoService.setTestDeviceId('home_desc_fallback_dev');
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        DeviceInfoService.setTestDeviceId(null);
+        FlutterSecureStorage.setMockInitialValues({});
+      });
+
+      const String fallbackText =
+          'A comfortable and reliable travel option for your journey, with suitable facilities to make your trip convenient.';
+
+      final homeProvider = TravellerHomeProvider();
+      addTearDown(homeProvider.dispose);
+      homeProvider.setHomeVehicles([
+        {
+          'vehicle_id': 'desc_actual',
+          'title': 'Actual Desc Bus',
+          'category': TravellerHomeProvider.categoryBus,
+          'feature': '₹50 / km',
+          'description': '  Spacious touring coach for group trips.  ',
+          'exteriorPhoto': 'Assets/traveller_module/images/bus_example_1.png',
+        },
+        {
+          'vehicle_id': 'desc_null',
+          'title': 'Null Desc Bus',
+          'category': TravellerHomeProvider.categoryBus,
+          'feature': '₹45 / km',
+          'description': null,
+          'exteriorPhoto': 'Assets/traveller_module/images/bus_example_1.png',
+        },
+        {
+          'vehicle_id': 'desc_empty',
+          'title': 'Empty Desc Bus',
+          'category': TravellerHomeProvider.categoryBus,
+          'feature': '₹42 / km',
+          'description': '',
+          'exteriorPhoto': 'Assets/traveller_module/images/bus_example_1.png',
+        },
+        {
+          'vehicle_id': 'desc_whitespace',
+          'title': 'Whitespace Desc Bus',
+          'category': TravellerHomeProvider.categoryBus,
+          'feature': '₹40 / km',
+          'description': '   \n\t  ',
+          'exteriorPhoto': 'Assets/traveller_module/images/bus_example_1.png',
+        },
+      ]);
+
+      // Verify raw model data is preserved (null/empty/whitespace not overwritten)
+      expect(
+        homeProvider.homeVehicleModels[0].description,
+        'Spacious touring coach for group trips.',
+      );
+      expect(homeProvider.homeVehicleModels[1].description, isNull);
+      expect(homeProvider.homeVehicleModels[2].description, isNull);
+      expect(homeProvider.homeVehicleModels[3].description, isNull);
+
+      await tester.pumpWidget(
+        wrapWithProviders(
+          ChangeNotifierProvider<TravellerHomeProvider>.value(
+            value: homeProvider,
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              home: const HomeScreen(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Spacious touring coach for group trips.'),
+        findsOneWidget,
+      );
+      // 3 cards with null, empty, and whitespace-only description each show the fallback
+      expect(find.text(fallbackText), findsNWidgets(3));
+      expect(tester.takeException(), isNull);
     },
   );
 }

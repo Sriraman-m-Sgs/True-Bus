@@ -3,15 +3,19 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:true_travels/traveller_module/features/destinations/data/demo_destination_data.dart';
 import 'package:true_travels/traveller_module/features/destinations/models/destination_model.dart';
 import 'package:true_travels/traveller_module/features/destinations/presentation/destination_details_screen.dart';
+import 'package:true_travels/traveller_module/features/destinations/presentation/widgets/destination_distance_label.dart';
+import 'package:true_travels/traveller_module/features/destinations/services/destination_distance_service.dart';
 import 'package:true_travels/utils/app_theme.dart';
 import 'package:true_travels/utils/screen_util.dart';
 
 class PopularDestinationsScreen extends StatefulWidget {
   final List<DestinationModel> destinations;
+  final DestinationDistanceService? distanceService;
 
   const PopularDestinationsScreen({
     super.key,
     this.destinations = DemoDestinationData.popularDestinations,
+    this.distanceService,
   });
 
   @override
@@ -161,11 +165,11 @@ class _PopularDestinationsScreenState extends State<PopularDestinationsScreen> {
                   ),
                 ),
 
-                // Two-column responsive grid or empty state
+                // Two-column responsive card rows or empty state
                 Expanded(
                   child: filtered.isEmpty
                       ? _buildEmptyState()
-                      : GridView.builder(
+                      : ListView.separated(
                           key: const ValueKey('popular_destinations_grid'),
                           physics: const BouncingScrollPhysics(),
                           padding: EdgeInsets.fromLTRB(
@@ -174,16 +178,33 @@ class _PopularDestinationsScreenState extends State<PopularDestinationsScreen> {
                             (16).w,
                             (20).h,
                           ),
-                          gridDelegate:
-                              SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 2,
-                            crossAxisSpacing: (14).w,
-                            mainAxisSpacing: (14).h,
-                            childAspectRatio: 1.15,
-                          ),
-                          itemCount: filtered.length,
-                          itemBuilder: (context, index) =>
-                              _buildDestinationGridCard(filtered[index]),
+                          itemCount: (filtered.length / 2).ceil(),
+                          separatorBuilder: (_, _) => SizedBox(height: (14).h),
+                          itemBuilder: (context, rowIndex) {
+                            final int firstIndex = rowIndex * 2;
+                            final int secondIndex = firstIndex + 1;
+                            final DestinationModel first = filtered[firstIndex];
+                            final DestinationModel? second =
+                                secondIndex < filtered.length
+                                    ? filtered[secondIndex]
+                                    : null;
+                            return IntrinsicHeight(
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Expanded(
+                                    child: _buildDestinationGridCard(first),
+                                  ),
+                                  SizedBox(width: (12).w),
+                                  Expanded(
+                                    child: second != null
+                                        ? _buildDestinationGridCard(second)
+                                        : const SizedBox.shrink(),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
                         ),
                 ),
               ],
@@ -195,87 +216,119 @@ class _PopularDestinationsScreenState extends State<PopularDestinationsScreen> {
   }
 
   Widget _buildDestinationGridCard(DestinationModel destination) {
+    final bool isDark = Theme.of(context).brightness == Brightness.dark;
+    final Color cardSurface =
+        isDark ? Theme.of(context).colorScheme.surface : Colors.white;
+    final String? cleanDescription =
+        destination.description != null && destination.description!.trim().isNotEmpty
+            ? destination.description!.trim()
+            : null;
+
     return GestureDetector(
       key: ValueKey('destination_grid_card_${destination.id}'),
       behavior: HitTestBehavior.opaque,
       onTap: () {
         Navigator.of(context).push(
           MaterialPageRoute<void>(
-            builder: (_) => DestinationDetailsScreen(destination: destination),
+            builder: (_) => DestinationDetailsScreen(
+              destination: destination,
+              distanceService: widget.distanceService,
+            ),
           ),
         );
       },
       child: Container(
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: cardSurface,
           borderRadius: BorderRadius.circular((16).r),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.08),
+              color: Colors.black.withValues(alpha: 0.06),
               blurRadius: (8).r,
               offset: Offset(0, (3).h),
             ),
           ],
         ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular((16).r),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Image.asset(
-                destination.imageAsset,
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) => Container(
-                  color: const Color(0xFF4A708B),
-                ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ClipRRect(
+              key: ValueKey('destination_grid_image_${destination.id}'),
+              borderRadius: BorderRadius.vertical(
+                top: Radius.circular((15).r),
               ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: (60).h,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.bottomCenter,
-                      end: Alignment.topCenter,
-                      colors: [
-                        Colors.black.withValues(alpha: 0.65),
-                        Colors.transparent,
-                      ],
+              child: AspectRatio(
+                aspectRatio: 16 / 10,
+                child: Image.asset(
+                  destination.imageAsset,
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stackTrace) => Container(
+                    color: const Color(0xFF4A708B),
+                    child: Icon(
+                      Icons.landscape_rounded,
+                      color: Colors.white70,
+                      size: (28).sp,
                     ),
                   ),
                 ),
               ),
-              Positioned(
-                left: (10).w,
-                right: (10).w,
-                bottom: (10).h,
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.location_on_rounded,
-                      size: (15).sp,
-                      color: Colors.white,
-                    ),
-                    SizedBox(width: (4).w),
-                    Expanded(
-                      child: Text(
-                        destination.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.poppins(
-                          fontSize: (13.5).sp,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
+            ),
+            Padding(
+              padding: EdgeInsets.all((10).w),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.location_on_rounded,
+                        size: (15).sp,
+                        color: tealIcon,
+                      ),
+                      SizedBox(width: (4).w),
+                      Expanded(
+                        child: Text(
+                          destination.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                            fontSize: (13.5).sp,
+                            fontWeight: FontWeight.w700,
+                            color: isDark
+                                ? Theme.of(context).colorScheme.onSurface
+                                : navyText,
+                          ),
                         ),
+                      ),
+                    ],
+                  ),
+                  if (cleanDescription != null) ...[
+                    SizedBox(height: (4).h),
+                    Text(
+                      cleanDescription,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                        fontSize: (10.5).sp,
+                        height: 1.35,
+                        color: mutedText,
                       ),
                     ),
                   ],
-                ),
+                  SizedBox(height: (6).h),
+                  DestinationDistanceLabel(
+                    key: ValueKey('destination_grid_distance_${destination.id}'),
+                    destination: destination,
+                    distanceService: widget.distanceService,
+                    fontSize: (10.5).sp,
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

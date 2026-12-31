@@ -6,7 +6,7 @@ import 'package:provider/provider.dart';
 import 'package:true_travels/features/auth/providers/auth_provider.dart';
 import 'package:true_travels/features/common/providers/profile_provider.dart';
 import 'package:true_travels/features/common/providers/theme_provider.dart';
-import 'package:true_travels/login_screen/login_screen.dart';
+import 'package:true_travels/features/auth/presentation/widgets/logout_confirmation_dialog.dart';
 import 'package:true_travels/owner_module/home/presentation/widgets/owner_bottom_navigation_bar.dart';
 import 'package:true_travels/owner_module/subscription/presentation/owner_subscription_screen.dart';
 import 'package:true_travels/owner_module/subscription/providers/owner_subscription_provider.dart';
@@ -37,6 +37,17 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
   static const Color cyanBrand = Color(0xFF00BDD6);
   static const Color darkTextColor = Color(0xFF1E2022);
   static const Color subTextColor = Color(0xFF64748B);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      context.read<ProfileProvider>().fetchProfile(
+            authProvider: context.read<AuthProvider>(),
+          );
+    });
+  }
 
   void _showEditProfileDialog() {
     Navigator.of(context).push(
@@ -107,7 +118,7 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
                   ),
                   _buildFaqItem(
                     'What do the Listing Plans include?',
-                    'Listing plans (Starter Plan, Growing Fleet, Operator Plus) preview fleet visibility tiers and priority support tools. Official pricing and limits await company confirmation.',
+                    'Listing plans and subscription tiers will appear once backend subscription services are enabled.',
                     isDark,
                   ),
                 ],
@@ -371,175 +382,26 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
   }
 
   void _showLogoutDialog() {
-    showDialog<void>(
-      context: context,
-      barrierDismissible: true,
-      barrierColor: const Color(0xFF333333).withValues(alpha: 0.72),
-      builder: (dialogCtx) {
-        return Dialog(
-          backgroundColor: Colors.white,
-          elevation: 0,
-          insetPadding: EdgeInsets.symmetric(horizontal: (24).w, vertical: (16).h),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular((24).r),
-          ),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: 380.0,
-              maxHeight: MediaQuery.sizeOf(context).height * 0.85,
-            ),
-            child: SingleChildScrollView(
-              padding: EdgeInsets.fromLTRB((20).w, (24).h, (20).w, (20).h),
-              child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Image.asset(
-                  'Assets/traveller_module/profile_assets/logout_icon_2.png',
-                  width: (170).w,
-                  height: (125).h,
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, error, stackTrace) => Container(
-                    width: (90).w,
-                    height: (90).w,
-                    decoration: const BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Color(0xFFFFECEC),
-                    ),
-                    child: Icon(
-                      Icons.logout_rounded,
-                      size: (44).sp,
-                      color: const Color(0xFFE53935),
-                    ),
-                  ),
-                ),
-                SizedBox(height: (16).h),
-                Text(
-                  'Log Out?',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.poppins(
-                    fontSize: (19).sp,
-                    fontWeight: FontWeight.w700,
-                    color: darkTextColor,
-                  ),
-                ),
-                SizedBox(height: (8).h),
-                Text(
-                  'Are you sure you want to log out\nof your account?',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.poppins(
-                    fontSize: (12.5).sp,
-                    fontWeight: FontWeight.w400,
-                    color: subTextColor,
-                    height: 1.45,
-                  ),
-                ),
-                SizedBox(height: (24).h),
-                Row(
-                  children: [
-                    Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => Navigator.pop(dialogCtx),
-                        child: Container(
-                          height: (44).h,
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular((22).r),
-                            border: Border.all(color: cyanBrand, width: 1.5),
-                          ),
-                          child: Center(
-                            child: Text(
-                              'Cancel',
-                              style: GoogleFonts.poppins(
-                                fontSize: (13.5).sp,
-                                fontWeight: FontWeight.w600,
-                                color: cyanBrand,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    SizedBox(width: (12).w),
-                    Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () async {
-                          final authProvider = context.read<AuthProvider>();
-                          final rootNavigator = Navigator.of(context);
-                          final dialogNavigator = Navigator.of(dialogCtx);
-                          await authProvider.logout();
-                          if (dialogCtx.mounted) {
-                            dialogNavigator.pop();
-                          }
-                          if (!mounted) return;
-                          rootNavigator.pushAndRemoveUntil(
-                            MaterialPageRoute(
-                              builder: (_) => const LoginScreen(),
-                            ),
-                            (route) => false,
-                          );
-                        },
-                        child: Container(
-                          height: (44).h,
-                          decoration: BoxDecoration(
-                            color: cyanBrand,
-                            borderRadius: BorderRadius.circular((22).r),
-                            boxShadow: [
-                              BoxShadow(
-                                color: cyanBrand.withValues(alpha: 0.35),
-                                blurRadius: (8).r,
-                                offset: Offset(0, (2).h),
-                              ),
-                            ],
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                Icons.logout_rounded,
-                                color: Colors.white,
-                                size: (17).sp,
-                              ),
-                              SizedBox(width: (6).w),
-                              Flexible(
-                                child: Text(
-                                  'Logout',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: GoogleFonts.poppins(
-                                    fontSize: (13.5).sp,
-                                    fontWeight: FontWeight.w600,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-        );
-      },
-    );
+    showLogoutConfirmationDialog(context);
   }
 
   @override
   Widget build(BuildContext context) {
     ScreenUtil.init(context);
-    final userProfile = context.watch<ProfileProvider>().profile;
+    final profileProvider = context.watch<ProfileProvider>();
+    final userProfile = profileProvider.profile;
 
     final Widget content = Column(
       children: [
         // 1. Top Bar: Back Arrow + "Profile"
         _buildTopBar(),
+
+        if (profileProvider.isProfileLoading)
+          const LinearProgressIndicator(
+            minHeight: 2.5,
+            color: cyanBrand,
+            backgroundColor: Color(0xFFE0F7FA),
+          ),
 
         // 2. Scrollable Body
         Expanded(
@@ -552,6 +414,58 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (profileProvider.profileErrorMessage != null) ...[
+                  Container(
+                    width: double.infinity,
+                    margin: EdgeInsets.only(bottom: (14).h),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: (14).w,
+                      vertical: (10).h,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.redAccent.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular((12).r),
+                      border: Border.all(
+                        color: Colors.redAccent.withValues(alpha: 0.3),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.error_outline_rounded,
+                          color: Colors.redAccent,
+                          size: (18).sp,
+                        ),
+                        SizedBox(width: (8).w),
+                        Expanded(
+                          child: Text(
+                            profileProvider.profileErrorMessage!,
+                            style: GoogleFonts.poppins(
+                              fontSize: (12).sp,
+                              fontWeight: FontWeight.w500,
+                              color: darkTextColor,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () =>
+                              context.read<ProfileProvider>().fetchProfile(
+                                    authProvider: context.read<AuthProvider>(),
+                                    force: true,
+                                  ),
+                          child: Text(
+                            'Retry',
+                            style: GoogleFonts.poppins(
+                              fontSize: (12).sp,
+                              fontWeight: FontWeight.w600,
+                              color: cyanBrand,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 // 1. Profile Header Card
                 _buildProfileHeaderCard(userProfile),
 
@@ -664,50 +578,17 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
       ),
       child: Column(
         children: [
-          // Circular Avatar (Sanjay Avatar)
+          // Circular Avatar (Local file, verified network imageUrl, or default asset)
           ClipOval(
-            child:
-                (userProfile.avatarFilePath != null &&
-                    File(userProfile.avatarFilePath!).existsSync())
-                ? Image.file(
-                    File(userProfile.avatarFilePath!),
-                    width: (76).w,
-                    height: (76).w,
-                    fit: BoxFit.cover,
-                    alignment: Alignment.topCenter,
-                    errorBuilder: (_, error, stackTrace) => Image.asset(
-                      userProfile.avatarAsset,
-                      width: (76).w,
-                      height: (76).w,
-                      fit: BoxFit.cover,
-                      alignment: Alignment.topCenter,
-                    ),
-                  )
-                : Image.asset(
-                    userProfile.avatarAsset,
-                    width: (76).w,
-                    height: (76).w,
-                    fit: BoxFit.cover,
-                    alignment: Alignment.topCenter,
-                    errorBuilder: (_, error, stackTrace) => Container(
-                      width: (76).w,
-                      height: (76).w,
-                      color: const Color(0xFFE2E8F0),
-                      child: Icon(
-                        Icons.person_rounded,
-                        size: 40.sp,
-                        color: cyanBrand,
-                      ),
-                    ),
-                  ),
+            child: _buildOwnerAvatarImage(userProfile),
           ),
           SizedBox(height: (12).h),
 
-          // Welcome, Sanjay !
+          // Welcome greeting
           Text(
             userProfile.name.trim().isNotEmpty
                 ? 'Welcome, ${userProfile.name.trim().split(RegExp(r'\s+')).first} !'
-                : 'Welcome, Sanjay !',
+                : 'Welcome !',
             style: GoogleFonts.poppins(
               fontSize: (17).sp,
               fontWeight: FontWeight.w700,
@@ -799,6 +680,59 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
     );
   }
 
+  Widget _buildOwnerAvatarImage(UserProfile userProfile) {
+    final fallbackAsset = Image.asset(
+      userProfile.avatarAsset,
+      width: (76).w,
+      height: (76).w,
+      fit: BoxFit.cover,
+      alignment: Alignment.topCenter,
+      errorBuilder: (_, error, stackTrace) => Container(
+        width: (76).w,
+        height: (76).w,
+        color: const Color(0xFFE2E8F0),
+        child: Icon(
+          Icons.person_rounded,
+          size: 40.sp,
+          color: cyanBrand,
+        ),
+      ),
+    );
+
+    final localPath = userProfile.avatarFilePath?.trim() ?? '';
+    if (localPath.isNotEmpty &&
+        !localPath.startsWith('http://') &&
+        !localPath.startsWith('https://') &&
+        File(localPath).existsSync()) {
+      return Image.file(
+        File(localPath),
+        width: (76).w,
+        height: (76).w,
+        fit: BoxFit.cover,
+        alignment: Alignment.topCenter,
+        errorBuilder: (_, error, stackTrace) => fallbackAsset,
+      );
+    }
+
+    final networkUrl = userProfile.imageUrl.trim().isNotEmpty
+        ? userProfile.imageUrl.trim()
+        : ((localPath.startsWith('http://') || localPath.startsWith('https://'))
+              ? localPath
+              : '');
+    if (networkUrl.isNotEmpty) {
+      return Image.network(
+        networkUrl,
+        width: (76).w,
+        height: (76).w,
+        fit: BoxFit.cover,
+        alignment: Alignment.topCenter,
+        errorBuilder: (_, error, stackTrace) => fallbackAsset,
+      );
+    }
+
+    return fallbackAsset;
+  }
+
   /// 2. Personal Information Card
   Widget _buildPersonalInformationCard(UserProfile userProfile) {
     return Container(
@@ -837,7 +771,7 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
             label: 'Full Name',
             value: userProfile.name.isNotEmpty
                 ? userProfile.name
-                : 'Sanjay Kumar',
+                : 'Not provided',
           ),
           SizedBox(height: (14).h),
 
@@ -849,7 +783,7 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
             label: 'Mobile Number',
             value: userProfile.phone.isNotEmpty
                 ? userProfile.phone
-                : '+91 9355648790',
+                : 'Not provided',
           ),
           SizedBox(height: (14).h),
 
@@ -860,7 +794,7 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
             label: 'Email Address',
             value: userProfile.email.isNotEmpty
                 ? userProfile.email
-                : 'sanjay@travel.com',
+                : 'Not provided',
           ),
           SizedBox(height: (14).h),
 
@@ -872,7 +806,7 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
             label: 'Location',
             value: userProfile.location.isNotEmpty
                 ? userProfile.location
-                : 'Coimbatore',
+                : 'Not provided',
           ),
         ],
       ),
@@ -1008,24 +942,33 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SizedBox(height: (10).h),
-                          Row(
+                      child: Builder(
+                        builder: (context) {
+                          String planTitle =
+                              OwnerSubscriptionProvider.unavailablePlanLabel;
+                          String statusLabel =
+                              OwnerSubscriptionProvider.unavailableStatusLabel;
+                          String summary =
+                              OwnerSubscriptionProvider.unavailableSummary;
+                          bool isConfigured = false;
+                          try {
+                            final subProvider =
+                                context.watch<OwnerSubscriptionProvider>();
+                            planTitle = subProvider.currentPlan;
+                            statusLabel = subProvider.statusLabel;
+                            summary = subProvider.validitySummary;
+                            isConfigured = subProvider.isSubscriptionConfigured;
+                          } on ProviderNotFoundException {
+                            // Keep unavailable defaults when provider is not mounted.
+                          }
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Flexible(
-                                child: Builder(
-                                  builder: (context) {
-                                    String planTitle = 'Growing Fleet';
-                                    try {
-                                      planTitle = context
-                                          .watch<OwnerSubscriptionProvider>()
-                                          .currentPlan;
-                                    } on ProviderNotFoundException {
-                                      planTitle = 'Growing Fleet';
-                                    }
-                                    return Text(
+                              SizedBox(height: (10).h),
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
                                       planTitle,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
@@ -1034,41 +977,45 @@ class _OwnerProfileScreenState extends State<OwnerProfileScreen> {
                                         fontWeight: FontWeight.w700,
                                         color: darkTextColor,
                                       ),
-                                    );
-                                  },
-                                ),
-                              ),
-                              SizedBox(width: (5).w),
-                              Container(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: (8).w,
-                                  vertical: (2).h,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFDCFCE7),
-                                  borderRadius: BorderRadius.circular((10).r),
-                                ),
-                                child: Text(
-                                  'ACTIVE',
-                                  style: GoogleFonts.poppins(
-                                    fontSize: (9.5).sp,
-                                    fontWeight: FontWeight.w700,
-                                    color: const Color(0xFF16A34A),
+                                    ),
                                   ),
+                                  SizedBox(width: (5).w),
+                                  Container(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: (8).w,
+                                      vertical: (2).h,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isConfigured
+                                          ? const Color(0xFFDCFCE7)
+                                          : const Color(0xFFF1F5F9),
+                                      borderRadius: BorderRadius.circular((10).r),
+                                    ),
+                                    child: Text(
+                                      statusLabel,
+                                      style: GoogleFonts.poppins(
+                                        fontSize: (9.5).sp,
+                                        fontWeight: FontWeight.w700,
+                                        color: isConfigured
+                                            ? const Color(0xFF16A34A)
+                                            : subTextColor,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              SizedBox(height: (7).h),
+                              Text(
+                                summary,
+                                style: GoogleFonts.poppins(
+                                  fontSize: (10.5).sp,
+                                  fontWeight: FontWeight.w400,
+                                  color: subTextColor,
                                 ),
                               ),
                             ],
-                          ),
-                          SizedBox(height: (7).h),
-                          Text(
-                            'Valid till: 31 Dec 2026',
-                            style: GoogleFonts.poppins(
-                              fontSize: (10.5).sp,
-                              fontWeight: FontWeight.w400,
-                              color: subTextColor,
-                            ),
-                          ),
-                        ],
+                          );
+                        },
                       ),
                     ),
 

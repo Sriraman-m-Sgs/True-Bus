@@ -9,6 +9,7 @@ import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:true_travels/features/auth/models/verify_otp_response_model.dart';
 import 'package:true_travels/features/auth/providers/auth_provider.dart';
+import 'package:true_travels/features/auth/services/auth_api_service.dart';
 import 'package:true_travels/features/auth/services/auth_storage_service.dart';
 import 'package:true_travels/features/common/api/api_config.dart';
 import 'package:true_travels/features/common/api/api_wrapper.dart';
@@ -110,22 +111,29 @@ void main() {
       expect(auth.fToken, 'sample_token');
       expect(auth.isNewUser, isTrue);
 
-      // Developer bypass submits cleanly without error
+      // Developer bypass number is removed and treated like any normal API submission
+      ApiWrapper.client = MockClient(
+        (_) async => http.Response(
+          jsonEncode({'error': true, 'error_msg': 'Validation required'}),
+          200,
+        ),
+      );
       final bypassOutcome = await auth.submitMobileNumber('8888888888');
-      expect(bypassOutcome, 'bypass');
-      expect(auth.errorMessage, isNull);
+      expect(bypassOutcome, isNull);
+      expect(auth.errorMessage, 'Validation required');
+      ApiWrapper.resetClient();
     },
   );
 
-  test('AuthProvider sends referral code, surfaces backend errors, and handles invalid HTTP/JSON', () async {
+  test('AuthProvider preserves referral state while omitting referral_code from request body, surfaces backend errors, and handles invalid HTTP/JSON', () async {
     FlutterSecureStorage.setMockInitialValues({});
     DeviceInfoService.setTestDeviceId('13');
     Map<String, String>? capturedBody;
 
     ApiWrapper.client = MockClient((request) async {
-      capturedBody = request.bodyFields;
+      capturedBody = parseRequestFields(request);
       return http.Response(
-        jsonEncode({'error': true, 'error_msg': 'Invalid referral code'}),
+        jsonEncode({'error': true, 'error_msg': 'Invalid mobile request'}),
         200,
       );
     });
@@ -142,8 +150,10 @@ void main() {
     final failedOutcome = await auth.submitMobileNumber('8608205304');
 
     expect(failedOutcome, isNull);
-    expect(capturedBody?['referral_code'], 'TL101935');
-    expect(auth.errorMessage, 'Invalid referral code');
+    expect(capturedBody?.containsKey('referral_code'), isFalse);
+    expect(auth.hasReferralCode, isTrue);
+    expect(auth.referralCode, 'TL101935');
+    expect(auth.errorMessage, 'Invalid mobile request');
     expect(auth.isLoading, isFalse);
 
     ApiWrapper.client = MockClient((_) async => http.Response('not json', 200));
@@ -200,7 +210,7 @@ void main() {
 
     // 1. Test incorrect OTP response (error: true)
     ApiWrapper.client = MockClient((request) async {
-      expect(request.bodyFields['type'], '2501');
+      expect(parseRequestFields(request)['type'], '2501');
       return http.Response(
         jsonEncode({'error': true, 'error_msg': 'Invalid OTP entered'}),
         200,
@@ -258,8 +268,9 @@ void main() {
 
     ApiWrapper.client = MockClient((request) async {
       verifyUri = request.url;
-      verifyContentType = request.headers['Content-Type'];
-      verifyBody = request.bodyFields;
+      verifyContentType = request.headers['content-type'] ??
+          request.headers['Content-Type'];
+      verifyBody = parseRequestFields(request);
       return responseCompleter.future;
     });
 
@@ -301,7 +312,7 @@ void main() {
     expect(auth.isLoading, isFalse);
     expect(auth.isAuthenticated, isTrue);
     expect(verifyUri.toString(), 'https://true-bus.in/ai/api/m_api/');
-    expect(verifyContentType, contains('application/x-www-form-urlencoded'));
+    expect(verifyContentType, startsWith('multipart/form-data; boundary='));
     expect(verifyBody, {
       'cid': ApiConfig.cid,
       'mobile': '8608205304',
@@ -367,7 +378,7 @@ void main() {
 
       // Unsuccessful verification shows backend error and does not navigate
       ApiWrapper.client = MockClient((request) async {
-        expect(request.bodyFields['type'], '2501');
+        expect(parseRequestFields(request)['type'], '2501');
         return http.Response(
           jsonEncode({
             'error': true,
@@ -391,7 +402,7 @@ void main() {
 
       // Successful verification navigates to RoleSelectionDialog
       ApiWrapper.client = MockClient((request) async {
-        expect(request.bodyFields['type'], '2501');
+        expect(parseRequestFields(request)['type'], '2501');
         return http.Response(
           jsonEncode({
             'error': false,
@@ -445,7 +456,16 @@ void main() {
         'auth_user_location': 'Chennai',
         'auth_expiry_date': '2099-12-31',
       });
+      DeviceInfoService.setTestDeviceId('splash_traveller_dev');
+      ApiWrapper.client = MockClient(
+        (_) async => http.Response(
+          jsonEncode({'error': false, 'count': 0, 'data': []}),
+          200,
+        ),
+      );
       addTearDown(() {
+        ApiWrapper.resetClient();
+        DeviceInfoService.setTestDeviceId(null);
         UserProfileService.reset();
         FlutterSecureStorage.setMockInitialValues({});
       });
@@ -478,7 +498,16 @@ void main() {
         'auth_cus_type_name': 'Owner',
         'auth_expiry_date': '2099-12-31',
       });
+      DeviceInfoService.setTestDeviceId('splash_owner_dev');
+      ApiWrapper.client = MockClient(
+        (_) async => http.Response(
+          jsonEncode({'error': false, 'count': 0, 'data': []}),
+          200,
+        ),
+      );
       addTearDown(() {
+        ApiWrapper.resetClient();
+        DeviceInfoService.setTestDeviceId(null);
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
         UserProfileService.reset();
@@ -579,7 +608,7 @@ void main() {
 
       // Step 1: Simulate login + OTP verification in first app instance
       ApiWrapper.client = MockClient((request) async {
-        final type = request.bodyFields['type'];
+        final type = parseRequestFields(request)['type'];
         if (type == '2500') {
           return http.Response(
             jsonEncode({
@@ -660,7 +689,7 @@ void main() {
 
       // Login returns full values, Verify OTP omits user_id/mobile/f_token/cus_type
       ApiWrapper.client = MockClient((request) async {
-        if (request.bodyFields['type'] == '2500') {
+        if (parseRequestFields(request)['type'] == '2500') {
           return http.Response(
             jsonEncode({
               'error': false,
@@ -740,7 +769,7 @@ void main() {
       expect(await auth.restoreSession(), isFalse);
       expect(auth.isAuthenticated, isFalse);
 
-      // 3. Storage is missing f_token
+      // 3. Test missing/invalid f_token in storage fails session restore cleanly
       FlutterSecureStorage.setMockInitialValues({
         'auth_user_id': '101',
         'auth_mobile': '8072835244',
@@ -750,4 +779,553 @@ void main() {
       expect(auth.isAuthenticated, isFalse);
     },
   );
+
+  test(
+    'Login led_id and valid user_id fallback handle invalid or empty IDs without overwriting stored credentials',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      DeviceInfoService.setTestDeviceId('13');
+
+      final auth = AuthProvider();
+      addTearDown(() {
+        auth.dispose();
+        ApiWrapper.resetClient();
+        DeviceInfoService.setTestDeviceId(null);
+        FlutterSecureStorage.setMockInitialValues({});
+      });
+
+      // Login returns invalid user_id (0) with valid led_id (512); Verify OTP returns empty user_id -> falls back to led_id 512
+      ApiWrapper.client = MockClient((request) async {
+        if (parseRequestFields(request)['type'] == '2500') {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'error_msg': 'Allow to next page',
+              'led_id': 512,
+              'user_id': 0,
+              'cid': ApiConfig.cid,
+              'mobile': '9876501111',
+              'f_token': 'tok_led_512',
+              'is_new_user': false,
+              'cat': 2,
+              'cat_name': 'Customer',
+            }),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'error': false,
+            'error_msg': 'OTP verified',
+            'user_id': 0,
+            'cid': ApiConfig.cid,
+            'mobile': '9876501111',
+            'f_token': 'tok_led_512',
+          }),
+          200,
+        );
+      });
+
+      expect(await auth.submitMobileNumber('9876501111'), 'otp');
+      expect(auth.ledId, 512);
+      expect(auth.userId, '512');
+      expect(await auth.verifyOtp('9876501111', otpOverride: '123456'), isTrue);
+      expect(auth.userId, '512');
+      expect(await AuthStorageService.getUserId(), '512');
+
+      // Saving a subsequent OTP response with invalid user_id (0 / empty) must NOT overwrite stored ID '512'
+      await AuthStorageService.saveVerifiedSession(
+        VerifyOtpResponseModel.fromJson(const {'error': false, 'user_id': 0}),
+        isNewUser: false,
+      );
+      expect(await AuthStorageService.getUserId(), '512');
+
+      await AuthStorageService.saveVerifiedSession(
+        VerifyOtpResponseModel.fromJson(const {'error': false, 'user_id': -5}),
+        isNewUser: false,
+      );
+      expect(await AuthStorageService.getUserId(), '512');
+    },
+  );
+
+  test(
+    'OTP API 2501 supports led_id fallback, token replacement, whitespace token rejection, and profile hydration',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      DeviceInfoService.setTestDeviceId('13');
+
+      final auth = AuthProvider();
+      addTearDown(() {
+        auth.dispose();
+        ApiWrapper.resetClient();
+        DeviceInfoService.setTestDeviceId(null);
+        UserProfileService.reset();
+        FlutterSecureStorage.setMockInitialValues({});
+      });
+
+      final List<String?> capturedTokens = [];
+      final List<String?> capturedContentTypes = [];
+
+      ApiWrapper.client = MockClient((request) async {
+        final fields = parseRequestFields(request);
+        capturedContentTypes.add(
+          request.headers['content-type'] ?? request.headers['Content-Type'],
+        );
+        if (fields['type'] == '2500') {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'error_msg': 'Allow to next page',
+              'led_id': 900,
+              'user_id': 901,
+              'cid': ApiConfig.cid,
+              'mobile': '9876502222',
+              'f_token': 'provisional_login_tok',
+              'is_new_user': false,
+            }),
+            200,
+          );
+        }
+        capturedTokens.add(fields['token']);
+        return http.Response(
+          jsonEncode({
+            'error': false,
+            'error_msg': 'OTP verified successfully',
+            'led_id': 615,
+            'user_id': 0,
+            'cid': ApiConfig.cid,
+            'mobile': '9876502222',
+            'name': 'Deepak Raj',
+            'email': 'deepak@truebus.in',
+            'city': 'Coimbatore',
+            'location': 'RS Puram',
+            'cus_type': '',
+            'cus_type_name': '',
+            'role': 'owner',
+            'f_token': '  verified_otp_token_615  ',
+            'welcome_bonus_given': true,
+            'welcome_coins': 50,
+            'validity_days': 30,
+            'coins_balance': 50,
+            'expiry_date': '2027-06-01 00:00:00',
+            'days_left': 30,
+          }),
+          200,
+        );
+      });
+
+      expect(await auth.submitMobileNumber('9876502222'), 'otp');
+      expect(await auth.verifyOtp('9876502222', otpOverride: '123456'), isTrue);
+
+      // Sent multipart/form-data on both 2500 & 2501 with provisional token sent as OTP token
+      expect(
+        capturedContentTypes,
+        everyElement(startsWith('multipart/form-data; boundary=')),
+      );
+      expect(capturedTokens.single, 'provisional_login_tok');
+
+      // Verified trimmed f_token replaces provisional login token
+      expect(auth.fToken, 'verified_otp_token_615');
+      expect(await AuthStorageService.getToken(), 'verified_otp_token_615');
+
+      // OTP led_id fallback (615) beats Login user_id (901) when OTP user_id is 0
+      expect(auth.ledId, 615);
+      expect(auth.userId, '615');
+      expect(await AuthStorageService.getUserId(), '615');
+
+      // Role fallback when numeric category fields are empty
+      expect(auth.selectedCategoryValue, '1');
+      expect(auth.selectedCategoryName, 'Owner');
+      expect(auth.selectedRole, UserRole.owner);
+
+      // Email, city, and location exposed & hydrated into UserProfileService + AuthStorageService
+      expect(auth.email, 'deepak@truebus.in');
+      expect(auth.city, 'Coimbatore');
+      expect(auth.location, 'RS Puram');
+      expect(UserProfileService.profile.value.email, 'deepak@truebus.in');
+      expect(UserProfileService.profile.value.location, 'RS Puram');
+      final stored = await AuthStorageService.readVerifiedSession();
+      expect(stored['email'], 'deepak@truebus.in');
+      expect(stored['location'], 'RS Puram');
+
+      // Whitespace-only token is rejected by verifyLoginOtp and does not overwrite stored token
+      await expectLater(
+        () => AuthApiService.verifyLoginOtp(
+          cid: ApiConfig.cid,
+          mobile: '9876502222',
+          enteredOtp: '123456',
+          fToken: '   ',
+        ),
+        throwsA(isA<UnauthorizedApiException>()),
+      );
+      await AuthStorageService.saveVerifiedSession(
+        VerifyOtpResponseModel.fromJson(const {
+          'error': false,
+          'f_token': '   ',
+          'user_id': '',
+        }),
+        isNewUser: false,
+      );
+      expect(await AuthStorageService.getToken(), 'verified_otp_token_615');
+      expect(await AuthStorageService.getUserId(), '615');
+    },
+  );
+
+  group('Phase 3 – OTP Resend via API 2500', () {
+    test(
+      'AuthProvider.resendOtp enforces cooldown & duplicate-tap guard, reuses exact API 2500 params, updates or preserves f_token safely, and feeds latest token into API 2501',
+      () async {
+        FlutterSecureStorage.setMockInitialValues({});
+        DeviceInfoService.setTestDeviceId('resend_dev_13');
+
+        final List<Map<String, String>> capturedBodies = [];
+        Completer<http.Response>? pendingResend;
+        bool nextResendErrorFlag = false;
+        String nextResendToken = '';
+        String nextVerifySeenToken = '';
+
+        ApiWrapper.client = MockClient((request) async {
+          final fields = parseRequestFields(request);
+          capturedBodies.add(fields);
+          if (fields['type'] == '2500') {
+            if (pendingResend != null) {
+              return pendingResend.future;
+            }
+            if (nextResendErrorFlag) {
+              return http.Response(
+                jsonEncode({
+                  'error': true,
+                  'error_msg': 'Please wait before requesting another OTP.',
+                }),
+                200,
+              );
+            }
+            return http.Response(
+              jsonEncode({
+                'error': false,
+                'error_msg': 'Allow to next page',
+                'user_id': 9001,
+                'cid': ApiConfig.cid,
+                'otp': '654321',
+                'mobile': '8608205304',
+                'device_id': 'resend_dev_13',
+                'f_token': nextResendToken,
+                'app_signature': ApiConfig.appSignature,
+                'is_new_user': true,
+                's_type': '1',
+                'wa_sent': null,
+              }),
+              200,
+            );
+          }
+          if (fields['type'] == '2501') {
+            nextVerifySeenToken = fields['token'] ?? '';
+            return http.Response(
+              jsonEncode({
+                'error': false,
+                'error_msg': 'Verified',
+                'user_id': 9001,
+                'cid': ApiConfig.cid,
+                'mobile': '8608205304',
+                'f_token': fields['token'] ?? '',
+              }),
+              200,
+            );
+          }
+          return http.Response('{}', 200);
+        });
+
+        final auth = AuthProvider();
+        addTearDown(() {
+          auth.dispose();
+          ApiWrapper.resetClient();
+          DeviceInfoService.setTestDeviceId(null);
+          FlutterSecureStorage.setMockInitialValues({});
+        });
+
+        // 1. Initial OTP login populates initial_tok_1 and identical API 2500 params
+        nextResendToken = 'initial_tok_1';
+        expect(await auth.submitMobileNumber('8608205304'), 'otp');
+        expect(auth.fToken, 'initial_tok_1');
+        final initialParams = Map<String, String>.from(capturedBodies.first);
+
+        // 2. Default 30s initial OTP countdown blocks premature resend with zero HTTP requests
+        expect(AuthProvider.otpCountdownSeconds, 30);
+        auth.startOtpSession();
+        expect(auth.secondsRemaining, 30);
+        expect(auth.isResendEnabled, isFalse);
+        expect(await auth.resendOtp('+91 8608205304'), isFalse);
+        expect(capturedBodies, hasLength(1));
+
+        // 3. Cooldown expired + failed resend (error: true) preserves OTP, token, and keeps cooldown at 0
+        auth.startCountdown(seconds: 0);
+        auth.setOtp('1234');
+        nextResendErrorFlag = true;
+        expect(await auth.resendOtp('+91 8608205304'), isFalse);
+        expect(auth.otp, '1234');
+        expect(auth.fToken, 'initial_tok_1');
+        expect(auth.secondsRemaining, 0);
+        expect(auth.errorMessage, 'Please wait before requesting another OTP.');
+        nextResendErrorFlag = false;
+
+        // 4. Resend omits f_token -> preserves initial_tok_1, clears OTP, restarts 30s countdown, and exact same 2500 params are sent
+        nextResendToken = '';
+        expect(await auth.resendOtp('+91 8608205304'), isTrue);
+        expect(capturedBodies.last, equals(initialParams));
+        expect(auth.otp, '');
+        expect(auth.fToken, 'initial_tok_1');
+        expect(auth.secondsRemaining, 30);
+        expect((await AuthStorageService.readVerifiedSession())['f_token'], isNull);
+
+        // 5. Duplicate concurrent requests while in-flight are blocked; returned new f_token replaces old token
+        auth.startCountdown(seconds: 0);
+        pendingResend = Completer<http.Response>();
+        final callsBeforeConcurrent = capturedBodies.length;
+        final f1 = auth.resendOtp('+91 8608205304');
+        expect(auth.isResendingOtp, isTrue);
+        final f2 = auth.resendOtp('+91 8608205304');
+        expect(await f2, isFalse);
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        expect(capturedBodies.length, callsBeforeConcurrent + 1);
+
+        pendingResend.complete(
+          http.Response(
+            jsonEncode({
+              'error': false,
+              'error_msg': 'Allow to next page',
+              'user_id': 9001,
+              'cid': ApiConfig.cid,
+              'mobile': '8608205304',
+              'f_token': 'rotated_tok_2',
+              's_type': '1',
+            }),
+            200,
+          ),
+        );
+        pendingResend = null;
+        expect(await f1, isTrue);
+        expect(auth.isResendingOtp, isFalse);
+        expect(auth.fToken, 'rotated_tok_2');
+        expect(auth.secondsRemaining, 30);
+        expect(auth.isAuthenticated, isFalse);
+
+        // 6. API 2501 uses the latest rotated_tok_2 after successful resend
+        expect(
+          await auth.verifyOtp('8608205304', otpOverride: '654321'),
+          isTrue,
+        );
+        expect(nextVerifySeenToken, 'rotated_tok_2');
+        expect(await AuthStorageService.getToken(), 'rotated_tok_2');
+      },
+    );
+
+    test(
+      'AuthProvider.resendOtp handles network, timeout, HTTP 500, and empty responses safely without restarting cooldown',
+      () async {
+        FlutterSecureStorage.setMockInitialValues({});
+        DeviceInfoService.setTestDeviceId('resend_err_dev');
+
+        final auth = AuthProvider();
+        addTearDown(() {
+          auth.dispose();
+          ApiWrapper.resetClient();
+          DeviceInfoService.setTestDeviceId(null);
+        });
+
+        ApiWrapper.client = MockClient(
+          (_) async => http.Response(
+            jsonEncode({
+              'error': false,
+              'user_id': 1,
+              'cid': ApiConfig.cid,
+              'mobile': '8608205304',
+              'f_token': 'tok_init',
+            }),
+            200,
+          ),
+        );
+        expect(await auth.submitMobileNumber('8608205304'), 'otp');
+        auth.startCountdown(seconds: 0);
+        auth.setOtp('1122');
+
+        // SocketException
+        ApiWrapper.client = MockClient(
+          (_) async => throw const SocketException('No network'),
+        );
+        expect(await auth.resendOtp('8608205304'), isFalse);
+        expect(
+          auth.errorMessage,
+          'No internet connection. Please check your network and try again.',
+        );
+        expect(auth.otp, '1122');
+        expect(auth.secondsRemaining, 0);
+
+        // TimeoutException
+        ApiWrapper.client = MockClient(
+          (_) async => throw TimeoutException('Request timed out'),
+        );
+        expect(await auth.resendOtp('8608205304'), isFalse);
+        expect(
+          auth.errorMessage,
+          'Request timed out. Please check your connection and try again.',
+        );
+        expect(auth.secondsRemaining, 0);
+
+        // HTTP 500
+        ApiWrapper.client = MockClient((_) async => http.Response('err', 500));
+        expect(await auth.resendOtp('8608205304'), isFalse);
+        expect(auth.errorMessage, 'Unable to complete login request (HTTP 500).');
+        expect(auth.secondsRemaining, 0);
+
+        // Empty body
+        ApiWrapper.client = MockClient((_) async => http.Response('', 200));
+        expect(await auth.resendOtp('8608205304'), isFalse);
+        expect(
+          auth.errorMessage,
+          'Invalid response received from server. Please try again.',
+        );
+        expect(auth.secondsRemaining, 0);
+      },
+    );
+
+    testWidgets(
+      'OtpVerificationScreen shows 30s initial countdown, enables Resend OTP after completion, shows resend loading state, prevents duplicate taps, keeps OTP on failure, and restarts 30s countdown on success',
+      (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        FlutterSecureStorage.setMockInitialValues({});
+        DeviceInfoService.setTestDeviceId('resend_ui_dev');
+
+        int calls2500 = 0;
+        Completer<http.Response>? resendGate;
+        bool failNextResend = true;
+
+        ApiWrapper.client = MockClient((request) async {
+          final fields = parseRequestFields(request);
+          if (fields['type'] == '2500') {
+            calls2500++;
+            if (resendGate != null) {
+              return resendGate.future;
+            }
+            if (failNextResend) {
+              return http.Response(
+                jsonEncode({'error': true, 'error_msg': 'Resend limit reached'}),
+                200,
+              );
+            }
+          }
+          return http.Response('{}', 200);
+        });
+
+        final auth = AuthProvider();
+        auth.setMobileNumber('8608205304');
+        auth.setAuthResponse({
+          'user_id': 9001,
+          'cid': ApiConfig.cid,
+          'f_token': 'tok_v1',
+        });
+
+        addTearDown(() {
+          ApiWrapper.resetClient();
+          DeviceInfoService.setTestDeviceId(null);
+          FlutterSecureStorage.setMockInitialValues({});
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          ChangeNotifierProvider<AuthProvider>.value(
+            value: auth,
+            child: const MaterialApp(
+              home: OtpVerificationScreen(phoneNumber: '+91 8608205304'),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // Cooldown is initially active (00:30) and Resend OTP is disabled
+        expect(auth.secondsRemaining, 30);
+        expect(
+          find.byKey(const ValueKey('otp_resend_countdown_text')),
+          findsOneWidget,
+        );
+        expect(find.text('Resend in 00:30'), findsOneWidget);
+        expect(find.byKey(const ValueKey('otp_resend_button')), findsNothing);
+
+        // After 29 seconds, cooldown is still active at 00:01
+        await tester.pump(const Duration(seconds: 29));
+        expect(auth.secondsRemaining, 1);
+        expect(find.text('Resend in 00:01'), findsOneWidget);
+        expect(find.byKey(const ValueKey('otp_resend_button')), findsNothing);
+
+        // After full 30 seconds, countdown completes and Resend OTP button is available
+        await tester.pump(const Duration(seconds: 1));
+        expect(auth.secondsRemaining, 0);
+        expect(
+          find.byKey(const ValueKey('otp_resend_countdown_text')),
+          findsNothing,
+        );
+        expect(find.byKey(const ValueKey('otp_resend_button')), findsOneWidget);
+        expect(find.text('Resend OTP'), findsOneWidget);
+        await tester.enterText(find.byType(TextField), '123');
+        await tester.pump();
+        expect(auth.otp, '123');
+
+        // 1. Tap Resend OTP -> API error keeps OTP intact, keeps countdown at 0, shows error
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('otp_resend_button')),
+        );
+        await tester.tap(find.byKey(const ValueKey('otp_resend_button')));
+        await tester.pump();
+        expect(calls2500, 1);
+        expect(auth.otp, '123');
+        expect(find.text('Resend limit reached'), findsWidgets);
+        expect(find.byKey(const ValueKey('otp_resend_button')), findsOneWidget);
+
+        // 2. Tap Resend OTP in-flight -> shows loading spinner and ignores duplicate tap
+        failNextResend = false;
+        resendGate = Completer<http.Response>();
+        await tester.tap(find.byKey(const ValueKey('otp_resend_button')));
+        await tester.pump();
+        expect(
+          find.byKey(const ValueKey('otp_resend_loading_indicator')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('otp_resend_button')), findsNothing);
+
+        // Complete resend with new f_token -> clears OTP, restarts 30s countdown, updates token
+        resendGate.complete(
+          http.Response(
+            jsonEncode({
+              'error': false,
+              'error_msg': 'Allow to next page',
+              'user_id': 9001,
+              'cid': ApiConfig.cid,
+              'mobile': '8608205304',
+              'f_token': 'tok_v2',
+              's_type': '1',
+            }),
+            200,
+          ),
+        );
+        resendGate = null;
+        await tester.pump();
+
+        expect(calls2500, 2);
+        expect(auth.otp, '');
+        expect(auth.fToken, 'tok_v2');
+        expect(auth.secondsRemaining, 30);
+        expect(
+          find.byKey(const ValueKey('otp_resend_countdown_text')),
+          findsOneWidget,
+        );
+        expect(find.text('Resend in 00:30'), findsOneWidget);
+        expect(find.byKey(const ValueKey('otp_resend_button')), findsNothing);
+        expect(
+          find.text('New 6-digit verification code sent!'),
+          findsOneWidget,
+        );
+      },
+    );
+  });
 }

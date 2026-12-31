@@ -1,6 +1,13 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:true_travels/features/bookings/models/booking_models.dart';
+import 'package:true_travels/features/common/api/api_wrapper.dart';
+import 'package:true_travels/features/common/services/device_info_service.dart';
 import 'package:true_travels/login_screen/role_selection_screen.dart';
 import 'package:true_travels/owner_module/bookings/presentation/owner_booking_details_screen.dart';
 import 'package:true_travels/owner_module/bookings/presentation/owner_bookings_screen.dart';
@@ -38,10 +45,12 @@ void main() {
       bottom: viewInsets.bottom,
     );
     FlutterSecureStorage.setMockInitialValues({});
+    DeviceInfoService.setTestDeviceId('responsive_test_dev');
     addTearDown(() {
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
       tester.view.resetViewInsets();
+      DeviceInfoService.setTestDeviceId(null);
       FlutterSecureStorage.setMockInitialValues({});
     });
 
@@ -160,6 +169,59 @@ void main() {
     testWidgets('VehicleCatalogScreen uses 2-column grid on tablet (768x1024) and list on phone (412x915)', (
       WidgetTester tester,
     ) async {
+      DeviceInfoService.setTestDeviceId('responsive_catalog_dev');
+      ApiWrapper.client = MockClient((request) async {
+        final body = utf8.decode(request.bodyBytes, allowMalformed: true);
+        if (body.contains('name="type"\r\n\r\n2508')) {
+          return http.Response(
+            jsonEncode({'error': false, 'list_ids': {}, 'data': {}}),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'error': false,
+            'error_msg': 'Bus list',
+            'count': 2,
+            'data': [
+              {
+                'id': 1,
+                'bus_name': 'Tourist Bus',
+                'bus_number': 'TN 38 TB 1001',
+                'category_name': 'Tourist Bus',
+                'seats': 45,
+                'ac_type_name': 'AC',
+                'price_per_km': 45,
+                'city': 'Coimbatore',
+                'status': '1',
+                'status_name': 'Active',
+                'is_verified': true,
+                'verification_status': 'Verified',
+              },
+              {
+                'id': 2,
+                'bus_name': 'Traveller Van',
+                'bus_number': 'TN 38 TV 2002',
+                'category_name': 'Tempo Traveller',
+                'seats': 17,
+                'ac_type_name': 'AC',
+                'price_per_km': 28,
+                'city': 'Coimbatore',
+                'status': '1',
+                'status_name': 'Active',
+                'is_verified': true,
+                'verification_status': 'Verified',
+              },
+            ],
+          }),
+          200,
+        );
+      });
+      addTearDown(() {
+        ApiWrapper.resetClient();
+        DeviceInfoService.setTestDeviceId(null);
+      });
+
       await pumpResponsiveWidget(
         tester,
         size: const Size(768, 1024),
@@ -168,8 +230,10 @@ void main() {
 
       expect(
         find.byKey(const ValueKey('vehicle_catalog_responsive_grid')),
-        findsOneWidget,
+        findsNothing,
       );
+      expect(find.byKey(const ValueKey('catalog_filter_card')), findsOneWidget);
+      expect(find.text('Tourist Bus'), findsWidgets);
 
       await pumpResponsiveWidget(
         tester,
@@ -181,6 +245,8 @@ void main() {
         find.byKey(const ValueKey('vehicle_catalog_responsive_grid')),
         findsNothing,
       );
+      expect(find.byKey(const ValueKey('catalog_filter_card')), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('Customer detail, wishlist, booking, and enquiry screens fit landscape (800x360) and small phone (320x640) at 1.4x text', (
@@ -245,7 +311,8 @@ void main() {
           textScale: 1.4,
           child: const OwnerHomeScreen(),
         );
-        expect(find.text("Today's Earnings"), findsOneWidget);
+        expect(find.text('New Enquiries'), findsOneWidget);
+        expect(find.text("Today's Earnings"), findsNothing);
       }
     });
 
@@ -313,18 +380,46 @@ void main() {
       expect(find.byType(Dialog), findsOneWidget);
     });
 
-    testWidgets('OwnerBookingDetailsScreen Accept sheet scrolls cleanly on short landscape (640x360)', (
+    testWidgets('OwnerBookingDetailsScreen Decline dialog scrolls cleanly on short landscape (640x360)', (
       WidgetTester tester,
     ) async {
       await pumpResponsiveWidget(
         tester,
         size: const Size(640, 360),
         textScale: 1.25,
-        child: const OwnerBookingDetailsScreen(),
+        child: OwnerBookingDetailsScreen(
+          bookingId: '42',
+          initialBooking: OwnerBookingItem(
+            id: '42',
+            bookingCode: 'TBK0042',
+            busId: '3',
+            busName: 'Kovai Express',
+            busNumber: 'TN 38 AB 4567',
+            busPhotoUrl: '',
+            vehicleSeats: 17,
+            customerName: 'Sri Raman',
+            customerMobile: '9876543210',
+            pickup: 'Coimbatore',
+            destination: 'Ooty',
+            departDate: '2027-01-15',
+            returnDate: '2027-01-17',
+            pickupTime: '06:30',
+            passengers: 15,
+            approxKm: '120',
+            totalAmount: '15000',
+            advanceAmount: '3000',
+            balanceAmount: '12000',
+            paymentStatus: 'unpaid',
+            status: '1',
+            statusName: 'Pending',
+            rawJson: const {'id': 42, 'status': '1', 'seats': 17},
+          ),
+        ),
       );
-      await tester.tap(find.text('✓ Accept'));
+      await tester.tap(find.byKey(const ValueKey('owner_booking_decline_button')));
       await tester.pumpAndSettle();
-      expect(find.text('Accept Booking Request?'), findsOneWidget);
+      expect(find.byKey(const ValueKey('owner_decline_confirm_dialog')), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

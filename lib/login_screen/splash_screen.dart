@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'package:true_travels/features/auth/providers/auth_provider.dart';
 import 'package:true_travels/login_screen/onboarding_screen.dart';
 import 'package:true_travels/owner_module/home/presentation/owner_home_screen.dart';
+import 'package:true_travels/traveller_module/features/wishlist/providers/wishlist_provider.dart';
 import 'package:true_travels/traveller_module/home_screen/home_screen.dart';
 import 'package:true_travels/utils/screen_util.dart';
 
@@ -88,6 +89,18 @@ class _SplashScreenState extends State<SplashScreen>
   void _navigateFromSplash(bool hasValidSession, AuthProvider authProvider) {
     if (!mounted || _hasNavigated) return;
     _hasNavigated = true;
+    try {
+      final wishlistProvider = context.read<WishlistProvider>();
+      if (hasValidSession && authProvider.isAuthenticated) {
+        if (authProvider.selectedRole == UserRole.owner) {
+          wishlistProvider.clearSessionState();
+        } else {
+          unawaited(wishlistProvider.fetchWishlistIds(forceRefresh: true));
+        }
+      } else {
+        wishlistProvider.clearSessionState();
+      }
+    } catch (_) {}
     final Widget destination = (hasValidSession && authProvider.isAuthenticated)
         ? (authProvider.selectedRole == UserRole.owner
             ? const OwnerHomeScreen()

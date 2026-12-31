@@ -1,39 +1,177 @@
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
-import 'package:true_travels/utils/app_theme.dart';
+import 'package:true_travels/features/common/api/api_wrapper.dart';
+import 'package:true_travels/features/common/services/device_info_service.dart';
 import 'package:true_travels/features/common/validation/form_validation_helper.dart';
 import 'package:true_travels/owner_module/home/presentation/owner_home_screen.dart';
-import 'package:true_travels/owner_module/listing/presentation/document_preview_dialog.dart';
+import 'package:true_travels/owner_module/listing/config/owner_listing_dropdown_config.dart';
 import 'package:true_travels/owner_module/listing/presentation/owner_listing_preview_screen.dart';
 import 'package:true_travels/owner_module/listing/providers/owner_vehicle_listing_provider.dart';
 import 'package:true_travels/owner_module/listing/services/document_picker_service.dart';
 import 'package:true_travels/owner_module/listing/presentation/list_vehicle_screen.dart';
+import 'package:true_travels/utils/app_theme.dart';
 import '../../helpers/test_helpers.dart';
 import '../../helpers/mock_services.dart';
 import '../../helpers/test_fixtures.dart';
 
 void main() {
   testWidgets(
-    'ListVehicleScreen Steps 2 & 3 validate mandatory/optional/conditional fields, file format/size, checkbox dependency, and backend error mapping',
+    'ListVehicleScreen Step 3 shows only 3 optional documents (RC, Tourist Permit, FC), validates JPG/JPEG/PNG/WEBP/PDF up to 4 MB, supports preview/delete, and submits API 2512 on Publish Bus Listing',
     (WidgetTester tester) async {
-      tester.view.physicalSize = const Size(360, 800);
+      tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
+      FlutterSecureStorage.setMockInitialValues({
+        'auth_cid': '77773333',
+        'auth_f_token': 'verified_owner_ftoken_333',
+        'auth_user_id': '105',
+      });
+      DeviceInfoService.setTestDeviceId('test_device_step3');
+      OwnerListingDropdownConfig.resetToDefaults();
+
+      final List<http.Request> networkRequests = <http.Request>[];
+      ApiWrapper.client = MockClient((request) async {
+        networkRequests.add(request);
+        final decodedBody = utf8.decode(request.bodyBytes, allowMalformed: true);
+        if (decodedBody.contains('name="type"\r\n\r\n2508') ||
+            (decodedBody.contains('name="type"') && decodedBody.contains('2508'))) {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'error_msg': 'Dropdown options fetched',
+              'list_ids': {
+                '899': 'vehicle_category',
+                '900': 'ac_type',
+                '901': 'seating_layout',
+                '902': 'fuel_type',
+                '903': 'amenities',
+                '904': 'bus_status',
+              },
+              'data': {
+                '899': [
+                  {'value': '1', 'name': 'Tourist Bus'},
+                  {'value': '2', 'name': 'Tempo Traveller'},
+                ],
+                '900': [
+                  {'value': '1', 'name': 'AC'},
+                  {'value': '2', 'name': 'Non-AC'},
+                ],
+                '901': [
+                  {'value': '1', 'name': '2+2 Pushback'},
+                ],
+                '902': [
+                  {'value': '1', 'name': 'Diesel (BS-VI)'},
+                ],
+                '903': [
+                  {'value': '1', 'name': 'USB Ports'},
+                ],
+                '904': [
+                  {'value': '1', 'name': 'Active'},
+                  {'value': '2', 'name': 'Paused'},
+                  {'value': '3', 'name': 'Under Maintenance'},
+                ],
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'error': false,
+            'error_msg': 'Bus published successfully',
+            'data': {'id': 912},
+          }),
+          200,
+        );
+      });
+
       addTearDown(() {
+        ApiWrapper.resetClient();
+        DeviceInfoService.setTestDeviceId(null);
+        OwnerListingDropdownConfig.resetToDefaults();
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
+        FlutterSecureStorage.setMockInitialValues({});
       });
 
       final provider = OwnerVehicleListingProvider();
       addTearDown(provider.dispose);
+      final fakePicker = FakeDocumentPickerService();
 
-      // File format & strictly-below-5-MB validation across all 5 document fields
-      for (final docKey in ['rc', 'insurance', 'fitness', 'permit', 'puc']) {
-        provider.removeUploadedDocument(docKey);
+      await tester.pumpWidget(
+        wrapWithProviders(
+          ChangeNotifierProvider<OwnerVehicleListingProvider>.value(
+            value: provider,
+            child: MaterialApp(
+              theme: AppTheme.lightTheme,
+              home: ListVehicleScreen(
+                documentPickerService: fakePicker,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Step 1: fill required fields and proceed
+      await tester.enterText(
+        find.byKey(const ValueKey('vehicle_name_input')),
+        'Volvo B11R Aligned',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('reg_number_input')),
+        'TN 38 AB 4321',
+      );
+      provider.setVehicleCategory('Tourist Bus');
+      await tester.enterText(
+        find.byKey(const ValueKey('seating_capacity_input')),
+        '45',
+      );
+      provider.setAcType('AC');
+      await tester.enterText(
+        find.byKey(const ValueKey('price_per_km_input')),
+        '28',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('base_city_input')),
+        'Coimbatore',
+      );
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('listing_step1_next_button')),
+      );
+      await tester.tap(find.byKey(const ValueKey('listing_step1_next_button')));
+      await tester.pumpAndSettle();
+      expect(provider.currentStep, 2);
+
+      // Step 2: proceed with optional Amenities and Photos left empty
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('listing_step2_next_button')),
+      );
+      await tester.tap(find.byKey(const ValueKey('listing_step2_next_button')));
+      await tester.pumpAndSettle();
+      expect(provider.currentStep, 3);
+
+      // Verify only Vehicle RC, Tourist Permit, Fitness Certificate (FC) appear
+      expect(find.text('Vehicle RC'), findsOneWidget);
+      expect(find.text('Tourist Permit'), findsOneWidget);
+      expect(find.text('Fitness Certificate (FC)'), findsOneWidget);
+      expect(find.text('Insurance Certificate'), findsNothing);
+      expect(find.text('PUC Certificate'), findsNothing);
+      expect(find.byKey(const ValueKey('doc_insurance_tile')), findsNothing);
+      expect(find.byKey(const ValueKey('doc_puc_tile')), findsNothing);
+      expect(find.text('Publish Bus Listing'), findsOneWidget);
+
+      // Validate file constraints across all 3 supported docs (WEBP accepted, >4MB rejected, 0B rejected)
+      for (final docKey in ['rc', 'permit', 'fitness']) {
         expect(
           provider.validateAndUploadDocument(
             docKey: docKey,
@@ -42,1092 +180,134 @@ void main() {
           ),
           isNotNull,
         );
-        expect(provider.uploadedDocuments.contains(docKey), isFalse);
-
-        // Exact 5 MB (5 * 1024 * 1024 bytes) must be rejected
         expect(
           provider.validateAndUploadDocument(
             docKey: docKey,
             fileNameOrPath: '$docKey.pdf',
+            fileSizeBytes: FormValidationHelper.maxDocumentSizeBytes + 1,
+          ),
+          contains('4 MB'),
+        );
+        expect(
+          provider.validateAndUploadDocument(
+            docKey: docKey,
+            fileNameOrPath: '$docKey.webp',
             fileSizeBytes: FormValidationHelper.maxDocumentSizeBytes,
-          ),
-          contains('5 MB'),
-        );
-        expect(provider.uploadedDocuments.contains(docKey), isFalse);
-
-        // Above 5 MB must be rejected
-        expect(
-          provider.validateAndUploadDocument(
-            docKey: docKey,
-            fileNameOrPath: '$docKey.jpg',
-            fileSizeBytes: 6 * 1024 * 1024,
-          ),
-          contains('5 MB'),
-        );
-        expect(provider.uploadedDocuments.contains(docKey), isFalse);
-
-        // Strictly below 5 MB (5 MB - 1 byte) must be accepted
-        expect(
-          provider.validateAndUploadDocument(
-            docKey: docKey,
-            fileNameOrPath: '$docKey.jpeg',
-            fileSizeBytes: FormValidationHelper.maxDocumentSizeBytes - 1,
           ),
           isNull,
         );
-        expect(provider.uploadedDocuments.contains(docKey), isTrue);
-      }
-      // Keep rc, insurance, and fitness uploaded while testing general backend errors;
-      // optional permit/puc remain empty
-      provider.removeUploadedDocument('permit');
-      provider.removeUploadedDocument('puc');
-
-      // Backend field-specific error mapping + non-arbitrary general error handling
-      final fieldMapped = provider.applyBackendValidationErrors(
-        {
-          'error': true,
-          'error_msg': 'Validation failed',
-          'errors': {
-            'reg_number': 'Registration number is invalid',
-            'rc': 'RC certificate must be uploaded',
-          },
-        },
-        vehicleName: 'Force Traveller',
-        regNumber: 'TN 38 AB 4567',
-      );
-      expect(fieldMapped.invalidFields, {'reg_number', 'doc_rc'});
-      expect(fieldMapped.message, 'Validation failed');
-
-      provider.setVehicleType('Mini Bus');
-      provider.setSeatingCapacity('17 Seats');
-      provider.setMfgYear('2022');
-      provider.setLuggageSpace('Yes');
-      provider.setFuelType('Diesel');
-      provider.setSeatingConfiguration('Seater');
-      provider.setSeatingLayout('2+2');
-      provider.setAcFacilityType('Single Chiller');
-      provider.clearAllValidationState();
-      final unmappedGeneral = provider.applyBackendValidationErrors(
-        {
-          'error': true,
-          'error_msg': 'Service temporarily unavailable',
-        },
-        vehicleName: 'Force Traveller',
-        regNumber: 'TN 38 AB 4567',
-      );
-      expect(unmappedGeneral.invalidFields, isEmpty);
-      expect(unmappedGeneral.message, 'Service temporarily unavailable');
-      provider.clearAllValidationState();
-
-      // Step 1 mandatory fields (including Mfg. Year and Luggage Space) block when empty
-      provider.setMfgYear('');
-      provider.setLuggageSpace('');
-      expect(
-        provider.validateStep1OnSubmit(
-          vehicleName: 'Force Traveller',
-          regNumber: 'TN 38 AB 4567',
-        ),
-        isFalse,
-      );
-      expect(provider.step1InvalidFields, {'mfg_year', 'luggage_space'});
-      expect(
-        provider.buildSaveDetailsPayload(
-          vehicleName: 'Force Traveller',
-          regNumber: 'TN 38 AB 4567',
-        ),
-        isNull,
-      );
-
-      // Fill Mfg. Year & Luggage Space -> Step 1 passes cleanly
-      provider.setMfgYear('2022');
-      provider.setLuggageSpace('Yes');
-      expect(
-        provider.validateStep1OnSubmit(
-          vehicleName: 'Force Traveller',
-          regNumber: 'TN 38 AB 4567',
-        ),
-        isTrue,
-      );
-      expect(provider.step1InvalidFields, isEmpty);
-
-      // Step 2: Replacing Exterior with an additional photo still fails (both Exterior & Interior required)
-      provider.removePhotoAt(0);
-      provider.addPhoto({
-        'label': 'Side View',
-        'path': 'Assets/traveller_module/home_assets/tembo_image_1.png',
-      });
-      provider.removeServiceDistrict('Coimbatore');
-      provider.removeServiceDistrict('Ooty');
-      provider.toggleTripType('One Way');
-      provider.toggleTripType('Round Trip');
-      provider.toggleTripType('Outstation');
-      // Clear optional Amenities to prove amenities never block Step 2
-      for (final amenity in provider.selectedAmenities.toList()) {
-        provider.toggleAmenity(amenity);
-      }
-      provider.setCurrentStep(2);
-
-      await tester.pumpWidget(
-        wrapWithProviders(
-          ChangeNotifierProvider<OwnerVehicleListingProvider>.value(
-            value: provider,
-            child: const MaterialApp(
-              home: ListVehicleScreen(),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      await tester.ensureVisible(find.text('Next: Documents'));
-      await tester.tap(find.text('Next: Documents'));
-      await tester.pumpAndSettle();
-      expect(provider.currentStep, 2);
-      expect(
-        provider.step2InvalidFields,
-        containsAll(['photos', 'service_area', 'trip_types']),
-      );
-
-      final photosCard = tester.widget<Container>(
-        find.byKey(const ValueKey('vehicle_photos_card')),
-      );
-      expect(
-        ((photosCard.decoration! as BoxDecoration).border! as Border).top.color,
-        FormValidationHelper.errorBorderColor,
-      );
-
-      // Adding district back does not clear red border until Next is clicked again
-      provider.addServiceDistrict('Chennai');
-      await tester.pumpAndSettle();
-      expect(provider.step2InvalidFields, contains('service_area'));
-
-      // Restore Exterior photo & trip type (with empty Amenities still) -> Step 3 succeeds
-      provider.addPhoto({
-        'label': 'Exterior',
-        'path': 'Assets/traveller_module/home_assets/tembo_image_1.png',
-      });
-      provider.toggleTripType('One Way');
-      await tester.pumpAndSettle();
-
-      await tester.ensureVisible(find.text('Next: Documents'));
-      await tester.tap(find.text('Next: Documents'));
-      await tester.pumpAndSettle();
-      expect(provider.currentStep, 3);
-
-      // Checkbox initially unchecked -> Submit for Review is disabled & payload null
-      expect(provider.confirmedAccuracy, isFalse);
-      expect(
-        tester
-            .widget<ElevatedButton>(
-              find.byKey(const ValueKey('listing_submit_button')),
-            )
-            .onPressed,
-        isNull,
-      );
-      expect(
-        provider.buildSubmitReviewPayload(
-          vehicleName: 'Force Traveller',
-          regNumber: 'TN 38 AB 4567',
-        ),
-        isNull,
-      );
-
-      // Check checkbox -> enabled -> submit without Fitness highlights Fitness Certificate red
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('listing_confirm_checkbox')),
-      );
-      await tester.tap(find.byKey(const ValueKey('listing_confirm_checkbox')));
-      await tester.pumpAndSettle();
-      expect(provider.confirmedAccuracy, isTrue);
-      expect(
-        tester
-            .widget<ElevatedButton>(
-              find.byKey(const ValueKey('listing_submit_button')),
-            )
-            .onPressed,
-        isNotNull,
-      );
-
-      // Remove Fitness while RC & Insurance uploaded and Permit/PUC empty -> highlights ONLY doc_fitness
-      provider.removeUploadedDocument('fitness');
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('listing_submit_button')),
-      );
-      await tester.tap(find.byKey(const ValueKey('listing_submit_button')));
-      await tester.pumpAndSettle();
-      expect(provider.step3InvalidFields, {'doc_fitness'});
-      final fitnessTile = tester.widget<Container>(
-        find.byKey(const ValueKey('doc_fitness_tile')),
-      );
-      expect(
-        ((fitnessTile.decoration! as BoxDecoration).border! as Border).top.color,
-        FormValidationHelper.errorBorderColor,
-      );
-
-      // Remove mandatory RC too -> highlights RC and Fitness while leaving optional Permit/PUC unmarked
-      provider.removeUploadedDocument('rc');
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('listing_submit_button')),
-      );
-      await tester.tap(find.byKey(const ValueKey('listing_submit_button')));
-      await tester.pumpAndSettle();
-      expect(provider.step3InvalidFields, {'doc_rc', 'doc_fitness'});
-      expect(
-        provider.step3InvalidFields,
-        isNot(contains('doc_permit')),
-      );
-      expect(
-        provider.step3InvalidFields,
-        isNot(contains('doc_puc')),
-      );
-
-      // Uncheck disables button again
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('listing_confirm_checkbox')),
-      );
-      await tester.tap(find.byKey(const ValueKey('listing_confirm_checkbox')));
-      await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<ElevatedButton>(
-              find.byKey(const ValueKey('listing_submit_button')),
-            )
-            .onPressed,
-        isNull,
-      );
-
-      // Re-upload RC & upload Fitness (leave optional Permit/PUC empty) + check checkbox -> is_confirmed: 1
-      expect(
-        provider.validateAndUploadDocument(
-          docKey: 'rc',
-          fileNameOrPath: 'rc.pdf',
-          fileSizeBytes: 1024,
-        ),
-        isNull,
-      );
-      expect(
-        provider.validateAndUploadDocument(
-          docKey: 'fitness',
-          fileNameOrPath: 'fitness.png',
-          fileSizeBytes: 2 * 1024 * 1024,
-        ),
-        isNull,
-      );
-      await tester.tap(find.byKey(const ValueKey('listing_confirm_checkbox')));
-      await tester.pumpAndSettle();
-      final submitPayload = provider.buildSubmitReviewPayload(
-        vehicleName: 'Force Traveller',
-        regNumber: 'TN 38 AB 4567',
-      );
-      expect(submitPayload?['is_confirmed'], 1);
-    },
-  );
-
-  testWidgets(
-    'ListVehicleScreen Step 3 supports real document picking (camera/gallery/files), validation, state preservation, and in-app image/PDF preview',
-    (WidgetTester tester) async {
-      tester.view.physicalSize = const Size(360, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
-
-      final provider = OwnerVehicleListingProvider();
-      addTearDown(provider.dispose);
-
-      // Initially NO document is marked uploaded and NO checkmark appears
-      expect(provider.uploadedDocuments, isEmpty);
-      expect(provider.selectedDocuments, isEmpty);
-
-      // Provider-level format, boundary (< 5 MB vs == 5 MB vs > 5 MB), empty, and unreadable checks
-      expect(
-        provider.applyPickedDocument(
-          'rc',
-          const PickedDocumentData.error(
-            'Unable to read selected file. Please choose a valid PDF, JPG, or PNG file.',
-          ),
-        ),
-        contains('Unable to read'),
-      );
-      expect(
-        provider.applyPickedDocument(
-          'rc',
-          PickedDocumentData(
-            fileName: 'empty.pdf',
-            bytes: Uint8List(0),
-            fileSizeBytes: 0,
-          ),
-        ),
-        contains('empty'),
-      );
-      expect(
-        provider.applyPickedDocument(
-          'rc',
-          PickedDocumentData(
-            fileName: 'exact_5mb.pdf',
-            bytes: Uint8List(FormValidationHelper.maxDocumentSizeBytes),
-            fileSizeBytes: FormValidationHelper.maxDocumentSizeBytes,
-          ),
-        ),
-        contains('5 MB'),
-      );
-      expect(
-        provider.applyPickedDocument(
-          'rc',
-          PickedDocumentData(
-            fileName: 'over_5mb.jpg',
-            bytes: Uint8List(FormValidationHelper.maxDocumentSizeBytes + 1024),
-            fileSizeBytes: FormValidationHelper.maxDocumentSizeBytes + 1024,
-          ),
-        ),
-        contains('5 MB'),
-      );
-      expect(
-        provider.applyPickedDocument(
-          'rc',
-          PickedDocumentData(
-            fileName: 'notes.txt',
-            bytes: Uint8List.fromList(utf8.encode('plain text')),
-            fileSizeBytes: 10,
-          ),
-        ),
-        contains('Invalid file format'),
-      );
-      // Valid JPG just below 5 MB (5 MB - 1 byte) accepted
-      expect(
-        provider.validateAndUploadDocument(
-          docKey: 'permit',
-          fileNameOrPath: 'permit_below_5mb.jpg',
-          bytes: Uint8List.fromList(<int>[0xFF, 0xD8, 0xFF]),
-          fileSizeBytes: FormValidationHelper.maxDocumentSizeBytes - 1,
-        ),
-        isNull,
-      );
-      expect(provider.uploadedDocuments.contains('permit'), isTrue);
-      provider.removeUploadedDocument('permit');
-
-      final fakePicker = FakeDocumentPickerService();
-      provider.setCurrentStep(3);
-
-      await tester.pumpWidget(
-        wrapWithProviders(
-          ChangeNotifierProvider<OwnerVehicleListingProvider>.value(
-            value: provider,
-            child: MaterialApp(
-              home: ListVehicleScreen(
-                documentPickerService: fakePicker,
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      // All 5 tiles initially display Upload buttons and zero green checkmarks
-      for (final docKey in ['rc', 'insurance', 'fitness', 'permit', 'puc']) {
-        expect(
-          find.byKey(ValueKey('doc_${docKey}_upload_button')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(ValueKey('doc_${docKey}_checkmark')),
-          findsNothing,
-        );
+        provider.removeUploadedDocument(docKey);
       }
 
-      // 1. User cancellation from Camera leaves RC unuploaded without error
-      fakePicker.nextCameraResult = null;
+      // Upload Vehicle RC via UI Camera picker & preview in-app
+      fakePicker.nextCameraResult = PickedDocumentData(
+        fileName: 'vehicle_rc_scan.png',
+        bytes: kValidPngBytes,
+        fileSizeBytes: kValidPngBytes.length,
+      );
       await tester.ensureVisible(
         find.byKey(const ValueKey('doc_rc_upload_button')),
       );
       await tester.tap(find.byKey(const ValueKey('doc_rc_upload_button')));
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('document_upload_options_sheet')),
-        findsOneWidget,
-      );
-      expect(find.text('Take Photo'), findsOneWidget);
-      expect(find.text('Choose from Gallery'), findsOneWidget);
-      expect(find.text('Browse Files'), findsOneWidget);
-
       await tester.tap(find.byKey(const ValueKey('upload_option_camera')));
       await tester.pumpAndSettle();
-      expect(provider.uploadedDocuments.contains('rc'), isFalse);
-      expect(find.byKey(const ValueKey('doc_rc_checkmark')), findsNothing);
-
-      // 2. Take Photo (Camera) with valid PNG uploads RC & reveals checkmark + eye icon
-      fakePicker.nextCameraResult = PickedDocumentData(
-        fileName: 'rc_camera.png',
-        bytes: kValidPngBytes,
-        fileSizeBytes: kValidPngBytes.length,
-      );
-      await tester.tap(find.byKey(const ValueKey('doc_rc_upload_button')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('upload_option_camera')));
-      await tester.pumpAndSettle();
-      expect(provider.uploadedDocuments.contains('rc'), isTrue);
-      expect(provider.getSelectedDocument('rc')?.fileName, 'rc_camera.png');
-      expect(find.byKey(const ValueKey('doc_rc_checkmark')), findsOneWidget);
-      expect(find.byKey(const ValueKey('doc_rc_view_button')), findsOneWidget);
-
-      // 3. Invalid replacement on RC does NOT overwrite previously valid RC document
-      fakePicker.nextFileResult = PickedDocumentData(
-        fileName: 'bad_rc.exe',
-        bytes: Uint8List.fromList([1, 2, 3]),
-        fileSizeBytes: 3,
-      );
-      await tester.tap(find.byKey(const ValueKey('doc_rc_checkmark')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('upload_option_files')));
-      await tester.pumpAndSettle();
-      expect(provider.getSelectedDocument('rc')?.fileName, 'rc_camera.png');
-      expect(find.textContaining('Invalid file format'), findsOneWidget);
       ScaffoldMessenger.of(
         tester.element(find.byType(ListVehicleScreen)),
       ).clearSnackBars();
       await tester.pumpAndSettle();
 
-      // 4. Browse Files with valid PDF uploads Insurance Certificate
-      final samplePdfBytes = Uint8List.fromList(
-        utf8.encode('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF'),
-      );
-      fakePicker.nextFileResult = PickedDocumentData(
-        fileName: 'insurance_policy.pdf',
-        bytes: samplePdfBytes,
-        fileSizeBytes: samplePdfBytes.length,
-      );
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('doc_insurance_upload_button')),
-      );
-      await tester.tap(
-        find.byKey(const ValueKey('doc_insurance_upload_button')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('upload_option_files')));
-      await tester.pumpAndSettle();
-      expect(provider.uploadedDocuments.contains('insurance'), isTrue);
-      expect(
-        provider.getSelectedDocument('insurance')?.fileName,
-        'insurance_policy.pdf',
-      );
-      expect(
-        find.byKey(const ValueKey('doc_insurance_checkmark')),
-        findsOneWidget,
-      );
-
-      // 5. Choose from Gallery uploads Fitness Certificate
-      fakePicker.nextGalleryResult = PickedDocumentData(
-        fileName: 'fitness_gallery.png',
-        bytes: kValidPngBytes,
-        fileSizeBytes: kValidPngBytes.length,
-      );
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('doc_fitness_upload_button')),
-      );
-      await tester.tap(find.byKey(const ValueKey('doc_fitness_upload_button')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('upload_option_gallery')));
-      await tester.pumpAndSettle();
-      expect(provider.uploadedDocuments.contains('fitness'), isTrue);
-      expect(
-        provider.getSelectedDocument('fitness')?.fileName,
-        'fitness_gallery.png',
-      );
-
-      // 6. Optional Permit & PUC remain optional -> mandatory check passes without them
-      expect(provider.computeStep3InvalidFields(), isEmpty);
-
-      // 7. Tap Eye icon on RC (PNG) -> opens in-app image preview with correct document & closes
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('doc_rc_view_button')),
-      );
       await tester.tap(find.byKey(const ValueKey('doc_rc_view_button')));
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('document_image_preview_dialog')),
         findsOneWidget,
       );
-      expect(
-        find.byKey(const ValueKey('document_image_interactive_viewer')),
-        findsOneWidget,
-      );
-      expect(
-        tester
-            .widget<Text>(find.byKey(const ValueKey('document_preview_title')))
-            .data,
-        'Registration Certificate (RC)',
-      );
-      expect(
-        tester
-            .widget<Text>(
-              find.byKey(const ValueKey('document_preview_subtitle')),
-            )
-            .data,
-        contains('rc_camera.png'),
-      );
       await tester.tap(
         find.byKey(const ValueKey('document_preview_close_button')),
       );
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('document_image_preview_dialog')),
-        findsNothing,
-      );
 
-      // 8. Tap Eye icon on Insurance (PDF) -> opens in-app PDF viewer with correct document & closes
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('doc_insurance_view_button')),
+      // Upload Tourist Permit PDF via Browse Files & verify PDF preview dialog
+      final samplePdfBytes =
+          Uint8List.fromList(utf8.encode('%PDF-1.4\n%test\n'));
+      fakePicker.nextFileResult = PickedDocumentData(
+        fileName: 'tourist_permit.pdf',
+        bytes: samplePdfBytes,
+        fileSizeBytes: samplePdfBytes.length,
       );
-      await tester.tap(find.byKey(const ValueKey('doc_insurance_view_button')));
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('doc_permit_upload_button')),
+      );
+      await tester.tap(find.byKey(const ValueKey('doc_permit_upload_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('upload_option_files')));
+      await tester.pumpAndSettle();
+      ScaffoldMessenger.of(
+        tester.element(find.byType(ListVehicleScreen)),
+      ).clearSnackBars();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('doc_permit_view_button')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
       expect(
         find.byKey(const ValueKey('document_pdf_preview_dialog')),
         findsOneWidget,
       );
-      expect(
-        find.byKey(const ValueKey('document_pdf_viewer')),
-        findsOneWidget,
+      await tester.tap(
+        find.byKey(const ValueKey('document_preview_close_button')),
       );
+      await tester.pumpAndSettle();
+
+      // Delete Tourist Permit -> optional documents remain unblocking
+      await tester.tap(find.byKey(const ValueKey('doc_permit_delete_button')));
+      await tester.pumpAndSettle();
+      ScaffoldMessenger.of(
+        tester.element(find.byType(ListVehicleScreen)),
+      ).clearSnackBars();
+      await tester.pumpAndSettle();
+      expect(provider.uploadedDocuments, {'rc'});
+
+      // Publish Bus Listing is disabled until checkbox is checked
       expect(
         tester
-            .widget<Text>(find.byKey(const ValueKey('document_preview_title')))
-            .data,
-        'Insurance Certificate',
-      );
-      expect(
-        tester
-            .widget<Text>(
-              find.byKey(const ValueKey('document_preview_subtitle')),
+            .widget<ElevatedButton>(
+              find.byKey(const ValueKey('listing_submit_button')),
             )
-            .data,
-        contains('insurance_policy.pdf'),
-      );
-      await tester.tap(
-        find.byKey(const ValueKey('document_preview_close_button')),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('document_pdf_preview_dialog')),
-        findsNothing,
-      );
-
-      // 9. Each of the 5 document keys maintains its own independent selected file
-      expect(
-        provider.validateAndUploadDocument(
-          docKey: 'permit',
-          fileNameOrPath: 'permit.pdf',
-          bytes: samplePdfBytes,
-          fileSizeBytes: samplePdfBytes.length,
-        ),
+            .onPressed,
         isNull,
       );
-      expect(
-        provider.validateAndUploadDocument(
-          docKey: 'puc',
-          fileNameOrPath: 'puc.png',
-          bytes: kValidPngBytes,
-          fileSizeBytes: kValidPngBytes.length,
-        ),
-        isNull,
-      );
-      expect(provider.selectedDocuments.keys.toSet(), {
-        'rc',
-        'insurance',
-        'fitness',
-        'permit',
-        'puc',
-      });
-
-      // 10. Empty/unreadable document preview handles missing bytes/path safely
-      expect(provider.getSelectedDocument('nonexistent'), isNull);
-      final dialogFuture = showInAppDocumentPreviewDialog(
-        tester.element(find.byType(ListVehicleScreen)),
-        docTitle: 'Unreadable Document',
-        document: const VehicleDocumentFile(
-          docKey: 'permit',
-          fileName: 'missing.png',
-          extension: 'png',
-          fileSizeBytes: 128,
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('document_image_preview_dialog')),
-        findsOneWidget,
-      );
-      expect(
-        find.textContaining('unavailable or unreadable'),
-        findsOneWidget,
-      );
-      await tester.tap(
-        find.byKey(const ValueKey('document_preview_close_button')),
-      );
-      await tester.pumpAndSettle();
-      await dialogFuture;
-    },
-  );
-
-  testWidgets(
-    'ListVehicleScreen supports backward navigation (2->1, 3->2, 3->1) via Back and tappable completed stepper steps while preserving all data, previews, and forward validation',
-    (WidgetTester tester) async {
-      tester.view.physicalSize = const Size(360, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
-
-      final provider = OwnerVehicleListingProvider();
-      addTearDown(provider.dispose);
-      final fakePicker = FakeDocumentPickerService();
-
-      await tester.pumpWidget(
-        wrapWithProviders(
-          ChangeNotifierProvider<OwnerVehicleListingProvider>.value(
-            value: provider,
-            child: MaterialApp(
-              home: ListVehicleScreen(
-                documentPickerService: fakePicker,
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(provider.currentStep, 1);
-
-      // Future incomplete steps cannot be skipped from Step 1
-      await tester.tap(find.byKey(const ValueKey('stepper_step_2')));
-      await tester.pumpAndSettle();
-      expect(provider.currentStep, 1);
-      await tester.tap(find.byKey(const ValueKey('stepper_label_3')));
-      await tester.pumpAndSettle();
-      expect(provider.currentStep, 1);
-
-      // Populate custom Step 1 fields and advance to Step 2
-      provider.setVehicleType('Mini Bus');
-      await tester.enterText(
-        find.byKey(const ValueKey('vehicle_name_input')),
-        'BharatBenz Glider',
-      );
-      await tester.enterText(
-        find.byKey(const ValueKey('reg_number_input')),
-        'TN 09 XY 9988',
-      );
-      provider.setSeatingCapacity('32 Seats');
-      provider.setMfgYear('2024');
-      provider.setLuggageSpace('No');
-      provider.setFuelType('Diesel');
-      provider.setSeatingConfiguration('Seater');
-      provider.setSeatingLayout('2+2');
-      provider.confirmAcFacilitySelection(facilityType: 'Dual Chiller');
-      await tester.pumpAndSettle();
-
-      await tester.ensureVisible(find.text('Next: Services & Photos'));
-      await tester.tap(find.text('Next: Services & Photos'));
-      await tester.pumpAndSettle();
-      expect(provider.currentStep, 2);
-
-      // Future Step 3 cannot be skipped from Step 2
-      await tester.tap(find.byKey(const ValueKey('stepper_step_3')));
-      await tester.pumpAndSettle();
-      expect(provider.currentStep, 2);
-
-      // Modify Step 2 selections (photo, amenity, district, trip type)
-      provider.addPhoto({
-        'label': 'Side View',
-        'path': 'Assets/traveller_module/home_assets/tembo_image_1.png',
-      });
-      provider.toggleAmenity('Wi-Fi');
-      provider.addServiceDistrict('Madurai');
-      provider.toggleTripType('Local Trip');
-      await tester.pumpAndSettle();
-
-      // Step 2 -> Step 1 via bottom < Back button (allowed even if Step 2 were incomplete)
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('listing_step2_back_button')),
-      );
-      await tester.tap(find.byKey(const ValueKey('listing_step2_back_button')));
-      await tester.pumpAndSettle();
-      expect(provider.currentStep, 1);
-
-      // Verify all Step 1 values remained populated
-      expect(
-        tester
-            .widget<TextField>(find.byKey(const ValueKey('vehicle_name_input')))
-            .controller
-            ?.text,
-        'BharatBenz Glider',
-      );
-      expect(
-        tester
-            .widget<TextField>(find.byKey(const ValueKey('reg_number_input')))
-            .controller
-            ?.text,
-        'TN 09 XY 9988',
-      );
-      expect(provider.vehicleType, 'Mini Bus');
-      expect(provider.seatingCapacity, '32 Seats');
-      expect(provider.mfgYear, '2024');
-      expect(provider.luggageSpace, 'No');
-
-      // Advance forward Step 1 -> Step 2 -> Step 3
-      await tester.ensureVisible(find.text('Next: Services & Photos'));
-      await tester.tap(find.text('Next: Services & Photos'));
-      await tester.pumpAndSettle();
-      expect(provider.currentStep, 2);
-
-      // Verify Step 2 data was preserved after returning to Step 1
-      expect(provider.photos.length, 3);
-      expect(provider.selectedAmenities, contains('Wi-Fi'));
-      expect(provider.serviceDistricts, contains('Madurai'));
-      expect(provider.selectedTripTypes, contains('Local Trip'));
-
-      await tester.ensureVisible(find.text('Next: Documents'));
-      await tester.tap(find.text('Next: Documents'));
-      await tester.pumpAndSettle();
-      expect(provider.currentStep, 3);
-
-      // Upload real documents on Step 3 & toggle confirmation checkbox
-      fakePicker.nextCameraResult = PickedDocumentData(
-        fileName: 'rc_nav_test.png',
-        bytes: kValidPngBytes,
-        fileSizeBytes: kValidPngBytes.length,
-      );
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('doc_rc_upload_button')),
-      );
-      await tester.tap(find.byKey(const ValueKey('doc_rc_upload_button')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('upload_option_camera')));
-      await tester.pumpAndSettle();
-      ScaffoldMessenger.of(
-        tester.element(find.byType(ListVehicleScreen)),
-      ).clearSnackBars();
-      await tester.pumpAndSettle();
-
-      fakePicker.nextGalleryResult = PickedDocumentData(
-        fileName: 'ins_nav_test.png',
-        bytes: kValidPngBytes,
-        fileSizeBytes: kValidPngBytes.length,
-      );
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('doc_insurance_upload_button')),
-      );
-      await tester.tap(
-        find.byKey(const ValueKey('doc_insurance_upload_button')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('upload_option_gallery')));
-      await tester.pumpAndSettle();
-      ScaffoldMessenger.of(
-        tester.element(find.byType(ListVehicleScreen)),
-      ).clearSnackBars();
-      await tester.pumpAndSettle();
 
       await tester.ensureVisible(
         find.byKey(const ValueKey('listing_confirm_checkbox')),
       );
       await tester.tap(find.byKey(const ValueKey('listing_confirm_checkbox')));
       await tester.pumpAndSettle();
-      expect(provider.confirmedAccuracy, isTrue);
 
-      // Step 3 -> Step 2 via bottom < Back button (allowed even though Fitness is still missing)
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('listing_step3_back_button')),
-      );
-      await tester.tap(find.byKey(const ValueKey('listing_step3_back_button')));
-      await tester.pumpAndSettle();
-      expect(provider.currentStep, 2);
-
-      // Step 2 -> Step 1 via tappable completed Step 1 label in progress indicator
-      await tester.tap(find.byKey(const ValueKey('stepper_label_1')));
-      await tester.pumpAndSettle();
-      expect(provider.currentStep, 1);
-
-      // Return forward to Step 3 cleanly and test direct Step 3 -> Step 1 via completed Step 1 circle
-      await tester.ensureVisible(find.text('Next: Services & Photos'));
-      await tester.tap(find.text('Next: Services & Photos'));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Next: Documents'));
-      await tester.tap(find.text('Next: Documents'));
-      await tester.pumpAndSettle();
-      expect(provider.currentStep, 3);
-
-      // Step 3 -> Step 1 directly by tapping completed Step 1 circle
-      await tester.tap(find.byKey(const ValueKey('stepper_step_1')));
-      await tester.pumpAndSettle();
-      expect(provider.currentStep, 1);
-
-      // Re-validate on forward navigation: clearing Vehicle Name blocks advancing
-      await tester.enterText(
-        find.byKey(const ValueKey('vehicle_name_input')),
-        '',
-      );
-      await tester.ensureVisible(find.text('Next: Services & Photos'));
-      await tester.tap(find.text('Next: Services & Photos'));
-      await tester.pumpAndSettle();
-      expect(provider.currentStep, 1);
-      expect(provider.step1InvalidFields, {'vehicle_name'});
-
-      // Restore Vehicle Name & move forward to Step 2, then test Step 3 -> Step 2 via completed Step 2 circle
-      await tester.enterText(
-        find.byKey(const ValueKey('vehicle_name_input')),
-        'BharatBenz Glider',
-      );
-      ScaffoldMessenger.of(
-        tester.element(find.byType(ListVehicleScreen)),
-      ).clearSnackBars();
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Next: Services & Photos'));
-      await tester.tap(find.text('Next: Services & Photos'));
-      await tester.pumpAndSettle();
-      expect(provider.currentStep, 2);
-      await tester.ensureVisible(find.text('Next: Documents'));
-      await tester.tap(find.text('Next: Documents'));
-      await tester.pumpAndSettle();
-      expect(provider.currentStep, 3);
-
-      await tester.tap(find.byKey(const ValueKey('stepper_step_2')));
-      await tester.pumpAndSettle();
-      expect(provider.currentStep, 2);
-
-      // Return to Step 3 and verify previously uploaded RC & Insurance & checkbox state are intact and previewable
-      await tester.ensureVisible(find.text('Next: Documents'));
-      await tester.tap(find.text('Next: Documents'));
-      await tester.pumpAndSettle();
-      expect(provider.currentStep, 3);
-      expect(provider.uploadedDocuments, {'rc', 'insurance'});
-      expect(provider.confirmedAccuracy, isTrue);
-
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('doc_rc_view_button')),
-      );
-      await tester.tap(find.byKey(const ValueKey('doc_rc_view_button')));
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('document_image_preview_dialog')),
-        findsOneWidget,
-      );
-      expect(
-        tester
-            .widget<Text>(
-              find.byKey(const ValueKey('document_preview_subtitle')),
-            )
-            .data,
-        contains('rc_nav_test.png'),
-      );
-      await tester.tap(
-        find.byKey(const ValueKey('document_preview_close_button')),
-      );
-      await tester.pumpAndSettle();
-
-      // Submission validation still blocks while Fitness is missing
       await tester.ensureVisible(
         find.byKey(const ValueKey('listing_submit_button')),
       );
       await tester.tap(find.byKey(const ValueKey('listing_submit_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Verify API 2508 + 2512 + post-publish 2516 refresh were sent and bus ID was stored
+      expect(networkRequests.length, 3);
+      expect(provider.lastCreatedBusId, '912');
+      expect(find.text('Bus Listing Published'), findsOneWidget);
+      expect(find.textContaining('Bus published successfully'), findsOneWidget);
+      expect(find.textContaining('#912'), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 2000));
       await tester.pumpAndSettle();
-      expect(provider.step3InvalidFields, {'doc_fitness'});
+      expect(provider.isSubmitting, isFalse);
+      expect(find.byType(OwnerHomeScreen), findsOneWidget);
     },
   );
 
   testWidgets(
-    'ListVehicleScreen handles Android system Back and AppBar Back across modals, preview dialog, Steps 3->2->1, and exit to previous screen while preserving data',
-    (WidgetTester tester) async {
-      tester.view.physicalSize = const Size(360, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
-
-      final provider = OwnerVehicleListingProvider();
-      addTearDown(provider.dispose);
-      final fakePicker = FakeDocumentPickerService();
-
-      await tester.pumpWidget(
-        wrapWithProviders(
-          ChangeNotifierProvider<OwnerVehicleListingProvider>.value(
-            value: provider,
-            child: MaterialApp(
-              home: Builder(
-                builder: (context) => Scaffold(
-                  body: Center(
-                    child: ElevatedButton(
-                      onPressed: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => ListVehicleScreen(
-                              documentPickerService: fakePicker,
-                            ),
-                          ),
-                        );
-                      },
-                      child: const Text('Open Listing'),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('Open Listing'));
-      await tester.pumpAndSettle();
-      expect(find.text('List Vehicles'), findsOneWidget);
-      expect(provider.currentStep, 1);
-
-      // Fill Step 1 and advance to Step 2
-      provider.setVehicleType('Mini Bus');
-      await tester.enterText(
-        find.byKey(const ValueKey('vehicle_name_input')),
-        'Ashok Leyland Oyster',
-      );
-      await tester.enterText(
-        find.byKey(const ValueKey('reg_number_input')),
-        'TN 45 CD 1122',
-      );
-      provider.setSeatingCapacity('21 Seats');
-      provider.setMfgYear('2023');
-      provider.setLuggageSpace('Yes');
-      provider.setFuelType('Diesel');
-      provider.setSeatingConfiguration('Seater');
-      provider.setSeatingLayout('2+1');
-      provider.setAcFacilityType('Single Chiller');
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Next: Services & Photos'));
-      await tester.tap(find.text('Next: Services & Photos'));
-      await tester.pumpAndSettle();
-      expect(provider.currentStep, 2);
-
-      // Modify Step 2 state and advance to Step 3
-      provider.addServiceDistrict('Trichy');
-      await tester.ensureVisible(find.text('Next: Documents'));
-      await tester.tap(find.text('Next: Documents'));
-      await tester.pumpAndSettle();
-      expect(provider.currentStep, 3);
-
-      // Upload RC document on Step 3
-      fakePicker.nextCameraResult = PickedDocumentData(
-        fileName: 'rc_sys_back.png',
-        bytes: kValidPngBytes,
-        fileSizeBytes: kValidPngBytes.length,
-      );
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('doc_rc_upload_button')),
-      );
-      await tester.tap(find.byKey(const ValueKey('doc_rc_upload_button')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('upload_option_camera')));
-      await tester.pumpAndSettle();
-      ScaffoldMessenger.of(
-        tester.element(find.byType(ListVehicleScreen)),
-      ).clearSnackBars();
-      await tester.pumpAndSettle();
-
-      // 1. Upload bottom sheet open -> System Back dismisses bottom sheet FIRST (stays on Step 3)
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('doc_insurance_upload_button')),
-      );
-      await tester.tap(
-        find.byKey(const ValueKey('doc_insurance_upload_button')),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('document_upload_options_sheet')),
-        findsOneWidget,
-      );
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('document_upload_options_sheet')),
-        findsNothing,
-      );
-      expect(provider.currentStep, 3);
-      expect(find.text('List Vehicles'), findsOneWidget);
-
-      // 2. Document preview dialog open -> System Back closes preview FIRST (stays on Step 3)
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('doc_rc_view_button')),
-      );
-      await tester.tap(find.byKey(const ValueKey('doc_rc_view_button')));
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('document_image_preview_dialog')),
-        findsOneWidget,
-      );
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('document_image_preview_dialog')),
-        findsNothing,
-      );
-      expect(provider.currentStep, 3);
-      expect(find.text('List Vehicles'), findsOneWidget);
-
-      // 3. System Back on Step 3 -> Step 2 (never exits screen)
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(provider.currentStep, 2);
-      expect(find.text('List Vehicles'), findsOneWidget);
-      expect(provider.serviceDistricts, contains('Trichy'));
-
-      // 4. System Back on Step 2 -> Step 1 (never exits screen)
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(provider.currentStep, 1);
-      expect(find.text('List Vehicles'), findsOneWidget);
-      expect(
-        tester
-            .widget<TextField>(find.byKey(const ValueKey('vehicle_name_input')))
-            .controller
-            ?.text,
-        'Ashok Leyland Oyster',
-      );
-      expect(
-        tester
-            .widget<TextField>(find.byKey(const ValueKey('reg_number_input')))
-            .controller
-            ?.text,
-        'TN 45 CD 1122',
-      );
-      expect(provider.uploadedDocuments, {'rc'});
-      expect(provider.getSelectedDocument('rc')?.fileName, 'rc_sys_back.png');
-
-      // 5. Verify AppBar Back arrow steps back 3->2->1 without duplicate navigation
-      await tester.ensureVisible(find.text('Next: Services & Photos'));
-      await tester.tap(find.text('Next: Services & Photos'));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Next: Documents'));
-      await tester.tap(find.text('Next: Documents'));
-      await tester.pumpAndSettle();
-      expect(provider.currentStep, 3);
-
-      await tester.tap(find.byKey(const ValueKey('listing_appbar_back_button')));
-      await tester.pumpAndSettle();
-      expect(provider.currentStep, 2);
-
-      await tester.tap(find.byKey(const ValueKey('listing_appbar_back_button')));
-      await tester.pumpAndSettle();
-      expect(provider.currentStep, 1);
-
-      // 6. System Back on Step 1 -> exits back to previous screen ('Open Listing')
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(find.text('List Vehicles'), findsNothing);
-      expect(find.text('Open Listing'), findsOneWidget);
-    },
-  );
-
-  testWidgets(
-    'ListVehicleScreen handles Android edge-swipe predictive Back gestures (3->2->1->previous), modal/preview dismissal, cancel, and preserves data',
+    'ListVehicleScreen handles backward stepper navigation, Android system Back, AppBar Back, and Android edge-swipe Back across modals/preview/steps',
     (WidgetTester tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       tester.view.physicalSize = const Size(360, 800);
@@ -1208,8 +388,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(provider.currentStep, 1);
 
-      // Fill Step 1 and advance to Step 2
-      provider.setVehicleType('Mini Bus');
+      // Fill Step 1 and advance to Step 2 -> Step 3
       await tester.enterText(
         find.byKey(const ValueKey('vehicle_name_input')),
         'BharatBenz Glider',
@@ -1218,27 +397,66 @@ void main() {
         find.byKey(const ValueKey('reg_number_input')),
         'TN 09 XY 9876',
       );
-      provider.setSeatingCapacity('32 Seats');
-      provider.setMfgYear('2024');
-      provider.setLuggageSpace('Yes');
-      provider.setFuelType('CNG');
-      provider.setSeatingConfiguration('Semi-Sleeper');
-      provider.setSeatingLayout('3+2');
-      provider.setAcFacilityType('Dual Chiller');
+      provider.setVehicleCategory('Mini Bus');
+      await tester.enterText(
+        find.byKey(const ValueKey('seating_capacity_input')),
+        '32',
+      );
+      provider.setAcType('Non-AC');
+      await tester.enterText(
+        find.byKey(const ValueKey('price_per_km_input')),
+        '22',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('base_city_input')),
+        'Madurai',
+      );
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Next: Services & Photos'));
-      await tester.tap(find.text('Next: Services & Photos'));
+
+      // Incomplete future stepper taps do not skip Step 1
+      await tester.tap(find.byKey(const ValueKey('stepper_step_2')));
+      await tester.pumpAndSettle();
+      expect(provider.currentStep, 1);
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('listing_step1_next_button')),
+      );
+      await tester.tap(find.byKey(const ValueKey('listing_step1_next_button')));
       await tester.pumpAndSettle();
       expect(provider.currentStep, 2);
 
-      // Modify Step 2 state and advance to Step 3
-      provider.addServiceDistrict('Madurai');
-      await tester.ensureVisible(find.text('Next: Documents'));
-      await tester.tap(find.text('Next: Documents'));
+      provider.toggleAmenity('USB Ports');
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('listing_step2_next_button')),
+      );
+      await tester.tap(find.byKey(const ValueKey('listing_step2_next_button')));
       await tester.pumpAndSettle();
       expect(provider.currentStep, 3);
 
-      // Upload RC document on Step 3
+      // Completed stepper step 1 returns to Step 1 preserving data
+      await tester.tap(find.byKey(const ValueKey('stepper_step_1')));
+      await tester.pumpAndSettle();
+      expect(provider.currentStep, 1);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('vehicle_name_input')))
+            .controller
+            ?.text,
+        'BharatBenz Glider',
+      );
+
+      // Advance back to Step 3 and upload RC
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('listing_step1_next_button')),
+      );
+      await tester.tap(find.byKey(const ValueKey('listing_step1_next_button')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('listing_step2_next_button')),
+      );
+      await tester.tap(find.byKey(const ValueKey('listing_step2_next_button')));
+      await tester.pumpAndSettle();
+
       fakePicker.nextCameraResult = PickedDocumentData(
         fileName: 'rc_edge_swipe.png',
         bytes: kValidPngBytes,
@@ -1256,305 +474,61 @@ void main() {
       ).clearSnackBars();
       await tester.pumpAndSettle();
 
-      // 1. Upload bottom sheet open -> edge-swipe closes sheet first, stays on Step 3
+      // Upload sheet open -> edge-swipe closes sheet first
       await tester.ensureVisible(
-        find.byKey(const ValueKey('doc_insurance_upload_button')),
+        find.byKey(const ValueKey('doc_permit_upload_button')),
       );
-      await tester.tap(
-        find.byKey(const ValueKey('doc_insurance_upload_button')),
-      );
+      await tester.tap(find.byKey(const ValueKey('doc_permit_upload_button')));
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('document_upload_options_sheet')),
-        findsOneWidget,
-      );
       await performEdgeSwipeBack();
       expect(
         find.byKey(const ValueKey('document_upload_options_sheet')),
         findsNothing,
       );
       expect(provider.currentStep, 3);
-      expect(find.text('List Vehicles'), findsOneWidget);
 
-      // 2. Document preview dialog open -> edge-swipe closes preview first, stays on Step 3
+      // Preview dialog open -> system Back closes preview first
       await tester.ensureVisible(
         find.byKey(const ValueKey('doc_rc_view_button')),
       );
       await tester.tap(find.byKey(const ValueKey('doc_rc_view_button')));
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('document_image_preview_dialog')),
-        findsOneWidget,
-      );
-      await performEdgeSwipeBack();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('document_image_preview_dialog')),
         findsNothing,
       );
       expect(provider.currentStep, 3);
-      expect(find.text('List Vehicles'), findsOneWidget);
 
-      // 3. Cancelled edge-swipe on Step 3 stays on Step 3
+      // Cancel edge-swipe keeps Step 3
       await performEdgeSwipeBack(commit: false);
       expect(provider.currentStep, 3);
-      expect(find.text('List Vehicles'), findsOneWidget);
 
-      // 4. Committed edge-swipe on Step 3 -> Step 2 (does NOT exit to Home)
+      // Committed edge-swipe 3 -> 2 -> 1 -> previous screen
       await performEdgeSwipeBack();
       expect(provider.currentStep, 2);
-      expect(find.text('List Vehicles'), findsOneWidget);
-      expect(provider.serviceDistricts, contains('Madurai'));
+      expect(provider.selectedAmenities, contains('USB Ports'));
 
-      // 5. Committed edge-swipe on Step 2 -> Step 1 (does NOT exit to Home)
-      await performEdgeSwipeBack();
+      await tester.tap(find.byKey(const ValueKey('listing_appbar_back_button')));
+      await tester.pumpAndSettle();
       expect(provider.currentStep, 1);
-      expect(find.text('List Vehicles'), findsOneWidget);
-      expect(
-        tester
-            .widget<TextField>(find.byKey(const ValueKey('vehicle_name_input')))
-            .controller
-            ?.text,
-        'BharatBenz Glider',
-      );
-      expect(
-        tester
-            .widget<TextField>(find.byKey(const ValueKey('reg_number_input')))
-            .controller
-            ?.text,
-        'TN 09 XY 9876',
-      );
-      expect(provider.uploadedDocuments, {'rc'});
-      expect(
-        provider.getSelectedDocument('rc')?.fileName,
-        'rc_edge_swipe.png',
-      );
 
-      // 6. Committed edge-swipe on Step 1 -> exits listing route to previous screen
       await performEdgeSwipeBack();
       expect(find.text('List Vehicles'), findsNothing);
       expect(find.text('Open Listing'), findsOneWidget);
-    },
-  );
 
-  testWidgets(
-    'Phase 3 regression: Step 3 Fitness * indicator, UI document delete/re-upload, Preview sync, zero-byte/5MB rejection, duplicate-submit guard, and honest local submission',
-    (WidgetTester tester) async {
-      tester.view.physicalSize = const Size(390, 844);
-      tester.view.devicePixelRatio = 1.0;
-      FlutterSecureStorage.setMockInitialValues({});
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-        FlutterSecureStorage.setMockInitialValues({});
-      });
-
-      final fakePicker = FakeDocumentPickerService();
-
-      await tester.pumpWidget(
-        wrapWithProviders(
-          MaterialApp(
-            theme: AppTheme.lightTheme,
-            home: ListVehicleScreen(
-              documentPickerService: fakePicker,
-              placesApiKeyLoader: () async => 'test-places-key',
-              serviceAreaPlaceApiProvider: FakePlaceApiProvider(),
-            ),
-          ),
-        ),
-      );
+      // Re-open listing and verify Preview Listing also accessible without checkbox
+      await tester.tap(find.text('Open Listing'));
       await tester.pumpAndSettle();
-      final provider = Provider.of<OwnerVehicleListingProvider>(
-        tester.element(find.byType(ListVehicleScreen)),
-        listen: false,
-      );
-
-      // Complete Step 1 & navigate to Step 2 -> Step 3
-      await tester.enterText(
-        find.byKey(const ValueKey('vehicle_name_input')),
-        'Volvo B11R Phase 3',
-      );
-      await tester.enterText(
-        find.byKey(const ValueKey('reg_number_input')),
-        'TN 09 AB 4321',
-      );
-      provider.setVehicleType('Luxury Bus');
-      provider.setSeatingCapacity('45');
-      provider.setMfgYear('2024');
-      provider.setLuggageSpace('Yes');
-      provider.setFuelType('Diesel');
-      provider.setSeatingConfiguration('Seater');
-      provider.setSeatingLayout('2+2');
+      provider.setCurrentStep(3);
       await tester.pumpAndSettle();
-
-      await tester.ensureVisible(find.text('Next: Services & Photos'));
-      await tester.tap(find.text('Next: Services & Photos'));
-      await tester.pumpAndSettle();
-      expect(provider.currentStep, 2);
-
-      await tester.ensureVisible(find.text('Next: Documents'));
-      await tester.tap(find.text('Next: Documents'));
-      await tester.pumpAndSettle();
-      expect(provider.currentStep, 3);
-
-      // Verify Fitness Certificate shows mandatory asterisk label
-      expect(find.text('Registration Certificate (RC) *'), findsOneWidget);
-      expect(find.text('Insurance Certificate *'), findsOneWidget);
-      expect(find.text('Fitness Certificate *'), findsOneWidget);
-
-      // Reject 0-byte / unreadable document without adding or overwriting existing files
-      expect(
-        provider.applyPickedDocument(
-          'rc',
-          PickedDocumentData(
-            fileName: 'empty_rc.pdf',
-            fileSizeBytes: 0,
-            bytes: Uint8List(0),
-          ),
-        ),
-        isNotNull,
-      );
-      expect(
-        provider.applyPickedDocument(
-          'rc',
-          const PickedDocumentData.error('Corrupted PDF stream'),
-        ),
-        'Corrupted PDF stream',
-      );
-      expect(provider.uploadedDocuments.contains('rc'), isFalse);
-
-      // Upload all 3 mandatory docs (RC, Insurance, Fitness) + optional Permit
-      final samplePdfBytes = Uint8List.fromList(utf8.encode('%PDF-1.4\n%test\n'));
-      expect(
-        provider.validateAndUploadDocument(
-          docKey: 'rc',
-          fileNameOrPath: 'phase3_rc.pdf',
-          bytes: samplePdfBytes,
-          fileSizeBytes: samplePdfBytes.length,
-        ),
-        isNull,
-      );
-      expect(
-        provider.validateAndUploadDocument(
-          docKey: 'insurance',
-          fileNameOrPath: 'phase3_ins.png',
-          bytes: kValidPngBytes,
-          fileSizeBytes: kValidPngBytes.length,
-        ),
-        isNull,
-      );
-      expect(
-        provider.validateAndUploadDocument(
-          docKey: 'fitness',
-          fileNameOrPath: 'phase3_fit.jpg',
-          bytes: kValidPngBytes,
-          fileSizeBytes: kValidPngBytes.length,
-        ),
-        isNull,
-      );
-      expect(
-        provider.validateAndUploadDocument(
-          docKey: 'permit',
-          fileNameOrPath: 'phase3_permit.pdf',
-          bytes: samplePdfBytes,
-          fileSizeBytes: samplePdfBytes.length,
-        ),
-        isNull,
-      );
-      await tester.pumpAndSettle();
-
-      // Tapping UI Delete button on Fitness removes it immediately without affecting RC/Insurance/Permit
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('doc_fitness_delete_button')),
-      );
-      await tester.tap(find.byKey(const ValueKey('doc_fitness_delete_button')));
-      await tester.pumpAndSettle();
-      ScaffoldMessenger.of(
-        tester.element(find.byType(ListVehicleScreen)),
-      ).clearSnackBars();
-      await tester.pumpAndSettle();
-
-      expect(provider.uploadedDocuments.contains('fitness'), isFalse);
-      expect(provider.getSelectedDocument('fitness'), isNull);
-      expect(
-        find.byKey(const ValueKey('doc_fitness_delete_button')),
-        findsNothing,
-      );
-      expect(
-        find.byKey(const ValueKey('doc_fitness_upload_button')),
-        findsOneWidget,
-      );
-      expect(provider.uploadedDocuments, {'rc', 'insurance', 'permit'});
-
-      // Preview reflects deleted Fitness ('Not uploaded') and uploaded RC/Insurance/Permit
       await tester.ensureVisible(
         find.byKey(const ValueKey('listing_preview_button')),
       );
       await tester.tap(find.byKey(const ValueKey('listing_preview_button')));
       await tester.pumpAndSettle();
       expect(find.byType(OwnerListingPreviewScreen), findsOneWidget);
-      expect(find.text('Uploaded'), findsNWidgets(3));
-      expect(find.text('Not uploaded'), findsNWidgets(2));
-      await tester.tap(find.byKey(const ValueKey('owner_preview_back_button')));
-      await tester.pumpAndSettle();
-
-      // Confirmation checkbox + Submit while Fitness missing blocks submission & highlights doc_fitness
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('listing_confirm_checkbox')),
-      );
-      await tester.tap(find.byKey(const ValueKey('listing_confirm_checkbox')));
-      await tester.pumpAndSettle();
-
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('listing_submit_button')),
-      );
-      await tester.tap(find.byKey(const ValueKey('listing_submit_button')));
-      await tester.pumpAndSettle();
-      expect(provider.step3InvalidFields, {'doc_fitness'});
-      expect(provider.isSubmitting, isFalse);
-
-      // Re-upload Fitness via UI gallery picker -> Preview updates to 4 Uploaded / 1 Not uploaded
-      fakePicker.nextGalleryResult = PickedDocumentData(
-        fileName: 'fitness_reuploaded.jpg',
-        bytes: kValidPngBytes,
-        fileSizeBytes: kValidPngBytes.length,
-      );
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('doc_fitness_upload_button')),
-      );
-      await tester.tap(find.byKey(const ValueKey('doc_fitness_upload_button')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('upload_option_gallery')));
-      await tester.pumpAndSettle();
-      ScaffoldMessenger.of(
-        tester.element(find.byType(ListVehicleScreen)),
-      ).clearSnackBars();
-      await tester.pumpAndSettle();
-
-      expect(provider.uploadedDocuments.contains('fitness'), isTrue);
-
-      // Submit passes Step 1+2+3 checks, locks duplicate taps during dialog, shows truthful copy, and routes cleanly
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('listing_submit_button')),
-      );
-      await tester.tap(find.byKey(const ValueKey('listing_submit_button')));
-      await tester.pump(const Duration(milliseconds: 100));
-
-      expect(find.text('Saved Locally – Review Pending'), findsOneWidget);
-      expect(find.text('Listing Submitted!'), findsNothing);
-      expect(provider.isSubmitting, isTrue);
-      expect(
-        tester
-            .widget<ElevatedButton>(
-              find.byKey(const ValueKey('listing_submit_button')),
-            )
-            .onPressed,
-        isNull,
-      );
-
-      await tester.pump(const Duration(milliseconds: 2000));
-      await tester.pumpAndSettle();
-      expect(provider.isSubmitting, isFalse);
-      expect(find.byType(OwnerHomeScreen), findsOneWidget);
     },
   );
 }

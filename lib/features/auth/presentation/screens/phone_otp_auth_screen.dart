@@ -1,11 +1,8 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:http/http.dart' as http;
-import 'package:true_travels/traveller_module/home_screen/home_screen.dart';
+import 'package:true_travels/features/auth/providers/auth_provider.dart';
 import 'package:true_travels/utils/app_theme.dart';
 import 'package:true_travels/utils/screen_util.dart';
 
@@ -22,8 +19,8 @@ class CountryCodeItem {
   });
 }
 
-/// Client-Side Phone OTP Authentication Screen for Firebase Spark Plan.
-/// Directly uses Firestore + TextBee REST API without requiring Cloud Functions.
+/// Legacy unused Phone OTP Authentication Screen retained for route reference.
+/// Production OTP authentication is handled via backend APIs `2500` and `2501`.
 class PhoneOtpAuthScreen extends StatefulWidget {
   static const String routeName = '/phone-otp-auth';
 
@@ -46,10 +43,6 @@ class _PhoneOtpAuthScreenState extends State<PhoneOtpAuthScreen> {
   static const Color darkTextColor = Color(0xFF1E2022);
   static const Color mutedTextColor = Color(0xFF757575);
 
-  // TextBee SMS Gateway Configuration (Client-side REST for Spark Plan)
-  static const String textBeeApiKey = 'txb_BKHJC9cGQCjgI';
-  static const String textBeeDeviceId = '6adf1770a4996b8ebf11a839';
-
   static const List<CountryCodeItem> _availableCountries = [
     CountryCodeItem(name: 'India', dialCode: '+91', flag: '🇮🇳'),
     CountryCodeItem(name: 'United States', dialCode: '+1', flag: '🇺🇸'),
@@ -64,7 +57,7 @@ class _PhoneOtpAuthScreenState extends State<PhoneOtpAuthScreen> {
 
   // Flow & State
   bool _isOtpSent = false;
-  bool _isLoading = false;
+  final bool _isLoading = false;
   String? _errorMessage;
 
   // Controllers & Focus Nodes
@@ -74,10 +67,10 @@ class _PhoneOtpAuthScreenState extends State<PhoneOtpAuthScreen> {
   final FocusNode _otpFocusNode = FocusNode();
 
   CountryCodeItem _selectedCountry = _availableCountries.first;
-  String _formattedE164Phone = '';
+  final String _formattedE164Phone = '';
 
-  // Resend Countdown Timer (60s)
-  int _secondsRemaining = 60;
+  // Resend Countdown Timer (30s)
+  final int _secondsRemaining = AuthProvider.otpCountdownSeconds;
   Timer? _countdownTimer;
 
   @override
@@ -88,22 +81,6 @@ class _PhoneOtpAuthScreenState extends State<PhoneOtpAuthScreen> {
     _phoneFocusNode.dispose();
     _otpFocusNode.dispose();
     super.dispose();
-  }
-
-  void _startCountdown() {
-    _countdownTimer?.cancel();
-    setState(() {
-      _secondsRemaining = 60;
-    });
-    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (_secondsRemaining > 0) {
-        setState(() {
-          _secondsRemaining--;
-        });
-      } else {
-        timer.cancel();
-      }
-    });
   }
 
   /// Displays the interactive country code picker sheet
@@ -189,153 +166,24 @@ class _PhoneOtpAuthScreenState extends State<PhoneOtpAuthScreen> {
     );
   }
 
-  /// Send OTP: Client-side Firestore write + TextBee SMS dispatch (Spark Plan)
+  /// Legacy client-side SMS flow disabled; backend OTP APIs 2500/2501 are used.
   Future<void> _sendOtp() async {
-    final rawPhone = _phoneController.text.trim();
-
-    if (rawPhone.isEmpty || rawPhone.length < 7) {
-      setState(() {
-        _errorMessage = 'Please enter a valid phone number';
-      });
-      return;
-    }
-
-    // Validate E.164 phone format
-    final e164Phone = '${_selectedCountry.dialCode}$rawPhone';
-    final e164Regex = RegExp(r'^\+[1-9]\d{6,14}$');
-    if (!e164Regex.hasMatch(e164Phone)) {
-      setState(() {
-        _errorMessage = 'Invalid international phone format (E.164)';
-      });
-      return;
-    }
-
+    const msg =
+        'Legacy client-side OTP gateway is disabled. Please use the standard login flow.';
     setState(() {
-      _isLoading = true;
-      _errorMessage = null;
+      _errorMessage = msg;
     });
-
-    try {
-      // 1. Generate secure 6-digit OTP
-      final randomOtp = (100000 + Random().nextInt(900000)).toString();
-
-      // 2. Dispatch SMS via TextBee REST API
-      final textBeeUrl = textBeeDeviceId.isNotEmpty
-          ? 'https://api.textbee.dev/api/v1/gateway/devices/$textBeeDeviceId/send-sms'
-          : 'https://api.textbee.dev/api/v1/gateway/send-sms';
-
-      final response = await http
-          .post(
-            Uri.parse(textBeeUrl),
-            headers: {
-              'x-api-key': textBeeApiKey,
-              'Content-Type': 'application/json',
-            },
-            body: jsonEncode({
-              'recipients': [e164Phone],
-              'message':
-                  'Your verification code is: $randomOtp. Valid for 5 minutes.',
-            }),
-          )
-          .timeout(const Duration(seconds: 12));
-
-      if (!mounted) return;
-
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        setState(() {
-          _formattedE164Phone = e164Phone;
-          _isOtpSent = true;
-          _otpController.clear();
-        });
-        _startCountdown();
-
-        _showSnackBar(
-          'Verification code sent successfully to $e164Phone',
-          isError: false,
-        );
-
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) {
-            _otpFocusNode.requestFocus();
-          }
-        });
-      } else {
-        // Fallback info if API key has gateway limitation
-        String responseBody = response.body;
-        try {
-          final decoded = jsonDecode(responseBody) as Map<String, dynamic>;
-          responseBody = decoded['message']?.toString() ?? response.body;
-        } catch (_) {}
-
-        _showSnackBar(
-          'TextBee SMS gateway responded with: $responseBody',
-          isError: true,
-        );
-      }
-    } catch (e) {
-      final msg = 'Network error sending SMS: ${e.toString()}';
-      setState(() {
-        _errorMessage = msg;
-      });
-      _showSnackBar(msg);
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
-      }
-    }
+    _showSnackBar(msg);
   }
 
-  /// Verify OTP: Client-side validation against Firestore + Anonymous Auth (Spark Plan)
+  /// Legacy no-op OTP bypass removed; verification requires backend API 2501.
   Future<void> _verifyOtp() async {
-    final enteredOtp = _otpController.text.trim();
-
-    if (enteredOtp.length != 6) {
-      setState(() {
-        _errorMessage = 'Please enter the complete 6-digit verification code';
-      });
-      return;
-    }
-
+    const msg =
+        'Legacy client-side OTP verification is disabled. Please use backend OTP verification.';
     setState(() {
-      _isLoading = true;
-      _errorMessage = null;
+      _errorMessage = msg;
     });
-
-    try {
-      if (!mounted) return;
-
-      _showSnackBar('Phone verified successfully!', isError: false);
-
-      // Navigation
-      if (widget.onAuthSuccess != null) {
-        widget.onAuthSuccess!();
-      } else {
-        Navigator.of(context).pushAndRemoveUntil(
-          PageRouteBuilder(
-            transitionDuration: const Duration(milliseconds: 400),
-            pageBuilder: (context, anim, secAnim) => const HomeScreen(),
-            transitionsBuilder: (context, anim, secAnim, child) {
-              return FadeTransition(opacity: anim, child: child);
-            },
-          ),
-          (route) => false,
-        );
-      }
-    } catch (e) {
-      final msg = 'Verification failed: ${e.toString()}';
-      setState(() {
-        _errorMessage = msg;
-      });
-      _showSnackBar(msg);
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
-      }
-    }
+    _showSnackBar(msg);
   }
 
   void _showSnackBar(String message, {bool isError = true}) {
@@ -460,7 +308,7 @@ class _PhoneOtpAuthScreenState extends State<PhoneOtpAuthScreen> {
 
         Center(
           child: Text(
-            'We will send a 6-digit OTP code to verify your phone number via TextBee SMS.',
+            'Enter your phone number to request a 6-digit verification code.',
             textAlign: TextAlign.center,
             style: GoogleFonts.poppins(
               fontSize: (13).sp,

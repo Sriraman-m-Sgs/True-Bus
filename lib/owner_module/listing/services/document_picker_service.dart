@@ -97,7 +97,7 @@ class DefaultDocumentPickerService implements DocumentPickerService {
       );
     } catch (_) {
       return const PickedDocumentData.error(
-        'Unable to read selected image. Please choose a valid PDF, JPG, or PNG file.',
+        'Unable to read selected image. Please choose a valid JPG, JPEG, PNG, WEBP, or PDF file.',
       );
     }
   }
@@ -158,7 +158,7 @@ class DefaultDocumentPickerService implements DocumentPickerService {
       );
     } catch (_) {
       return const PickedDocumentData.error(
-        'Unable to read selected file. Please choose a valid PDF, JPG, or PNG file.',
+        'Unable to read selected file. Please choose a valid JPG, JPEG, PNG, WEBP, or PDF file.',
       );
     }
   }

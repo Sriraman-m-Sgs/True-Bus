@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:true_travels/features/common/validation/form_validation_helper.dart';
+import 'package:true_travels/owner_module/listing/config/owner_listing_dropdown_config.dart';
 import 'package:true_travels/traveller_module/features/booking/presentation/contact_details_screen.dart';
+import 'package:true_travels/traveller_module/features/booking/presentation/widgets/booking_flow_chrome.dart';
 import 'package:true_travels/traveller_module/features/booking/providers/booking_provider.dart';
 import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
 import 'package:true_travels/utils/app_theme.dart';
@@ -31,18 +33,17 @@ class BookingScreen extends StatefulWidget {
 }
 
 class _BookingScreenState extends State<BookingScreen> {
-  // Brand Colors matching screenshot
-  static const Color cyanBrand = Color(0xFF00BDD6);
-  static const Color cyanBrandDark = Color(0xFF0097A7);
-  static const Color darkTextColor = Color(0xFF1E2022);
-  static const Color subTextColor = Color(0xFF8C98A4);
-  static const Color cardBorderColor = Color(0xFFF1F5F9);
-  static const Color greenVerified = Color(0xFF10B981);
+  // Brand Colors aligned with website booking experience
+  static const Color cyanBrand = BookingWebsiteTheme.darkTeal;
+  static const Color cyanBrandDark = BookingWebsiteTheme.tealAccent;
+  static const Color darkTextColor = BookingWebsiteTheme.darkTeal;
+  static const Color subTextColor = BookingWebsiteTheme.mutedText;
 
   // Form Controllers
   final TextEditingController _pickupController = TextEditingController();
   final TextEditingController _destinationController = TextEditingController();
   final TextEditingController _passengersController = TextEditingController();
+  final TextEditingController _approxKmController = TextEditingController();
   final TextEditingController _requirementsController = TextEditingController();
 
   final List<String> _tripPurposes = [
@@ -57,17 +58,34 @@ class _BookingScreenState extends State<BookingScreen> {
   @override
   void initState() {
     super.initState();
+    final initialProvider = context.read<BookingProvider>();
+    if (initialProvider.pickupLocation.isNotEmpty) {
+      _pickupController.text = initialProvider.pickupLocation;
+    }
+    if (initialProvider.destinationLocation.isNotEmpty) {
+      _destinationController.text = initialProvider.destinationLocation;
+    }
+    if (initialProvider.passengerCount.isNotEmpty) {
+      _passengersController.text = initialProvider.passengerCount;
+    }
+    if (initialProvider.approxKm.isNotEmpty) {
+      _approxKmController.text = initialProvider.approxKm;
+    }
+    if (initialProvider.specialRequirements.isNotEmpty) {
+      _requirementsController.text = initialProvider.specialRequirements;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final bookingProvider = context.read<BookingProvider>();
       bookingProvider.clearTripValidation();
       bookingProvider.setVehicleDetails(
-            vehicleId: widget.vehicleId,
-            vehicle: widget.vehicle,
-            title: widget.vehicleTitle,
-            image: widget.vehicleImage,
-            specs: widget.vehicleSpecs,
-          );
+        vehicleId: widget.vehicleId ?? bookingProvider.vehicleId,
+        vehicle: widget.vehicle ?? bookingProvider.vehicle,
+        title: widget.vehicleTitle ?? bookingProvider.vehicleTitle,
+        image: widget.vehicleImage ?? bookingProvider.vehicleImage,
+        specs: widget.vehicleSpecs ?? bookingProvider.vehicleSpecs,
+      );
+      bookingProvider.ensureDropdownOptionsLoaded();
     });
   }
 
@@ -76,24 +94,36 @@ class _BookingScreenState extends State<BookingScreen> {
     _pickupController.dispose();
     _destinationController.dispose();
     _passengersController.dispose();
+    _approxKmController.dispose();
     _requirementsController.dispose();
     super.dispose();
   }
 
   Future<void> _selectDate({required bool isDeparture}) async {
     final bookingProvider = context.read<BookingProvider>();
-    final DateTime initial = isDeparture
-        ? (bookingProvider.departureDate ??
-            DateTime.now().add(const Duration(days: 1)))
+    final DateTime today = BookingProvider.todayDateOnly;
+    final DateTime? depart = bookingProvider.departureDate;
+    final DateTime minDate = isDeparture
+        ? today
+        : ((depart != null && !BookingProvider.isPastDate(depart))
+            ? DateTime(depart.year, depart.month, depart.day)
+            : today);
+    final DateTime rawInitial = isDeparture
+        ? (depart ?? today.add(const Duration(days: 1)))
         : (bookingProvider.returnDate ??
-            bookingProvider.departureDate?.add(const Duration(days: 2)) ??
-            DateTime.now().add(const Duration(days: 3)));
+            depart?.add(const Duration(days: 2)) ??
+            minDate.add(const Duration(days: 2)));
+    final DateTime lastDate = today.add(const Duration(days: 365));
+    final DateTime clampedInitial =
+        BookingProvider.clampSelectableDate(rawInitial, minDate);
+    final DateTime initial =
+        clampedInitial.isAfter(lastDate) ? lastDate : clampedInitial;
 
     final DateTime? picked = await showDatePicker(
       context: context,
       initialDate: initial,
-      firstDate: DateTime.now(),
-      lastDate: DateTime.now().add(const Duration(days: 365)),
+      firstDate: minDate,
+      lastDate: lastDate,
       builder: (context, child) {
         return Theme(
           data: ThemeData.light().copyWith(
@@ -141,12 +171,52 @@ class _BookingScreenState extends State<BookingScreen> {
     );
 
     if (picked != null && mounted) {
+      final departDate = bookingProvider.departureDate;
+      if (departDate != null &&
+          BookingProvider.isPastTimeForDate(departDate, picked)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isEndTime
+                  ? 'End time cannot be in the past for today.'
+                  : 'Pickup time cannot be in the past for today.',
+              style: GoogleFonts.poppins(fontWeight: FontWeight.w500),
+            ),
+            backgroundColor: FormValidationHelper.errorBorderColor,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
       if (isEndTime) {
+        final pickup = bookingProvider.pickupTime;
+        if (pickup != null &&
+            (picked.hour * 60 + picked.minute) <=
+                (pickup.hour * 60 + pickup.minute)) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'End time must be later than start time.',
+                style: GoogleFonts.poppins(fontWeight: FontWeight.w500),
+              ),
+              backgroundColor: FormValidationHelper.errorBorderColor,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+          return;
+        }
         bookingProvider.setEndTime(picked);
       } else {
         bookingProvider.setPickupTime(picked);
       }
     }
+  }
+
+  String _seatCapacityHelperText(BuildContext context) {
+    final int? capacity = widget.vehicle?.seatingCapacity ??
+        context.read<BookingProvider>().vehicle?.seatingCapacity;
+    if (capacity == null || capacity <= 0) return '';
+    return 'This bus accommodates up to $capacity passengers.';
   }
 
   String _formatDate(DateTime? date) {
@@ -162,7 +232,16 @@ class _BookingScreenState extends State<BookingScreen> {
     return '$hour:$minute $period';
   }
 
+  List<String> get _resolvedTripPurposes {
+    final remote = OwnerListingDropdownConfig.tripPurposeEntries;
+    if (remote.isNotEmpty) {
+      return remote.map((e) => e.label).toList(growable: false);
+    }
+    return _tripPurposes;
+  }
+
   void _showPurposePicker() {
+    final purposes = _resolvedTripPurposes;
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Theme.of(context).colorScheme.surface,
@@ -197,7 +276,7 @@ class _BookingScreenState extends State<BookingScreen> {
                   ),
                 ),
                 SizedBox(height: (10).h),
-                ..._tripPurposes.map((purpose) {
+                ...purposes.map((purpose) {
                   final selectedPurpose =
                       context.read<BookingProvider>().selectedTripPurpose;
                   final isSelected = selectedPurpose == purpose;
@@ -212,7 +291,10 @@ class _BookingScreenState extends State<BookingScreen> {
                       ),
                     ),
                     trailing: isSelected
-                        ? const Icon(Icons.check_circle_rounded, color: cyanBrand)
+                        ? const Icon(
+                            Icons.check_circle_rounded,
+                            color: BookingWebsiteTheme.darkTeal,
+                          )
                         : null,
                     onTap: () {
                       context.read<BookingProvider>().setTripPurpose(purpose);
@@ -239,6 +321,7 @@ class _BookingScreenState extends State<BookingScreen> {
       pickupLocation: _pickupController.text,
       destinationLocation: _destinationController.text,
       passengerCount: _passengersController.text,
+      approxKm: _approxKmController.text,
       specialRequirements: _requirementsController.text,
     );
     if (!isValid) {
@@ -282,22 +365,27 @@ class _BookingScreenState extends State<BookingScreen> {
   Widget build(BuildContext context) {
     ScreenUtil.init(context);
 
-    final String vehicleName = widget.vehicleTitle ?? 'Luxury Tourist Bus';
-    final String vehicleImg =
-        widget.vehicleImage ?? 'Assets/traveller_module/home_assets/bus_example_image_1.png';
-    final String vehicleInfo =
-        widget.vehicleSpecs ?? '49 Seater · 2 + 2 Pushback';
+    final bookingProvider = context.watch<BookingProvider>();
+    final String vehicleName = widget.vehicleTitle ??
+        bookingProvider.vehicleTitle ??
+        'Luxury Tourist Bus';
+    final String vehicleImg = widget.vehicleImage ??
+        bookingProvider.vehicleImage ??
+        'Assets/traveller_module/home_assets/bus_example_image_1.png';
+    final String vehicleInfo = widget.vehicleSpecs ??
+        bookingProvider.vehicleSpecs ??
+        '49 Seater · 2 + 2 Pushback';
 
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      backgroundColor: BookingWebsiteTheme.scaffoldBg(context),
       body: SafeArea(
         child: Column(
           children: [
             // Top App Bar: Back Arrow + "Booking"
             _buildTopAppBar(),
 
-            // Top Progress Bar matching screenshot (~45% cyan fill)
-            _buildProgressBar(),
+            // 3-Step Website Progress Indicator
+            const BookingThreeStepHeader(activeStep: 1),
 
             // Scrollable Content
             Expanded(
@@ -310,43 +398,44 @@ class _BookingScreenState extends State<BookingScreen> {
                     physics: const BouncingScrollPhysics(),
                     padding: EdgeInsets.symmetric(
                       horizontal: (16).w,
-                      vertical: (12).h,
+                      vertical: (10).h,
                     ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Card 1: "Plan your group trip"
-                    _buildPlanTripCard(
-                      vehicleTitle: vehicleName,
-                      vehicleImage: vehicleImg,
-                      vehicleSpecs: vehicleInfo,
-                    ),
-
-                    SizedBox(height: (16).h),
-
-                    // Card 2: "Trip details"
-                    _buildTripDetailsCard(),
-
-                    if (context.watch<BookingProvider>().tripErrorMessage !=
-                        null) ...[
-                      SizedBox(height: (8).h),
-                      Padding(
-                        padding: EdgeInsets.symmetric(horizontal: (4).w),
-                        child: Text(
-                          context.watch<BookingProvider>().tripErrorMessage!,
-                          style: GoogleFonts.poppins(
-                            fontSize: (11.5).sp,
-                            color: FormValidationHelper.errorBorderColor,
-                            fontWeight: FontWeight.w500,
-                          ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Card 1: Vehicle & Estimated Fare Summary Card
+                        BookingVehicleSummaryCard(
+                          vehicleTitle: vehicleName,
+                          vehicleImage: vehicleImg,
+                          vehicleSpecs: vehicleInfo,
+                          vehicle: widget.vehicle ?? bookingProvider.vehicle,
+                          approxKm: bookingProvider.approxKm,
                         ),
-                      ),
-                    ],
 
-                    SizedBox(height: (16).h),
-                  ],
-                ),
-              ),
+                        SizedBox(height: (14).h),
+
+                        // Card 2: "Trip details"
+                        _buildTripDetailsCard(),
+
+                        if (bookingProvider.tripErrorMessage != null) ...[
+                          SizedBox(height: (8).h),
+                          Padding(
+                            padding: EdgeInsets.symmetric(horizontal: (4).w),
+                            child: Text(
+                              bookingProvider.tripErrorMessage!,
+                              style: GoogleFonts.poppins(
+                                fontSize: (11.5).sp,
+                                color: FormValidationHelper.errorBorderColor,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
+
+                        SizedBox(height: (16).h),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -398,235 +487,12 @@ class _BookingScreenState extends State<BookingScreen> {
     );
   }
 
-  /// Horizontal Step Progress Bar directly under the app bar
-  Widget _buildProgressBar() {
-    return Container(
-      width: double.infinity,
-      height: (7).h,
-      margin: EdgeInsets.symmetric(horizontal: (16).w),
-      decoration: BoxDecoration(
-        color: const Color(0xFFE2E8F0),
-        borderRadius: BorderRadius.circular((4).r),
-      ),
-      child: FractionallySizedBox(
-        alignment: Alignment.centerLeft,
-        widthFactor: 0.46, // ~46% progress matching screenshot
-        child: Container(
-          decoration: BoxDecoration(
-            color: cyanBrand,
-            borderRadius: BorderRadius.circular((4).r),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Card 1: Plan your group trip + Vehicle summary + Operator banner
-  Widget _buildPlanTripCard({
-    required String vehicleTitle,
-    required String vehicleImage,
-    required String vehicleSpecs,
-  }) {
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.all((14).w),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular((16).r),
-        border: Border.all(color: cardBorderColor),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: (8).r,
-            offset: Offset(0, (2).h),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Plan your group trip',
-            style: GoogleFonts.poppins(
-              fontSize: (16).sp,
-              fontWeight: FontWeight.w700,
-              color: darkTextColor,
-            ),
-          ),
-          SizedBox(height: (4).h),
-          Text(
-            'Share your trip details to get a customized quote directly from ABC Travels.',
-            style: GoogleFonts.poppins(
-              fontSize: (11.5).sp,
-              fontWeight: FontWeight.w400,
-              color: const Color(0xFF64748B),
-              height: 1.35,
-            ),
-          ),
-          SizedBox(height: (12).h),
-
-          // Vehicle Summary Row (Bus Image + Title + Specs + Verified Pill)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular((10).r),
-                child: SizedBox(
-                  width: (76).w,
-                  height: (56).h,
-                  child: Image.asset(
-                    vehicleImage,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, error, stackTrace) => Container(
-                      color: const Color(0xFFF1F5F9),
-                      child: const Center(
-                        child: Icon(
-                          Icons.directions_bus_rounded,
-                          color: cyanBrand,
-                          size: 30,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              SizedBox(width: (12).w),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      vehicleTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.poppins(
-                        fontSize: (13.5).sp,
-                        fontWeight: FontWeight.w700,
-                        color: darkTextColor,
-                      ),
-                    ),
-                    SizedBox(height: (2).h),
-                    Text(
-                      vehicleSpecs,
-                      style: GoogleFonts.poppins(
-                        fontSize: (11).sp,
-                        fontWeight: FontWeight.w400,
-                        color: const Color(0xFF64748B),
-                      ),
-                    ),
-                    SizedBox(height: (4).h),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Image.asset(
-                          'Assets/traveller_module/images/startick_icon_1.png',
-                          width: (13).w,
-                          height: (13).w,
-                          fit: BoxFit.contain,
-                          errorBuilder: (_, error, stackTrace) => Icon(
-                            Icons.check_circle_rounded,
-                            size: (13).sp,
-                            color: greenVerified,
-                          ),
-                        ),
-                        SizedBox(width: (4).w),
-                        Flexible(
-                          child: Text(
-                            'Verified Owner',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.poppins(
-                              fontSize: (10.5).sp,
-                              fontWeight: FontWeight.w600,
-                              color: greenVerified,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-
-          SizedBox(height: (12).h),
-
-          // Operator Banner (ABC Travels, Chennai · Confirms booking within 15 mins)
-          Container(
-            width: double.infinity,
-            padding: EdgeInsets.symmetric(horizontal: (12).w, vertical: (9).h),
-            decoration: BoxDecoration(
-              color: const Color(0xFFD7ECEE),
-              borderRadius: BorderRadius.circular((10).r),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'ABC Travels · Chennai, Tamil Nadu',
-                  style: GoogleFonts.poppins(
-                    fontSize: (11.5).sp,
-                    fontWeight: FontWeight.w600,
-                    color: darkTextColor,
-                  ),
-                ),
-                SizedBox(height: (3).h),
-                Row(
-                  children: [
-                    Icon(
-                      Icons.access_time_rounded,
-                      size: (13).sp,
-                      color: cyanBrand,
-                    ),
-                    SizedBox(width: (4).w),
-                    Expanded(
-                      child: Text.rich(
-                        TextSpan(
-                          text: 'Usually confirms booking within ',
-                          style: GoogleFonts.poppins(
-                            fontSize: (10.5).sp,
-                            color: const Color(0xFF475569),
-                          ),
-                          children: [
-                            TextSpan(
-                              text: '15 mins',
-                              style: GoogleFonts.poppins(
-                                fontWeight: FontWeight.w700,
-                                color: const Color(0xFF007A87),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// Card 2: Trip Details Form matching screenshot
+  /// Card 2: Trip Details Form matching website Step 1 design
   Widget _buildTripDetailsCard() {
     return Container(
       width: double.infinity,
-      padding: EdgeInsets.all((14).w),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular((16).r),
-        border: Border.all(color: cardBorderColor),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: (8).r,
-            offset: Offset(0, (2).h),
-          ),
-        ],
-      ),
+      padding: EdgeInsets.all((16).w),
+      decoration: BookingWebsiteTheme.cardDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -638,31 +504,34 @@ class _BookingScreenState extends State<BookingScreen> {
                 width: (18).w,
                 height: (18).w,
                 fit: BoxFit.contain,
-                color: cyanBrand,
+                color: BookingWebsiteTheme.darkTeal,
                 errorBuilder: (_, error, stackTrace) => const Icon(
                   Icons.route_outlined,
                   size: 18,
-                  color: cyanBrand,
+                  color: BookingWebsiteTheme.darkTeal,
                 ),
               ),
               SizedBox(width: (8).w),
-              Text(
-                'Trip details',
-                style: GoogleFonts.poppins(
-                  fontSize: (15.5).sp,
-                  fontWeight: FontWeight.w700,
-                  color: darkTextColor,
+              Expanded(
+                child: Text(
+                  'Trip details',
+                  style: GoogleFonts.poppins(
+                    fontSize: (16.5).sp,
+                    fontWeight: FontWeight.w700,
+                    color: darkTextColor,
+                  ),
                 ),
               ),
             ],
           ),
-          SizedBox(height: (2).h),
+          SizedBox(height: (3).h),
           Text(
-            'Fields marked * are required.',
+            'Tell us where and when you want to travel. You pay 20% advance only after owner approval.',
             style: GoogleFonts.poppins(
-              fontSize: (10.5).sp,
+              fontSize: (11).sp,
               fontWeight: FontWeight.w400,
-              color: const Color(0xFF94A3B8),
+              color: subTextColor,
+              height: 1.35,
             ),
           ),
 
@@ -694,6 +563,55 @@ class _BookingScreenState extends State<BookingScreen> {
 
           SizedBox(height: (14).h),
 
+          // 5. Estimated Distance (km) for API 2519 backend fare calculation
+          _buildFieldLabel('Estimated distance (km)', isRequired: true),
+          SizedBox(height: (6).h),
+          Container(
+            key: const ValueKey('booking_approx_km_container'),
+            height: (44).h,
+            padding: EdgeInsets.symmetric(horizontal: (10).w),
+            decoration: BoxDecoration(
+              color: BookingWebsiteTheme.inputFill,
+              borderRadius: BorderRadius.circular((12).r),
+              border: FormValidationHelper.containerBorder(hasError: false),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.speed_outlined,
+                  size: (16).sp,
+                  color: cyanBrand,
+                ),
+                SizedBox(width: (6).w),
+                Expanded(
+                  child: TextField(
+                    key: const ValueKey('booking_approx_km_input'),
+                    controller: _approxKmController,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    onChanged: (value) =>
+                        context.read<BookingProvider>().setApproxKm(value),
+                    style: GoogleFonts.poppins(
+                      fontSize: (12.5).sp,
+                      fontWeight: FontWeight.w600,
+                      color: darkTextColor,
+                    ),
+                    decoration: AppTheme.borderlessDecoration(
+                      hintText: 'e.g. 250',
+                      hintStyle: GoogleFonts.poppins(
+                        fontSize: (12).sp,
+                        color: subTextColor,
+                      ),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          SizedBox(height: (14).h),
+
           // 6. Trip purpose (optional)
           _buildFieldLabel('Trip purpose (optional)', isRequired: false),
           SizedBox(height: (6).h),
@@ -704,6 +622,7 @@ class _BookingScreenState extends State<BookingScreen> {
               height: (44).h,
               padding: EdgeInsets.symmetric(horizontal: (12).w),
               decoration: BoxDecoration(
+                color: BookingWebsiteTheme.inputFill,
                 borderRadius: BorderRadius.circular((12).r),
                 border: Border.all(color: const Color(0xFFE2E8F0)),
               ),
@@ -802,59 +721,198 @@ class _BookingScreenState extends State<BookingScreen> {
     );
   }
 
-  /// Trip type segmented control matching Figma design
+  static const List<String> _offlineFallbackTripTypes = [
+    'Round trip',
+    'One way',
+    'Local trip',
+  ];
+
+  /// Trip type segmented / responsive selector backed by API `2508` list `905`.
   Widget _buildTripTypeSelector() {
-    return Container(
-      height: (40).h,
-      padding: EdgeInsets.all((3).w),
-      decoration: BoxDecoration(
-        color: const Color(0xFFEEFAF8),
-        borderRadius: BorderRadius.circular((10).r),
-      ),
-      child: Row(
-        children: [
-          _buildTripTypePill('Round trip'),
-          _buildTripTypePill('One way'),
-          _buildTripTypePill('Local trip'),
+    final bookingProvider = context.watch<BookingProvider>();
+    final remoteEntries = OwnerListingDropdownConfig.tripTypeEntries;
+    final List<String> options = remoteEntries.isNotEmpty
+        ? remoteEntries.map((e) => e.label).toList(growable: false)
+        : _offlineFallbackTripTypes;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (bookingProvider.isDropdownLoading && remoteEntries.isEmpty) ...[
+          Container(
+            key: const ValueKey('booking_trip_type_loading'),
+            margin: EdgeInsets.only(bottom: (6).h),
+            padding: EdgeInsets.symmetric(horizontal: (10).w, vertical: (6).h),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF0FDFA),
+              borderRadius: BorderRadius.circular((8).r),
+              border: Border.all(color: const Color(0xFF99F6E4)),
+            ),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: (12).w,
+                  height: (12).w,
+                  child: const CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: BookingWebsiteTheme.darkTeal,
+                  ),
+                ),
+                SizedBox(width: (8).w),
+                Expanded(
+                  child: Text(
+                    'Loading trip types from server...',
+                    style: GoogleFonts.poppins(
+                      fontSize: (10.5).sp,
+                      color: darkTextColor,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ] else if (bookingProvider.dropdownError != null &&
+            remoteEntries.isEmpty) ...[
+          Container(
+            key: const ValueKey('booking_trip_type_error_banner'),
+            margin: EdgeInsets.only(bottom: (6).h),
+            padding: EdgeInsets.symmetric(horizontal: (10).w, vertical: (6).h),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFEF2F2),
+              borderRadius: BorderRadius.circular((8).r),
+              border: Border.all(color: const Color(0xFFFECACA)),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.warning_amber_rounded,
+                  size: (14).sp,
+                  color: const Color(0xFFDC2626),
+                ),
+                SizedBox(width: (6).w),
+                Expanded(
+                  child: Text(
+                    'Trip options unavailable offline. Retry before submitting.',
+                    style: GoogleFonts.poppins(
+                      fontSize: (10).sp,
+                      color: const Color(0xFF991B1B),
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  key: const ValueKey('booking_trip_type_retry_button'),
+                  style: TextButton.styleFrom(
+                    padding: EdgeInsets.symmetric(horizontal: (8).w),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: () => bookingProvider.ensureDropdownOptionsLoaded(
+                    forceRefresh: true,
+                  ),
+                  child: Text(
+                    'Retry',
+                    style: GoogleFonts.poppins(
+                      fontSize: (10.5).sp,
+                      fontWeight: FontWeight.w700,
+                      color: const Color(0xFF007A87),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
-      ),
+        if (options.length <= 3)
+          Container(
+            height: (40).h,
+            padding: EdgeInsets.all((3).w),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEEFAF8),
+              borderRadius: BorderRadius.circular((10).r),
+            ),
+            child: Row(
+              children: options
+                  .map((label) => Expanded(child: _buildTripTypePill(label)))
+                  .toList(growable: false),
+            ),
+          )
+        else
+          Container(
+            width: double.infinity,
+            padding: EdgeInsets.all((4).w),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEEFAF8),
+              borderRadius: BorderRadius.circular((10).r),
+            ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final double itemWidth =
+                    ((constraints.maxWidth - (6).w) / 2).clamp(110.0, 260.0);
+                return Wrap(
+                  spacing: (6).w,
+                  runSpacing: (6).h,
+                  children: options
+                      .map(
+                        (label) => SizedBox(
+                          width: itemWidth,
+                          height: (36).h,
+                          child: _buildTripTypePill(label),
+                        ),
+                      )
+                      .toList(growable: false),
+                );
+              },
+            ),
+          ),
+      ],
     );
   }
 
   Widget _buildTripTypePill(String title) {
-    final bool isSelected = context.watch<BookingProvider>().tripType == title;
+    final bool isSelected = BookingProvider.isTripTypeSelected(
+      context.watch<BookingProvider>().tripType,
+      title,
+    );
 
-    return Expanded(
-      child: GestureDetector(
-        onTap: () => context.read<BookingProvider>().setTripType(title),
-        behavior: HitTestBehavior.opaque,
-        child: Container(
-          decoration: BoxDecoration(
-            color: isSelected ? Colors.white : Colors.transparent,
-            borderRadius: BorderRadius.circular((8).r),
-            border: Border.all(
-              color: isSelected ? cyanBrand : Colors.transparent,
-              width: 1.4,
-            ),
-            boxShadow: isSelected
-                ? [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.04),
-                      blurRadius: (4).r,
-                      offset: Offset(0, (1).h),
-                    ),
-                  ]
-                : null,
+    return GestureDetector(
+      key: ValueKey('booking_trip_type_${title.toLowerCase()}'),
+      onTap: () => context.read<BookingProvider>().setTripType(title),
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        decoration: BoxDecoration(
+          color: isSelected ? Colors.white : Colors.transparent,
+          borderRadius: BorderRadius.circular((8).r),
+          border: Border.all(
+            color:
+                isSelected ? BookingWebsiteTheme.darkTeal : Colors.transparent,
+            width: 1.4,
           ),
-          child: Center(
-            child: Text(
-              title,
-              style: GoogleFonts.poppins(
-                fontSize: (11.5).sp,
-                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
-                color: isSelected
-                    ? const Color(0xFF008D9B)
-                    : const Color(0xFF64748B),
+          boxShadow: isSelected
+              ? [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.04),
+                    blurRadius: (4).r,
+                    offset: Offset(0, (1).h),
+                  ),
+                ]
+              : null,
+        ),
+        child: Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: (6).w),
+              child: Text(
+                title,
+                style: GoogleFonts.poppins(
+                  fontSize: (11.5).sp,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                  color: isSelected
+                      ? BookingWebsiteTheme.darkTeal
+                      : BookingWebsiteTheme.mutedText,
+                ),
               ),
             ),
           ),
@@ -863,7 +921,7 @@ class _BookingScreenState extends State<BookingScreen> {
     );
   }
 
-  /// Dynamic fields for the 3 modes: Round trip, One way, Local trip
+  /// Dynamic fields across modes: One Way, Local / Hourly, Round Trip, and Outstation
   List<Widget> _buildModeSpecificFields() {
     final bookingProvider = context.watch<BookingProvider>();
     final tripType = bookingProvider.tripType;
@@ -873,7 +931,7 @@ class _BookingScreenState extends State<BookingScreen> {
     final returnDate = bookingProvider.returnDate;
     final invalidFields = bookingProvider.tripInvalidFields;
 
-    if (tripType == 'One way') {
+    if (BookingProvider.isOneWayTripLabel(tripType)) {
       return [
         // Departure date (Full width)
         _buildFieldLabel('Departure date', isRequired: true),
@@ -926,18 +984,20 @@ class _BookingScreenState extends State<BookingScreen> {
           ],
         ),
 
-        SizedBox(height: (4).h),
-        Text(
-          'This bus accommodates up to 49 passengers.',
-          style: GoogleFonts.poppins(
-            fontSize: (10.5).sp,
-            fontWeight: FontWeight.w400,
-            color: const Color(0xFF94A3B8),
-            fontStyle: FontStyle.italic,
+        if (_seatCapacityHelperText(context).isNotEmpty) ...[
+          SizedBox(height: (4).h),
+          Text(
+            _seatCapacityHelperText(context),
+            style: GoogleFonts.poppins(
+              fontSize: (10.5).sp,
+              fontWeight: FontWeight.w400,
+              color: const Color(0xFF94A3B8),
+              fontStyle: FontStyle.italic,
+            ),
           ),
-        ),
+        ],
       ];
-    } else if (tripType == 'Local trip') {
+    } else if (BookingProvider.isLocalTripLabel(tripType)) {
       return [
         // Departure date (Full width)
         _buildFieldLabel('Departure date', isRequired: true),
@@ -1005,16 +1065,18 @@ class _BookingScreenState extends State<BookingScreen> {
         SizedBox(height: (6).h),
         _buildPassengersField(),
 
-        SizedBox(height: (4).h),
-        Text(
-          'This bus accommodates up to 49 passengers.',
-          style: GoogleFonts.poppins(
-            fontSize: (10.5).sp,
-            fontWeight: FontWeight.w400,
-            color: const Color(0xFF94A3B8),
-            fontStyle: FontStyle.italic,
+        if (_seatCapacityHelperText(context).isNotEmpty) ...[
+          SizedBox(height: (4).h),
+          Text(
+            _seatCapacityHelperText(context),
+            style: GoogleFonts.poppins(
+              fontSize: (10.5).sp,
+              fontWeight: FontWeight.w400,
+              color: const Color(0xFF94A3B8),
+              fontStyle: FontStyle.italic,
+            ),
           ),
-        ),
+        ],
       ];
     } else {
       // Default: 'Round trip'
@@ -1106,16 +1168,18 @@ class _BookingScreenState extends State<BookingScreen> {
           ],
         ),
 
-        SizedBox(height: (4).h),
-        Text(
-          'This bus accommodates up to 49 passengers.',
-          style: GoogleFonts.poppins(
-            fontSize: (10.5).sp,
-            fontWeight: FontWeight.w400,
-            color: const Color(0xFF94A3B8),
-            fontStyle: FontStyle.italic,
+        if (_seatCapacityHelperText(context).isNotEmpty) ...[
+          SizedBox(height: (4).h),
+          Text(
+            _seatCapacityHelperText(context),
+            style: GoogleFonts.poppins(
+              fontSize: (10.5).sp,
+              fontWeight: FontWeight.w400,
+              color: const Color(0xFF94A3B8),
+              fontStyle: FontStyle.italic,
+            ),
           ),
-        ),
+        ],
       ];
     }
   }
@@ -1130,6 +1194,7 @@ class _BookingScreenState extends State<BookingScreen> {
       height: (44).h,
       padding: EdgeInsets.symmetric(horizontal: (12).w),
       decoration: BoxDecoration(
+        color: BookingWebsiteTheme.inputFill,
         borderRadius: BorderRadius.circular((12).r),
         border: FormValidationHelper.containerBorder(hasError: hasError),
       ),
@@ -1144,6 +1209,7 @@ class _BookingScreenState extends State<BookingScreen> {
           Expanded(
             child: TextField(
               controller: _pickupController,
+              onChanged: (_) => _syncDraftToProvider(),
               style: GoogleFonts.poppins(
                 fontSize: (12.5).sp,
                 color: darkTextColor,
@@ -1210,6 +1276,7 @@ class _BookingScreenState extends State<BookingScreen> {
       height: (44).h,
       padding: EdgeInsets.symmetric(horizontal: (12).w),
       decoration: BoxDecoration(
+        color: BookingWebsiteTheme.inputFill,
         borderRadius: BorderRadius.circular((12).r),
         border: FormValidationHelper.containerBorder(hasError: hasError),
       ),
@@ -1224,6 +1291,7 @@ class _BookingScreenState extends State<BookingScreen> {
           Expanded(
             child: TextField(
               controller: _destinationController,
+              onChanged: (_) => _syncDraftToProvider(),
               style: GoogleFonts.poppins(
                 fontSize: (12.5).sp,
                 color: darkTextColor,
@@ -1255,6 +1323,7 @@ class _BookingScreenState extends State<BookingScreen> {
       height: (44).h,
       padding: EdgeInsets.symmetric(horizontal: (10).w),
       decoration: BoxDecoration(
+        color: BookingWebsiteTheme.inputFill,
         borderRadius: BorderRadius.circular((12).r),
         border: FormValidationHelper.containerBorder(hasError: hasError),
       ),
@@ -1311,6 +1380,7 @@ class _BookingScreenState extends State<BookingScreen> {
       height: (44).h,
       padding: EdgeInsets.symmetric(horizontal: (10).w),
       decoration: BoxDecoration(
+        color: BookingWebsiteTheme.inputFill,
         borderRadius: BorderRadius.circular((12).r),
         border: FormValidationHelper.containerBorder(hasError: hasError),
       ),
@@ -1333,6 +1403,7 @@ class _BookingScreenState extends State<BookingScreen> {
             child: TextField(
               controller: _passengersController,
               keyboardType: TextInputType.number,
+              onChanged: (_) => _syncDraftToProvider(),
               style: GoogleFonts.poppins(
                 fontSize: (12.5).sp,
                 fontWeight: FontWeight.w600,
@@ -1353,40 +1424,75 @@ class _BookingScreenState extends State<BookingScreen> {
     );
   }
 
-  /// Sticky Bottom "Save and Next" CTA Button
+  void _syncDraftToProvider() {
+    context.read<BookingProvider>().saveTripDetails(
+          pickupLocation: _pickupController.text,
+          destinationLocation: _destinationController.text,
+          passengerCount: _passengersController.text,
+          approxKm: _approxKmController.text,
+          specialRequirements: _requirementsController.text,
+        );
+  }
+
+  /// Sticky Bottom "Save and Next" CTA Button (lime-green matching website)
   Widget _buildBottomCtaButton() {
     return Container(
       width: double.infinity,
       padding: EdgeInsets.symmetric(horizontal: (16).w, vertical: (12).h),
       decoration: BoxDecoration(
         color: Colors.white,
+        border: Border(
+          top: BorderSide(color: BookingWebsiteTheme.cardBorder),
+        ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: (8).r,
+            color: BookingWebsiteTheme.darkTeal.withValues(alpha: 0.06),
+            blurRadius: (10).r,
             offset: Offset(0, -(2).h),
           ),
         ],
       ),
-      child: SizedBox(
-        width: double.infinity,
-        height: (46).h,
-        child: ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: cyanBrand,
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular((24).r),
-            ),
-          ),
-          onPressed: _onSaveAndNext,
-          child: Text(
-            'Save and Next',
-            style: GoogleFonts.poppins(
-              fontSize: (15).sp,
-              fontWeight: FontWeight.w700,
-              color: Colors.white,
-              letterSpacing: 0.2,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: ScreenUtil.maxContentWidth),
+          child: SizedBox(
+            width: double.infinity,
+            height: (48).h,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: BookingWebsiteTheme.limeCta,
+                foregroundColor: BookingWebsiteTheme.darkTeal,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular((14).r),
+                ),
+              ),
+              onPressed: _onSaveAndNext,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      'Save and Next',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                        fontSize: (14.5).sp,
+                        fontWeight: FontWeight.w700,
+                        color: BookingWebsiteTheme.darkTeal,
+                        letterSpacing: 0.1,
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: (8).w),
+                  Icon(
+                    Icons.arrow_forward_rounded,
+                    size: (18).sp,
+                    color: BookingWebsiteTheme.darkTeal,
+                  ),
+                ],
+              ),
             ),
           ),
         ),

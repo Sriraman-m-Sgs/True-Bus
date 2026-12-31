@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:true_travels/owner_module/listing/models/owner_listing_preview_data.dart';
-import 'package:true_travels/owner_module/listing/providers/owner_vehicle_listing_provider.dart';
 import 'package:true_travels/traveller_module/features/vehicles/data/demo_vehicle_data.dart';
 import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
 import 'package:true_travels/traveller_module/features/vehicles/presentation/vehicle_details_screen.dart';
@@ -148,8 +147,20 @@ void main() {
             expectedTop: const [],
           ),
           (
-            name: '10. All 11 canonical amenities selected',
-            amenities: OwnerVehicleListingProvider.amenityOptions,
+            name: '10. All 11 canonical Customer amenities selected',
+            amenities: const [
+              'AC',
+              'Reclining',
+              'Music',
+              'TV',
+              'Wi-Fi',
+              'Charging',
+              'GPS Tracker',
+              'First Aid Box',
+              'Water Bottle Holder',
+              'Reading Light',
+              'Fire Extinguisher',
+            ],
             hasAc: true,
             expectedTop: const ['AC', 'TV', 'Wi-Fi', 'Reclining'],
           ),
@@ -369,7 +380,19 @@ void main() {
             findsOneWidget,
           );
         }
-        for (final amenity in OwnerVehicleListingProvider.amenityOptions) {
+        for (final amenity in const [
+          'AC',
+          'Reclining',
+          'Music',
+          'TV',
+          'Wi-Fi',
+          'Charging',
+          'GPS Tracker',
+          'First Aid Box',
+          'Water Bottle Holder',
+          'Reading Light',
+          'Fire Extinguisher',
+        ]) {
           expect(
             find.descendant(of: fullGrid, matching: find.text(amenity)),
             findsOneWidget,
@@ -417,33 +440,32 @@ void main() {
         );
 
         // Source 3: Owner Preview mapped vehicle with Other custom AC facility type -> remains pending
-        final ownerProvider = OwnerVehicleListingProvider();
-        addTearDown(ownerProvider.dispose);
-        ownerProvider.setVehicleType('Urbania');
-        ownerProvider.setSeatingCapacity('17');
-        ownerProvider.setMfgYear('2025');
-        ownerProvider.setLuggageSpace('No');
-        ownerProvider.setFuelType('Diesel');
-        ownerProvider.setSeatingConfiguration('Seater');
-        ownerProvider.setSeatingLayout('2+1');
-        ownerProvider.setSelectedAmenities(['AC', 'TV', 'Reading Light']);
-        ownerProvider.confirmAcFacilitySelection(
-          facilityType: 'Other',
-          customFacilityType: 'Twin Compressor Roof AC',
-        );
-        ownerProvider.setExteriorPhoto(
-          'Assets/traveller_module/images/bus_example_1.png',
-        );
-        ownerProvider.setInteriorPhoto(
-          'Assets/traveller_module/images/bus_example_2.png',
-        );
-        ownerProvider.addServiceDistrict('Coimbatore');
-        ownerProvider.toggleTripType('Round Trip');
-
-        final previewData = OwnerListingPreviewData.fromListingState(
-          ownerProvider,
+        const previewData = OwnerListingPreviewData(
+          vehicleType: 'Urbania',
           vehicleName: 'Force Urbania Royal',
           regNumber: 'TN 38 UR 5566',
+          seatingCapacity: 17,
+          seatingCapacityText: '17 Seats',
+          mfgYear: 2025,
+          mfgYearText: '2025',
+          luggageSpace: 'No',
+          fuelType: 'Diesel',
+          sleeperType: 'Seater',
+          seatingLayout: '2+1',
+          acFacilityType: 'Twin Compressor Roof AC',
+          selectedAmenities: ['AC', 'TV'],
+          otherAmenities: ['Reading Light'],
+          exteriorPhoto: OwnerListingPhoto(
+            label: 'Exterior',
+            pathOrUrl: 'Assets/traveller_module/images/bus_example_1.png',
+          ),
+          interiorPhoto: OwnerListingPhoto(
+            label: 'Interior',
+            pathOrUrl: 'Assets/traveller_module/images/bus_example_2.png',
+          ),
+          serviceAreas: ['Coimbatore'],
+          selectedTripTypes: ['Round Trip'],
+          verificationStatus: 'Verification Pending',
         );
         final ownerMapped = CustomerVehicleModel.fromOwnerPreview(previewData);
         await pumpDetails(tester, ownerMapped);

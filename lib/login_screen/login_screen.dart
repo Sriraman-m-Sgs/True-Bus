@@ -4,7 +4,6 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:true_travels/features/auth/providers/auth_provider.dart';
 import 'package:true_travels/login_screen/otp_verification_screen.dart';
-import 'package:true_travels/login_screen/role_selection_screen.dart';
 import 'package:true_travels/utils/app_theme.dart';
 import 'package:true_travels/utils/screen_util.dart';
 
@@ -38,31 +37,6 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!mounted || outcome == null) return;
 
     final phone = authProvider.mobileNumber;
-
-    // Developer test condition: 8888888888 navigates directly to role selection screen
-    if (outcome == 'bypass') {
-      FocusScope.of(context).unfocus();
-      await Navigator.of(context).push(
-        PageRouteBuilder(
-          transitionDuration: const Duration(milliseconds: 350),
-          reverseTransitionDuration: const Duration(milliseconds: 300),
-          pageBuilder: (context, animation, secAnimation) => RoleSelectionScreen(
-            phoneNumber: '+91 $phone',
-          ),
-          transitionsBuilder: (context, animation, secAnimation, child) {
-            final tween = Tween<Offset>(
-              begin: const Offset(1.0, 0.0),
-              end: Offset.zero,
-            ).chain(CurveTween(curve: Curves.easeInOutCubic));
-            return SlideTransition(
-              position: animation.drive(tween),
-              child: child,
-            );
-          },
-        ),
-      );
-      return;
-    }
 
     Navigator.of(context).push(
       PageRouteBuilder(
@@ -263,7 +237,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                         cursorColor: cyanBrand,
                                         decoration: AppTheme.borderlessDecoration(
                                           contentPadding: EdgeInsets.zero,
-                                          hintText: '8012312321',
+                                          hintText: 'Enter 10-digit number',
                                           hintStyle: GoogleFonts.poppins(
                                             fontSize: (14).sp,
                                             color: const Color(0xFF9E9E9E),
@@ -271,13 +245,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                           ),
                                         ),
                                         onChanged: (val) {
-                                          final auth = context.read<AuthProvider>();
-                                          auth.setMobileNumber(val);
-                                          if (AuthProvider.isDeveloperBypassNumber(
-                                              auth.mobileNumber)) {
-                                            _navigateToOtp();
-                                            return;
-                                          }
+                                          context
+                                              .read<AuthProvider>()
+                                              .setMobileNumber(val);
                                         },
                                         onSubmitted: (_) => _navigateToOtp(),
                                       ),

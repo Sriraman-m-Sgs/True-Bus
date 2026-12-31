@@ -93,11 +93,14 @@ void main() {
 
       DeviceInfoService.setTestDeviceId('44');
       Map<String, String>? capturedBody;
+      String? capturedContentType;
       Uri? capturedUrl;
 
       ApiWrapper.client = MockClient((request) async {
         capturedUrl = request.url;
-        capturedBody = request.bodyFields;
+        capturedContentType =
+            request.headers['content-type'] ?? request.headers['Content-Type'];
+        capturedBody = parseRequestFields(request);
         return http.Response(
           jsonEncode({
             'error': false,
@@ -125,6 +128,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(capturedUrl?.toString(), 'https://true-bus.in/ai/api/m_api/');
+      expect(
+        capturedContentType,
+        startsWith('multipart/form-data; boundary='),
+      );
       expect(capturedBody, isNotNull);
       expect(capturedBody!['cid'], ApiConfig.cid);
       expect(capturedBody!['action'], 'list');
@@ -169,8 +176,9 @@ void main() {
 
       // Mock backend that does NOT echo cus_type on re-login (verifies local account persistence fallback)
       ApiWrapper.client = MockClient((request) async {
-        final type = request.bodyFields['type'];
-        final action = request.bodyFields['action'];
+        final fields = parseRequestFields(request);
+        final type = fields['type'];
+        final action = fields['action'];
         if (type == '2500') {
           return http.Response(
             jsonEncode({
@@ -178,7 +186,7 @@ void main() {
               'error_msg': 'Allow to next page',
               'user_id': 201,
               'cid': ApiConfig.cid,
-              'mobile': request.bodyFields['mobile'],
+              'mobile': fields['mobile'],
               'f_token': 'owner_tok_201',
               'is_new_user': true,
             }),
@@ -192,7 +200,7 @@ void main() {
               'error_msg': 'OTP verified',
               'user_id': 201,
               'cid': ApiConfig.cid,
-              'mobile': request.bodyFields['mobile'],
+              'mobile': fields['mobile'],
               'f_token': 'owner_tok_201',
             }),
             200,
@@ -201,6 +209,61 @@ void main() {
         if (type == '2503' && action == 'save') {
           return http.Response(
             jsonEncode({'error': false, 'error_msg': 'Saved'}),
+            200,
+          );
+        }
+        if (type == '2507') {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'error_msg': 'Pincode found',
+              'data': {
+                'pincode': '641001',
+                'city': 'Coimbatore',
+                'district': 'Coimbatore',
+                'state': 'Tamil Nadu',
+                'city_raw': 'COIMBATORE',
+                'state_raw': 'TAMIL NADU',
+                'areas': ['Coimbatore HO', 'Coimbatore Bazaar SO'],
+              },
+            }),
+            200,
+          );
+        }
+        if (type == '2510') {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'error_msg': 'Profile saved successfully',
+              'data': {
+                'led_id': 501,
+                'user_id': 501,
+                'cid': ApiConfig.cid,
+                'mobile': '9876500070',
+                'name': fields['name'] ?? 'Anitha Devi',
+                'email': '',
+                'city': 'Coimbatore',
+                'district': 'Coimbatore',
+                'location': 'Coimbatore',
+                'address': '',
+                'state': 'Tamil Nadu',
+                'pincode': '641001',
+                'image': '',
+                'profile_image': '',
+                'image_url': '',
+                'cat': '2',
+                'cat_name': 'Customer',
+                'cus_type': '2',
+                'cus_type_name': 'Customer',
+                'role': 'customer',
+                'coins_balance': 100,
+                'expiry_date': '2027-03-28 10:00:11',
+                'days_left': 90,
+                'coins_expired': false,
+                'profile_percent': 83,
+                'profile_done': true,
+              },
+            }),
             200,
           );
         }
@@ -276,8 +339,9 @@ void main() {
       });
 
       ApiWrapper.client = MockClient((request) async {
-        final type = request.bodyFields['type'];
-        final action = request.bodyFields['action'];
+        final fields = parseRequestFields(request);
+        final type = fields['type'];
+        final action = fields['action'];
         if (type == '2500') {
           return http.Response(
             jsonEncode({
@@ -285,7 +349,7 @@ void main() {
               'error_msg': 'Allow to next page',
               'user_id': 202,
               'cid': ApiConfig.cid,
-              'mobile': request.bodyFields['mobile'],
+              'mobile': fields['mobile'],
               'f_token': 'cust_tok_202',
               'is_new_user': false,
             }),
@@ -299,7 +363,7 @@ void main() {
               'error_msg': 'OTP verified',
               'user_id': 202,
               'cid': ApiConfig.cid,
-              'mobile': request.bodyFields['mobile'],
+              'mobile': fields['mobile'],
               'f_token': 'cust_tok_202',
             }),
             200,
@@ -308,6 +372,61 @@ void main() {
         if (type == '2503' && action == 'save') {
           return http.Response(
             jsonEncode({'error': false, 'error_msg': 'Saved'}),
+            200,
+          );
+        }
+        if (type == '2507') {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'error_msg': 'Pincode found',
+              'data': {
+                'pincode': '641001',
+                'city': 'Coimbatore',
+                'district': 'Coimbatore',
+                'state': 'Tamil Nadu',
+                'city_raw': 'COIMBATORE',
+                'state_raw': 'TAMIL NADU',
+                'areas': ['Coimbatore HO', 'Coimbatore Bazaar SO'],
+              },
+            }),
+            200,
+          );
+        }
+        if (type == '2510') {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'error_msg': 'Profile saved successfully',
+              'data': {
+                'led_id': 501,
+                'user_id': 501,
+                'cid': ApiConfig.cid,
+                'mobile': '9876500070',
+                'name': fields['name'] ?? 'Anitha Devi',
+                'email': '',
+                'city': 'Coimbatore',
+                'district': 'Coimbatore',
+                'location': 'Coimbatore',
+                'address': '',
+                'state': 'Tamil Nadu',
+                'pincode': '641001',
+                'image': '',
+                'profile_image': '',
+                'image_url': '',
+                'cat': '2',
+                'cat_name': 'Customer',
+                'cus_type': '2',
+                'cus_type_name': 'Customer',
+                'role': 'customer',
+                'coins_balance': 100,
+                'expiry_date': '2027-03-28 10:00:11',
+                'days_left': 90,
+                'coins_expired': false,
+                'profile_percent': 83,
+                'profile_done': true,
+              },
+            }),
             200,
           );
         }
@@ -377,9 +496,10 @@ void main() {
       String? backendCusTypeName;
 
       ApiWrapper.client = MockClient((request) async {
-        final type = request.bodyFields['type'];
-        final action = request.bodyFields['action'];
-        final mobile = request.bodyFields['mobile'];
+        final fields = parseRequestFields(request);
+        final type = fields['type'];
+        final action = fields['action'];
+        final mobile = fields['mobile'];
         final uid = mobile == '9876500010' ? 301 : 302;
         if (type == '2500') {
           return http.Response(
@@ -419,6 +539,61 @@ void main() {
           }
           return http.Response(
             jsonEncode({'error': false, 'error_msg': 'Saved'}),
+            200,
+          );
+        }
+        if (type == '2507') {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'error_msg': 'Pincode found',
+              'data': {
+                'pincode': '641001',
+                'city': 'Coimbatore',
+                'district': 'Coimbatore',
+                'state': 'Tamil Nadu',
+                'city_raw': 'COIMBATORE',
+                'state_raw': 'TAMIL NADU',
+                'areas': ['Coimbatore HO', 'Coimbatore Bazaar SO'],
+              },
+            }),
+            200,
+          );
+        }
+        if (type == '2510') {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'error_msg': 'Profile saved successfully',
+              'data': {
+                'led_id': 501,
+                'user_id': 501,
+                'cid': ApiConfig.cid,
+                'mobile': '9876500070',
+                'name': fields['name'] ?? 'Anitha Devi',
+                'email': '',
+                'city': 'Coimbatore',
+                'district': 'Coimbatore',
+                'location': 'Coimbatore',
+                'address': '',
+                'state': 'Tamil Nadu',
+                'pincode': '641001',
+                'image': '',
+                'profile_image': '',
+                'image_url': '',
+                'cat': '2',
+                'cat_name': 'Customer',
+                'cus_type': '2',
+                'cus_type_name': 'Customer',
+                'role': 'customer',
+                'coins_balance': 100,
+                'expiry_date': '2027-03-28 10:00:11',
+                'days_left': 90,
+                'coins_expired': false,
+                'profile_percent': 83,
+                'profile_done': true,
+              },
+            }),
             200,
           );
         }
@@ -507,9 +682,10 @@ void main() {
 
       int userAId = 401;
       ApiWrapper.client = MockClient((request) async {
-        final type = request.bodyFields['type'];
-        final action = request.bodyFields['action'];
-        final mobile = request.bodyFields['mobile'];
+        final fields = parseRequestFields(request);
+        final type = fields['type'];
+        final action = fields['action'];
+        final mobile = fields['mobile'];
         final uid = mobile == '9876500030' ? userAId : 402;
         if (type == '2500') {
           return http.Response(
@@ -541,13 +717,68 @@ void main() {
           );
         }
         if (type == '2503' && action == 'save') {
-          final cat = request.bodyFields['cat'] ?? '';
+          final cat = fields['cat'] ?? '';
           return http.Response(
             jsonEncode({
               'error': false,
               'error_msg': 'Saved',
               'cat': cat,
               'cat_name': cat == '1' ? 'Owner' : 'Customer',
+            }),
+            200,
+          );
+        }
+        if (type == '2507') {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'error_msg': 'Pincode found',
+              'data': {
+                'pincode': '641001',
+                'city': 'Coimbatore',
+                'district': 'Coimbatore',
+                'state': 'Tamil Nadu',
+                'city_raw': 'COIMBATORE',
+                'state_raw': 'TAMIL NADU',
+                'areas': ['Coimbatore HO', 'Coimbatore Bazaar SO'],
+              },
+            }),
+            200,
+          );
+        }
+        if (type == '2510') {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'error_msg': 'Profile saved successfully',
+              'data': {
+                'led_id': 501,
+                'user_id': 501,
+                'cid': ApiConfig.cid,
+                'mobile': '9876500070',
+                'name': fields['name'] ?? 'Anitha Devi',
+                'email': '',
+                'city': 'Coimbatore',
+                'district': 'Coimbatore',
+                'location': 'Coimbatore',
+                'address': '',
+                'state': 'Tamil Nadu',
+                'pincode': '641001',
+                'image': '',
+                'profile_image': '',
+                'image_url': '',
+                'cat': '2',
+                'cat_name': 'Customer',
+                'cus_type': '2',
+                'cus_type_name': 'Customer',
+                'role': 'customer',
+                'coins_balance': 100,
+                'expiry_date': '2027-03-28 10:00:11',
+                'days_left': 90,
+                'coins_expired': false,
+                'profile_percent': 83,
+                'profile_done': true,
+              },
             }),
             200,
           );
@@ -775,8 +1006,9 @@ void main() {
       int saveCallCount = 0;
 
       ApiWrapper.client = MockClient((request) async {
-        final type = request.bodyFields['type'];
-        final action = request.bodyFields['action'];
+        final fields = parseRequestFields(request);
+        final type = fields['type'];
+        final action = fields['action'];
         if (type == '2500') {
           return http.Response(
             jsonEncode({
@@ -826,8 +1058,63 @@ void main() {
             jsonEncode({
               'error': false,
               'error_msg': 'Saved',
-              'cat': request.bodyFields['cat'],
-              'cat_name': request.bodyFields['cat'] == '1' ? 'Owner' : 'Customer',
+              'cat': fields['cat'],
+              'cat_name': fields['cat'] == '1' ? 'Owner' : 'Customer',
+            }),
+            200,
+          );
+        }
+        if (type == '2507') {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'error_msg': 'Pincode found',
+              'data': {
+                'pincode': '641001',
+                'city': 'Coimbatore',
+                'district': 'Coimbatore',
+                'state': 'Tamil Nadu',
+                'city_raw': 'COIMBATORE',
+                'state_raw': 'TAMIL NADU',
+                'areas': ['Coimbatore HO', 'Coimbatore Bazaar SO'],
+              },
+            }),
+            200,
+          );
+        }
+        if (type == '2510') {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'error_msg': 'Profile saved successfully',
+              'data': {
+                'led_id': 501,
+                'user_id': 501,
+                'cid': ApiConfig.cid,
+                'mobile': '9876500070',
+                'name': fields['name'] ?? 'Anitha Devi',
+                'email': '',
+                'city': 'Coimbatore',
+                'district': 'Coimbatore',
+                'location': 'Coimbatore',
+                'address': '',
+                'state': 'Tamil Nadu',
+                'pincode': '641001',
+                'image': '',
+                'profile_image': '',
+                'image_url': '',
+                'cat': '2',
+                'cat_name': 'Customer',
+                'cus_type': '2',
+                'cus_type_name': 'Customer',
+                'role': 'customer',
+                'coins_balance': 100,
+                'expiry_date': '2027-03-28 10:00:11',
+                'days_left': 90,
+                'coins_expired': false,
+                'profile_percent': 83,
+                'profile_done': true,
+              },
             }),
             200,
           );
@@ -883,9 +1170,16 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.enterText(find.byType(TextField).at(0), 'Anitha Devi');
-      await tester.enterText(find.byType(TextField).at(2), 'Madurai');
-      await tester.pump();
+      await tester.enterText(
+        find.byKey(const ValueKey('profile_full_name_field')),
+        'Anitha Devi',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('profile_pincode_field')),
+        '641001',
+      );
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
 
       await tester.ensureVisible(find.text('Done'));
       await tester.tap(find.text('Done'));
@@ -895,8 +1189,13 @@ void main() {
       expect(find.text('Category save rejected'), findsOneWidget);
       expect(find.byType(EditProfileScreen), findsOneWidget);
       expect(find.byType(HomeScreen), findsNothing);
+      ScaffoldMessenger.of(
+        tester.element(find.byType(EditProfileScreen)),
+      ).clearSnackBars();
+      await tester.pumpAndSettle();
 
       failSave = false;
+      await tester.ensureVisible(find.text('Done'));
       await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
 
@@ -943,8 +1242,13 @@ void main() {
       expect(saveCallCount, 3);
       expect(find.text('Category save rejected'), findsOneWidget);
       expect(find.byType(OwnerHomeScreen), findsNothing);
+      ScaffoldMessenger.of(
+        tester.element(find.byType(EditProfileScreen)),
+      ).clearSnackBars();
+      await tester.pumpAndSettle();
 
       failSave = false;
+      await tester.ensureVisible(find.text('Maybe Later'));
       await tester.tap(find.text('Maybe Later'));
       await tester.pumpAndSettle();
 
@@ -980,6 +1284,561 @@ void main() {
       );
       expect(apiCalls, 0);
       expect(auth.categoryErrorMessage, contains('token'));
+    },
+  );
+
+  testWidgets(
+    'Existing Owner (cat: "1") and Customer (cat: "2") from Login API proceed directly to Home without RoleSelectionDialog after OTP',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      FlutterSecureStorage.setMockInitialValues({});
+      DeviceInfoService.setTestDeviceId('13');
+
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        ApiWrapper.resetClient();
+        DeviceInfoService.setTestDeviceId(null);
+        UserProfileService.reset();
+        FlutterSecureStorage.setMockInitialValues({});
+      });
+
+      // 1. Existing Owner with cat: "1", cat_name: "Owner" on Login and empty category on OTP
+      ApiWrapper.client = MockClient((request) async {
+        final type = parseRequestFields(request)['type'];
+        if (type == '2500') {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'error_msg': 'Allow to next page',
+              'led_id': 701,
+              'user_id': 701,
+              'cid': ApiConfig.cid,
+              'mobile': '9876500091',
+              'f_token': 'owner_login_cat_tok',
+              'is_new_user': false,
+              'cat': '1',
+              'cat_name': 'Owner',
+              'cus_type': '',
+              'cus_type_name': '',
+            }),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'error': false,
+            'error_msg': 'OTP verified',
+            'user_id': 701,
+            'cid': ApiConfig.cid,
+            'mobile': '9876500091',
+            'f_token': 'owner_login_cat_tok',
+            'cus_type': '',
+            'cus_type_name': '',
+          }),
+          200,
+        );
+      });
+
+      final ownerAuth = AuthProvider();
+      addTearDown(ownerAuth.dispose);
+      expect(await ownerAuth.submitMobileNumber('9876500091'), 'otp');
+
+      await tester.pumpWidget(
+        wrapWithProviders(
+          ChangeNotifierProvider<AuthProvider>.value(
+            value: ownerAuth,
+            child: const MaterialApp(
+              home: OtpVerificationScreen(phoneNumber: '+91 9876500091'),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      await tester.enterText(find.byType(TextField), '123456');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pump(const Duration(milliseconds: 1200));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 1500));
+      await tester.pumpAndSettle();
+
+      expect(ownerAuth.hasSavedCategory, isTrue);
+      expect(ownerAuth.selectedCategoryValue, '1');
+      expect(ownerAuth.selectedRole, UserRole.owner);
+      expect(find.byType(RoleSelectionDialog), findsNothing);
+      expect(find.byType(OwnerHomeScreen), findsOneWidget);
+
+      await ownerAuth.logout();
+      FlutterSecureStorage.setMockInitialValues({});
+
+      // 2. Existing Customer with cat: "2", cat_name: "Customer" on Login -> HomeScreen directly
+      ApiWrapper.client = MockClient((request) async {
+        final type = parseRequestFields(request)['type'];
+        if (type == '2500') {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'error_msg': 'Allow to next page',
+              'led_id': 702,
+              'user_id': 702,
+              'cid': ApiConfig.cid,
+              'mobile': '9876500092',
+              'f_token': 'cust_login_cat_tok',
+              'is_new_user': false,
+              'cat': '2',
+              'cat_name': 'Customer',
+              'cus_type': '',
+              'cus_type_name': '',
+            }),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'error': false,
+            'error_msg': 'OTP verified',
+            'user_id': 702,
+            'cid': ApiConfig.cid,
+            'mobile': '9876500092',
+            'f_token': 'cust_login_cat_tok',
+            'cus_type': '',
+            'cus_type_name': '',
+          }),
+          200,
+        );
+      });
+
+      final customerAuth = AuthProvider();
+      addTearDown(customerAuth.dispose);
+      expect(await customerAuth.submitMobileNumber('9876500092'), 'otp');
+
+      await tester.pumpWidget(
+        wrapWithProviders(
+          ChangeNotifierProvider<AuthProvider>.value(
+            value: customerAuth,
+            child: MaterialApp(
+              key: UniqueKey(),
+              home: const OtpVerificationScreen(phoneNumber: '+91 9876500092'),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      await tester.enterText(find.byType(TextField), '123456');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pump(const Duration(milliseconds: 1200));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 1500));
+      await tester.pumpAndSettle();
+
+      expect(customerAuth.hasSavedCategory, isTrue);
+      expect(customerAuth.selectedCategoryValue, '2');
+      expect(customerAuth.selectedRole, UserRole.traveller);
+      expect(find.byType(RoleSelectionDialog), findsNothing);
+      expect(find.byType(HomeScreen), findsOneWidget);
+    },
+  );
+
+  test(
+    'OTP category overrides Login category, role fallback works when numeric fields are empty, and conflicting role never overrides numeric category',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({});
+      DeviceInfoService.setTestDeviceId('13');
+
+      addTearDown(() {
+        ApiWrapper.resetClient();
+        DeviceInfoService.setTestDeviceId(null);
+        FlutterSecureStorage.setMockInitialValues({});
+      });
+
+      // 1. Login returns cat="2" (Customer), OTP overrides with cat="1" (Owner) & conflicting role="customer" -> Owner wins without role override
+      ApiWrapper.client = MockClient((request) async {
+        final fields = parseRequestFields(request);
+        if (fields['type'] == '2500') {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'user_id': 801,
+              'cid': ApiConfig.cid,
+              'mobile': '9876500101',
+              'f_token': 'tok_801_login',
+              'cat': 2,
+              'cat_name': 'Customer',
+            }),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'error': false,
+            'user_id': 801,
+            'cid': ApiConfig.cid,
+            'mobile': '9876500101',
+            'f_token': 'tok_801_verified',
+            'cus_type': '',
+            'cus_type_name': '',
+            'cat': 1,
+            'cat_name': 'Owner',
+            'role': 'customer',
+          }),
+          200,
+        );
+      });
+
+      final authOtpPriority = AuthProvider();
+      addTearDown(authOtpPriority.dispose);
+      expect(await authOtpPriority.submitMobileNumber('9876500101'), 'otp');
+      expect(
+        await authOtpPriority.verifyOtp('9876500101', otpOverride: '123456'),
+        isTrue,
+      );
+      expect(authOtpPriority.selectedCategoryValue, '1');
+      expect(authOtpPriority.selectedCategoryName, 'Owner');
+      expect(authOtpPriority.selectedRole, UserRole.owner);
+
+      // 2. OTP numeric category (cus_type: "2") conflicts with role: "owner" -> numeric cus_type wins
+      FlutterSecureStorage.setMockInitialValues({});
+      ApiWrapper.client = MockClient((request) async {
+        final fields = parseRequestFields(request);
+        if (fields['type'] == '2500') {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'user_id': 802,
+              'cid': ApiConfig.cid,
+              'mobile': '9876500102',
+              'f_token': 'tok_802_login',
+            }),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'error': false,
+            'user_id': 802,
+            'cid': ApiConfig.cid,
+            'mobile': '9876500102',
+            'f_token': 'tok_802_verified',
+            'cus_type': '2',
+            'cus_type_name': 'Customer',
+            'role': 'owner',
+          }),
+          200,
+        );
+      });
+
+      final authNumericWins = AuthProvider();
+      addTearDown(authNumericWins.dispose);
+      expect(await authNumericWins.submitMobileNumber('9876500102'), 'otp');
+      expect(
+        await authNumericWins.verifyOtp('9876500102', otpOverride: '123456'),
+        isTrue,
+      );
+      expect(authNumericWins.selectedCategoryValue, '2');
+      expect(authNumericWins.selectedRole, UserRole.traveller);
+
+      // 3. Empty numeric category fields use role fallback (customer -> 2)
+      FlutterSecureStorage.setMockInitialValues({});
+      ApiWrapper.client = MockClient((request) async {
+        final fields = parseRequestFields(request);
+        if (fields['type'] == '2500') {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'user_id': 803,
+              'cid': ApiConfig.cid,
+              'mobile': '9876500103',
+              'f_token': 'tok_803_login',
+            }),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'error': false,
+            'user_id': 803,
+            'cid': ApiConfig.cid,
+            'mobile': '9876500103',
+            'f_token': 'tok_803_verified',
+            'cus_type': '',
+            'cus_type_name': '',
+            'cat': '',
+            'cat_name': '',
+            'role': 'Customer',
+          }),
+          200,
+        );
+      });
+
+      final authRoleFallback = AuthProvider();
+      addTearDown(authRoleFallback.dispose);
+      expect(await authRoleFallback.submitMobileNumber('9876500103'), 'otp');
+      expect(
+        await authRoleFallback.verifyOtp('9876500103', otpOverride: '123456'),
+        isTrue,
+      );
+      expect(authRoleFallback.selectedCategoryValue, '2');
+      expect(authRoleFallback.selectedCategoryName, 'Customer');
+      expect(authRoleFallback.selectedRole, UserRole.traveller);
+      expect(authRoleFallback.hasSavedCategory, isTrue);
+    },
+  );
+
+  testWidgets(
+    'Category API 2503 handles empty list safely, verifies multipart/form-data save payload, prevents duplicate concurrent saves, and leaves state clean on failure',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      FlutterSecureStorage.setMockInitialValues({});
+      DeviceInfoService.setTestDeviceId('44');
+
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        ApiWrapper.resetClient();
+        DeviceInfoService.setTestDeviceId(null);
+        UserProfileService.reset();
+        FlutterSecureStorage.setMockInitialValues({});
+      });
+
+      // 1. Empty Category List API (error: false, data: []) -> UI handles safely with Retry/Use Default
+      String? listContentType;
+      Map<String, String>? listFields;
+      ApiWrapper.client = MockClient((request) async {
+        listContentType =
+            request.headers['content-type'] ?? request.headers['Content-Type'];
+        listFields = parseRequestFields(request);
+        return http.Response(
+          jsonEncode({
+            'error': false,
+            'error_msg': 'Category list',
+            'data': <dynamic>[],
+          }),
+          200,
+        );
+      });
+
+      final emptyListAuth = AuthProvider();
+      addTearDown(emptyListAuth.dispose);
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<AuthProvider>.value(
+          value: emptyListAuth,
+          child: const MaterialApp(
+            home: RoleSelectionScreen(phoneNumber: '+91 9876500110'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(listContentType, startsWith('multipart/form-data; boundary='));
+      expect(listFields, {
+        'cid': ApiConfig.cid,
+        'action': 'list',
+        'type': '2503',
+        'ln': '23',
+        'lt': '32',
+        'device_id': '44',
+      });
+      expect(emptyListAuth.categories, isEmpty);
+      expect(find.text('No categories available right now.'), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
+
+      // 2. Concurrent/repeated save taps deduplicate cleanly and failed save does not falsely persist
+      final Completer<http.Response> saveCompleter = Completer<http.Response>();
+      int saveCallCount = 0;
+      String? saveContentType;
+      Map<String, String>? saveFields;
+
+      ApiWrapper.client = MockClient((request) async {
+        final fields = parseRequestFields(request);
+        final type = fields['type'];
+        final action = fields['action'];
+        if (type == '2500') {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'user_id': 910,
+              'cid': ApiConfig.cid,
+              'mobile': '9876500111',
+              'f_token': 'verified_save_tok_910',
+              'is_new_user': true,
+            }),
+            200,
+          );
+        }
+        if (type == '2501') {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'user_id': 910,
+              'cid': ApiConfig.cid,
+              'mobile': '9876500111',
+              'f_token': 'verified_save_tok_910',
+            }),
+            200,
+          );
+        }
+        if (type == '2503' && action == 'save') {
+          saveCallCount++;
+          saveContentType = request.headers['content-type'] ??
+              request.headers['Content-Type'];
+          saveFields = fields;
+          return saveCompleter.future;
+        }
+        if (type == '2507') {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'error_msg': 'Pincode found',
+              'data': {
+                'pincode': '641001',
+                'city': 'Coimbatore',
+                'district': 'Coimbatore',
+                'state': 'Tamil Nadu',
+                'city_raw': 'COIMBATORE',
+                'state_raw': 'TAMIL NADU',
+                'areas': ['Coimbatore HO', 'Coimbatore Bazaar SO'],
+              },
+            }),
+            200,
+          );
+        }
+        if (type == '2510') {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'error_msg': 'Profile saved successfully',
+              'data': {
+                'led_id': 501,
+                'user_id': 501,
+                'cid': ApiConfig.cid,
+                'mobile': '9876500070',
+                'name': fields['name'] ?? 'Anitha Devi',
+                'email': '',
+                'city': 'Coimbatore',
+                'district': 'Coimbatore',
+                'location': 'Coimbatore',
+                'address': '',
+                'state': 'Tamil Nadu',
+                'pincode': '641001',
+                'image': '',
+                'profile_image': '',
+                'image_url': '',
+                'cat': '2',
+                'cat_name': 'Customer',
+                'cus_type': '2',
+                'cus_type_name': 'Customer',
+                'role': 'customer',
+                'coins_balance': 100,
+                'expiry_date': '2027-03-28 10:00:11',
+                'days_left': 90,
+                'coins_expired': false,
+                'profile_percent': 83,
+                'profile_done': true,
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response(jsonEncode({'error': true}), 200);
+      });
+
+      final auth = AuthProvider();
+      addTearDown(auth.dispose);
+      expect(await auth.submitMobileNumber('9876500111'), 'otp');
+      expect(await auth.verifyOtp('9876500111', otpOverride: '123456'), isTrue);
+      auth.selectCategory(const CategoryItem(value: '2', name: 'Customer'));
+
+      // Fire two rapid concurrent save calls -> second returns false synchronously, only 1 HTTP call made
+      final Future<bool> firstSave = auth.saveSelectedCategory();
+      final Future<bool> duplicateSave = auth.saveSelectedCategory();
+      expect(await duplicateSave, isFalse);
+
+      // Fail the first save request (even with cat/cus_type present alongside error: true) -> storage & confirmed state stay untouched
+      saveCompleter.complete(
+        http.Response(
+          jsonEncode({
+            'error': true,
+            'error_msg': 'Unable to save selected category',
+            'cat': '2',
+            'cat_name': 'Customer',
+            'cus_type': '2',
+            'cus_type_name': 'Customer',
+          }),
+          200,
+        ),
+      );
+      expect(await firstSave, isFalse);
+      expect(saveCallCount, 1);
+      expect(saveContentType, startsWith('multipart/form-data; boundary='));
+      expect(saveFields, {
+        'cid': ApiConfig.cid,
+        'action': 'save',
+        'type': '2503',
+        'ln': '23',
+        'lt': '32',
+        'device_id': '44',
+        'mobile': '9876500111',
+        'token': 'verified_save_tok_910',
+        'cat': '2',
+      });
+      expect(auth.categoryErrorMessage, 'Unable to save selected category');
+      expect(
+        await AuthStorageService.readSavedCategoryForAccount(
+          mobile: '9876500111',
+          userId: '910',
+        ),
+        isNull,
+      );
+      final beforeSuccessStored =
+          await AuthStorageService.readVerifiedSession();
+      expect(beforeSuccessStored['cus_type'], isNull);
+
+      // 3. Successful Postman-verified save updates AuthProvider + secure storage with confirmed cus_type/cat
+      ApiWrapper.client = MockClient((request) async {
+        final fields = parseRequestFields(request);
+        saveContentType =
+            request.headers['content-type'] ?? request.headers['Content-Type'];
+        saveFields = fields;
+        return http.Response(
+          jsonEncode({
+            'error': false,
+            'error_msg': 'Category saved',
+            'cat': '2',
+            'cat_name': 'Customer',
+            'cus_type': '2',
+            'cus_type_name': 'Customer',
+          }),
+          200,
+        );
+      });
+
+      expect(await auth.saveSelectedCategory(), isTrue);
+      expect(saveContentType, startsWith('multipart/form-data; boundary='));
+      expect(saveFields!['cat'], '2');
+      expect(auth.selectedCategoryValue, '2');
+      expect(auth.selectedCategoryName, 'Customer');
+      expect(auth.selectedRole, UserRole.traveller);
+      expect(auth.hasSavedCategory, isTrue);
+
+      final persistedSession = await AuthStorageService.readVerifiedSession();
+      expect(persistedSession['cus_type'], '2');
+      expect(persistedSession['cus_type_name'], 'Customer');
+      final persistedAccount =
+          await AuthStorageService.readSavedCategoryForAccount(
+        mobile: '9876500111',
+        userId: '910',
+      );
+      expect(persistedAccount?['cus_type'], '2');
+      expect(persistedAccount?['cus_type_name'], 'Customer');
     },
   );
 }

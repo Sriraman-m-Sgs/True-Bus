@@ -20,19 +20,20 @@ class FormValidationHelper {
   /// Consistent error border color across both Customer and Owner modules.
   static const Color errorBorderColor = Color(0xFFEF4444);
 
-  /// Maximum allowed document upload size limit (exclusive: strictly below 5 MB).
-  static const int maxDocumentSizeBytes = 5 * 1024 * 1024;
+  /// Maximum allowed document upload size limit (4 MB).
+  static const int maxDocumentSizeBytes = 4 * 1024 * 1024;
 
-  /// Supported document file extensions matching "(Max 5MB) PDF / JPG / PNG".
+  /// Supported document file extensions matching JPG, JPEG, PNG, WEBP, PDF (Max 4 MB).
   static const Set<String> allowedDocumentExtensions = {
     'pdf',
     'jpg',
     'jpeg',
     'png',
+    'webp',
   };
 
-  /// Maximum allowed vehicle photo upload size limit (exclusive: strictly below 5 MB).
-  static const int maxVehiclePhotoSizeBytes = 5 * 1024 * 1024;
+  /// Maximum allowed vehicle photo upload size limit (4 MB per image).
+  static const int maxVehiclePhotoSizeBytes = 4 * 1024 * 1024;
 
   /// Supported vehicle photo image extensions (explicitly image-only, no PDF).
   static const Set<String> allowedVehiclePhotoExtensions = {
@@ -71,6 +72,15 @@ class FormValidationHelper {
         width: hasError ? errorWidth : normalWidth,
       ),
     );
+  }
+
+  /// Validates that [raw] represents a positive decimal or integer number (`> 0`).
+  static double? parsePositiveDecimal(String raw) {
+    final trimmed = raw.trim();
+    if (!RegExp(r'^\d+(?:\.\d+)?$').hasMatch(trimmed)) return null;
+    final parsed = double.tryParse(trimmed);
+    if (parsed == null || parsed <= 0) return null;
+    return parsed;
   }
 
   /// Validates that [raw] represents a positive integer (`>= 1`).
@@ -155,8 +165,8 @@ class FormValidationHelper {
     return _indianVehicleRegRegex.hasMatch(formatted);
   }
 
-  /// Validates document format (`.pdf`, `.jpg`, `.jpeg`, `.png`) and strictly
-  /// below 5 MB size (`< 5 * 1024 * 1024`).
+  /// Validates document format (`.pdf`, `.jpg`, `.jpeg`, `.png`, `.webp`) and
+  /// maximum 4 MB size (`<= 4 * 1024 * 1024`).
   /// Returns `null` when valid, or a user-facing error message when invalid.
   static String? validateDocumentFile({
     required String fileNameOrPath,
@@ -164,7 +174,7 @@ class FormValidationHelper {
   }) {
     final trimmed = fileNameOrPath.trim();
     if (trimmed.isEmpty) {
-      return 'Please select a valid PDF, JPG, or PNG file.';
+      return 'Please select a valid JPG, JPEG, PNG, WEBP, or PDF file.';
     }
 
     final dotIndex = trimmed.lastIndexOf('.');
@@ -173,15 +183,15 @@ class FormValidationHelper {
         : '';
 
     if (!allowedDocumentExtensions.contains(ext)) {
-      return 'Invalid file format. Only PDF, JPG, or PNG files are allowed.';
+      return 'Invalid file format. Only JPG, JPEG, PNG, WEBP, or PDF files are allowed.';
     }
 
     if (fileSizeBytes != null) {
       if (fileSizeBytes <= 0) {
         return 'Selected file is empty. Please choose a valid file.';
       }
-      if (fileSizeBytes >= maxDocumentSizeBytes) {
-        return 'File size must be below 5 MB.';
+      if (fileSizeBytes > maxDocumentSizeBytes) {
+        return 'File size must not exceed 4 MB.';
       }
     }
 
@@ -189,15 +199,18 @@ class FormValidationHelper {
   }
 
   /// Validates Step 2 vehicle photo image format (`.jpg`, `.jpeg`, `.png`,
-  /// `.webp`) and confirmed size strictly below 5 MB (`< 5 * 1024 * 1024`).
-  /// Rejects PDFs, non-image files, empty files, and unverified sizes.
+  /// `.webp`) and confirmed size up to 4 MB (`<= 4 * 1024 * 1024`).
+  /// Rejects PDFs, non-image files, bundled assets, empty files, and unverified sizes.
   static String? validateVehiclePhotoFile({
     required String fileNameOrPath,
     required int? fileSizeBytes,
   }) {
     final trimmed = fileNameOrPath.trim();
     if (trimmed.isEmpty) {
-      return 'Please select a valid JPG, PNG, or WEBP image.';
+      return 'Please select a valid JPG, JPEG, PNG, or WEBP image.';
+    }
+    if (trimmed.toLowerCase().startsWith('assets/')) {
+      return 'Bundled placeholder assets cannot be used as uploaded photos.';
     }
 
     final dotIndex = trimmed.lastIndexOf('.');
@@ -206,20 +219,20 @@ class FormValidationHelper {
         : '';
 
     if (ext == 'pdf') {
-      return 'PDF files are not allowed for vehicle photos. Please choose a JPG, PNG, or WEBP image.';
+      return 'PDF files are not allowed for vehicle photos. Please choose a JPG, JPEG, PNG, or WEBP image.';
     }
     if (!allowedVehiclePhotoExtensions.contains(ext)) {
       return 'Invalid photo format. Only JPG, JPEG, PNG, or WEBP images are allowed.';
     }
 
     if (fileSizeBytes == null) {
-      return 'Unable to verify photo file size. Please choose a valid image below 5 MB.';
+      return 'Unable to verify photo file size. Please choose a valid image up to 4 MB.';
     }
     if (fileSizeBytes <= 0) {
       return 'Selected photo is empty. Please choose a valid image.';
     }
-    if (fileSizeBytes >= maxVehiclePhotoSizeBytes) {
-      return 'Photo size must be below 5 MB.';
+    if (fileSizeBytes > maxVehiclePhotoSizeBytes) {
+      return 'Photo size must not exceed 4 MB.';
     }
 
     return null;

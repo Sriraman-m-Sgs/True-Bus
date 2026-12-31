@@ -1,11 +1,17 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:true_travels/features/auth/providers/auth_provider.dart';
+import 'package:true_travels/features/common/api/api_wrapper.dart';
 import 'package:true_travels/features/common/providers/profile_provider.dart';
 import 'package:true_travels/features/common/providers/theme_provider.dart';
+import 'package:true_travels/features/common/services/device_info_service.dart';
+import 'package:true_travels/owner_module/listing/config/owner_listing_dropdown_config.dart';
 import 'package:true_travels/owner_module/listing/models/owner_listing_preview_data.dart';
 import 'package:true_travels/owner_module/listing/presentation/owner_listing_preview_screen.dart';
 import 'package:true_travels/owner_module/listing/providers/owner_vehicle_listing_provider.dart';
@@ -28,9 +34,11 @@ void main() {
       tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1.0;
       FlutterSecureStorage.setMockInitialValues({});
+      DeviceInfoService.setTestDeviceId('vehicle_details_dev_1');
       addTearDown(() {
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
+        DeviceInfoService.setTestDeviceId(null);
         FlutterSecureStorage.setMockInitialValues({});
       });
 
@@ -71,9 +79,11 @@ void main() {
       tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1.0;
       FlutterSecureStorage.setMockInitialValues({});
+      DeviceInfoService.setTestDeviceId('vehicle_details_dev_2');
       addTearDown(() {
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
+        DeviceInfoService.setTestDeviceId(null);
         FlutterSecureStorage.setMockInitialValues({});
       });
 
@@ -93,14 +103,17 @@ void main() {
       // Verify AppBar title
       expect(find.text('Vehicle Details'), findsOneWidget);
 
-      // Verify Tempo Title, Price and Specs
+      // Verify Tempo Title, specs and unavailable rate when unconfigured
       expect(find.text('Tempo Traveller'), findsOneWidget);
-      expect(find.text('Per Day ₹10,500'), findsOneWidget);
+      expect(find.text('Rate Not Specified'), findsOneWidget);
       expect(find.text('30 Seater'), findsOneWidget);
       expect(find.text('Tempo'), findsOneWidget);
       expect(find.text('Tempo Information'), findsOneWidget);
       expect(find.text('Temple Tours'), findsOneWidget);
-      expect(find.text('Tamil Nadu (All India Valid)'), findsOneWidget);
+      expect(
+        find.text('Verification & compliance details are unavailable for this vehicle.'),
+        findsOneWidget,
+      );
 
       // Verify Book Now button navigates to BookingScreen
       expect(find.text('Book Now'), findsOneWidget);
@@ -118,7 +131,89 @@ void main() {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       FlutterSecureStorage.setMockInitialValues({});
+      DeviceInfoService.setTestDeviceId('details_topic13_dev');
+      OwnerListingDropdownConfig.resetToDefaults();
+      ApiWrapper.client = MockClient((request) async {
+        final body = utf8.decode(request.bodyBytes, allowMalformed: true);
+        if (body.contains('name="type"\r\n\r\n2508')) {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'list_ids': {'899': 'vehicle_category', '900': 'ac_type'},
+              'data': {
+                '899': [
+                  {'value': '1', 'name': 'Luxury Bus'},
+                ],
+                '900': [
+                  {'value': '1', 'name': 'AC'},
+                ],
+              },
+            }),
+            200,
+          );
+        }
+        if (body.contains('name="type"\r\n\r\n2514')) {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'error_msg': 'Bus details',
+              'data': {
+                'id': 501,
+                'bus_name': 'Mercedes Intercity',
+                'bus_number': 'TN 01 AA 4321',
+                'category': '1',
+                'category_name': 'Luxury Bus',
+                'seats': 40,
+                'ac_type': '1',
+                'ac_type_name': 'AC',
+                'ac_facility_type': 'Single Chiller',
+                'seating_configuration': 'Semi-Sleeper',
+                'seating_layout_name': '2+2',
+                'fuel_type_name': 'Diesel',
+                'luggage_space': 'Yes',
+                'year': 2025,
+                'price_per_km': 48,
+                'city': 'Coimbatore',
+                'amenity_names': ['AC', 'Reclining', 'Charging', 'Music', 'TV'],
+                'service_areas': ['Coimbatore'],
+                'trip_types': ['Outstation'],
+                'status': '1',
+                'status_name': 'Active',
+                'booked_dates': const [],
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'error': false,
+            'error_msg': 'Bus list',
+            'count': 1,
+            'data': [
+              {
+                'id': 501,
+                'bus_name': 'Mercedes Intercity',
+                'bus_number': 'TN 01 AA 4321',
+                'category': '1',
+                'category_name': 'Luxury Bus',
+                'seats': 40,
+                'ac_type': '1',
+                'ac_type_name': 'AC',
+                'price_per_km': 48,
+                'city': 'Coimbatore',
+                'status': '1',
+                'status_name': 'Active',
+              },
+            ],
+          }),
+          200,
+        );
+      });
       addTearDown(() {
+        ApiWrapper.resetClient();
+        DeviceInfoService.setTestDeviceId(null);
+        OwnerListingDropdownConfig.resetToDefaults();
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
         FlutterSecureStorage.setMockInitialValues({});
@@ -273,35 +368,110 @@ void main() {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       FlutterSecureStorage.setMockInitialValues({});
+      DeviceInfoService.setTestDeviceId('details_topic13_dev');
+      OwnerListingDropdownConfig.resetToDefaults();
+      ApiWrapper.client = MockClient((request) async {
+        final body = utf8.decode(request.bodyBytes, allowMalformed: true);
+        if (body.contains('name="type"\r\n\r\n2508')) {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'list_ids': {'899': 'vehicle_category', '900': 'ac_type'},
+              'data': {
+                '899': [
+                  {'value': '1', 'name': 'Luxury Bus'},
+                ],
+                '900': [
+                  {'value': '1', 'name': 'AC'},
+                ],
+              },
+            }),
+            200,
+          );
+        }
+        if (body.contains('name="type"\r\n\r\n2514')) {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'error_msg': 'Bus details',
+              'data': {
+                'id': 501,
+                'bus_name': 'Mercedes Intercity',
+                'bus_number': 'TN 01 AA 4321',
+                'category': '1',
+                'category_name': 'Luxury Bus',
+                'seats': 40,
+                'ac_type': '1',
+                'ac_type_name': 'AC',
+                'ac_facility_type': 'Single Chiller',
+                'seating_configuration': 'Semi-Sleeper',
+                'seating_layout_name': '2+2',
+                'fuel_type_name': 'Diesel',
+                'luggage_space': 'Yes',
+                'year': 2025,
+                'price_per_km': 48,
+                'city': 'Coimbatore',
+                'amenity_names': ['AC', 'Reclining', 'Charging', 'Music', 'TV'],
+                'service_areas': ['Coimbatore'],
+                'trip_types': ['Outstation'],
+                'status': '1',
+                'status_name': 'Active',
+                'booked_dates': const [],
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'error': false,
+            'error_msg': 'Bus list',
+            'count': 1,
+            'data': [
+              {
+                'id': 501,
+                'bus_name': 'Mercedes Intercity',
+                'bus_number': 'TN 01 AA 4321',
+                'category': '1',
+                'category_name': 'Luxury Bus',
+                'seats': 40,
+                'ac_type': '1',
+                'ac_type_name': 'AC',
+                'price_per_km': 48,
+                'city': 'Coimbatore',
+                'status': '1',
+                'status_name': 'Active',
+              },
+            ],
+          }),
+          200,
+        );
+      });
       addTearDown(() {
+        ApiWrapper.resetClient();
+        DeviceInfoService.setTestDeviceId(null);
+        OwnerListingDropdownConfig.resetToDefaults();
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
         FlutterSecureStorage.setMockInitialValues({});
       });
 
-      // 1. Owner Listing Provider -> Step 1->2->3->1 -> Preview -> CustomerVehicleModel -> VehicleDetailsScreen
-      final ownerProvider = OwnerVehicleListingProvider();
-      addTearDown(ownerProvider.dispose);
-      ownerProvider.setVehicleType('Luxury Bus');
-      ownerProvider.setSeatingCapacity('45 Seats');
-      ownerProvider.setMfgYear('2024');
-      ownerProvider.setLuggageSpace('yEs');
-      ownerProvider.setFuelType('Diesel');
-      ownerProvider.setSeatingConfiguration('Sleeper');
-      ownerProvider.setSeatingLayout('2+1');
-      ownerProvider.confirmAcFacilitySelection(facilityType: 'Dual Chiller');
-      ownerProvider.toggleAmenity('Music');
-      ownerProvider.toggleAmenity('TV');
-      ownerProvider.toggleAmenity('Charging');
-
-      ownerProvider.setCurrentStep(2);
-      ownerProvider.setCurrentStep(3);
-      ownerProvider.setCurrentStep(1);
-
-      final previewOn = OwnerListingPreviewData.fromListingState(
-        ownerProvider,
+      // 1. Legacy/Workspace Owner Preview -> CustomerVehicleModel -> VehicleDetailsScreen
+      const previewOn = OwnerListingPreviewData(
+        vehicleType: 'Luxury Bus',
         vehicleName: 'Volvo B11R Coach',
-        regNumber: 'tn 38 zz 9012',
+        regNumber: 'TN 38 ZZ 9012',
+        seatingCapacity: 45,
+        seatingCapacityText: '45 Seats',
+        mfgYear: 2024,
+        mfgYearText: '2024',
+        luggageSpace: 'Yes',
+        fuelType: 'Diesel',
+        sleeperType: 'Sleeper',
+        seatingLayout: '2+1',
+        acFacilityType: 'Dual Chiller',
+        selectedAmenities: ['AC', 'Reclining', 'Music', 'TV', 'Charging'],
+        verificationStatus: 'Verification Pending',
       );
       await tester.pumpWidget(
         MaterialApp(
@@ -323,9 +493,6 @@ void main() {
       expect(find.text('Available'), findsOneWidget);
       expect(find.text('AC Facility Type'), findsOneWidget);
       expect(find.text('Dual Chiller'), findsOneWidget);
-      expect(find.text('Suitable For'), findsOneWidget);
-      expect(find.text('Family Trips'), findsNothing);
-      expect(find.text('Corporate Tours'), findsNothing);
 
       final customerOn = CustomerVehicleModel.fromOwnerPreview(previewOn);
       await tester.pumpWidget(
@@ -348,16 +515,25 @@ void main() {
       expect(find.text('AC Facility'), findsNothing);
       expect(find.text('AC Facility Type'), findsOneWidget);
       expect(find.text('Dual Chiller'), findsOneWidget);
-      expect(find.text('Suitable For'), findsOneWidget);
       expect(find.text('Family Trips'), findsNothing);
       expect(find.text('Corporate Tours'), findsNothing);
 
-      // Deselect AC -> Preview shows 'No' and Details hides AC chip & AC Facility Type (and no AC Facility availability row)
-      ownerProvider.toggleAmenity('AC');
-      final previewOff = OwnerListingPreviewData.fromListingState(
-        ownerProvider,
+      // Without AC -> Preview shows 'No' and Details hides AC chip & AC Facility Type
+      const previewOff = OwnerListingPreviewData(
+        vehicleType: 'Luxury Bus',
         vehicleName: 'Volvo B11R Coach',
-        regNumber: 'tn 38 zz 9012',
+        regNumber: 'TN 38 ZZ 9012',
+        seatingCapacity: 45,
+        seatingCapacityText: '45 Seats',
+        mfgYear: 2024,
+        mfgYearText: '2024',
+        luggageSpace: 'Yes',
+        fuelType: 'Diesel',
+        sleeperType: 'Sleeper',
+        seatingLayout: '2+1',
+        acFacilityType: 'Dual Chiller',
+        selectedAmenities: ['Reclining', 'Music', 'TV', 'Charging'],
+        verificationStatus: 'Verification Pending',
       );
       await tester.pumpWidget(
         MaterialApp(
@@ -419,6 +595,9 @@ void main() {
             ChangeNotifierProvider<AuthProvider>(create: (_) => AuthProvider()),
             ChangeNotifierProvider<ThemeProvider>(create: (_) => ThemeProvider()),
             ChangeNotifierProvider<ProfileProvider>(create: (_) => ProfileProvider()),
+            ChangeNotifierProvider<OwnerVehicleListingProvider>(
+              create: (_) => OwnerVehicleListingProvider(),
+            ),
             ChangeNotifierProvider<WishlistProvider>(create: (_) => WishlistProvider()),
             ChangeNotifierProvider<TravellerHomeProvider>.value(value: homeProvider),
             ChangeNotifierProvider<EnquiryProvider>(create: (_) => EnquiryProvider()),
@@ -507,7 +686,89 @@ void main() {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       FlutterSecureStorage.setMockInitialValues({});
+      DeviceInfoService.setTestDeviceId('details_topic13_dev');
+      OwnerListingDropdownConfig.resetToDefaults();
+      ApiWrapper.client = MockClient((request) async {
+        final body = utf8.decode(request.bodyBytes, allowMalformed: true);
+        if (body.contains('name="type"\r\n\r\n2508')) {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'list_ids': {'899': 'vehicle_category', '900': 'ac_type'},
+              'data': {
+                '899': [
+                  {'value': '1', 'name': 'Luxury Bus'},
+                ],
+                '900': [
+                  {'value': '1', 'name': 'AC'},
+                ],
+              },
+            }),
+            200,
+          );
+        }
+        if (body.contains('name="type"\r\n\r\n2514')) {
+          return http.Response(
+            jsonEncode({
+              'error': false,
+              'error_msg': 'Bus details',
+              'data': {
+                'id': 501,
+                'bus_name': 'Mercedes Intercity',
+                'bus_number': 'TN 01 AA 4321',
+                'category': '1',
+                'category_name': 'Luxury Bus',
+                'seats': 40,
+                'ac_type': '1',
+                'ac_type_name': 'AC',
+                'ac_facility_type': 'Single Chiller',
+                'seating_configuration': 'Semi-Sleeper',
+                'seating_layout_name': '2+2',
+                'fuel_type_name': 'Diesel',
+                'luggage_space': 'Yes',
+                'year': 2025,
+                'price_per_km': 48,
+                'city': 'Coimbatore',
+                'amenity_names': ['AC', 'Reclining', 'Charging', 'Music', 'TV'],
+                'service_areas': ['Coimbatore'],
+                'trip_types': ['Outstation'],
+                'status': '1',
+                'status_name': 'Active',
+                'booked_dates': const [],
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'error': false,
+            'error_msg': 'Bus list',
+            'count': 1,
+            'data': [
+              {
+                'id': 501,
+                'bus_name': 'Mercedes Intercity',
+                'bus_number': 'TN 01 AA 4321',
+                'category': '1',
+                'category_name': 'Luxury Bus',
+                'seats': 40,
+                'ac_type': '1',
+                'ac_type_name': 'AC',
+                'price_per_km': 48,
+                'city': 'Coimbatore',
+                'status': '1',
+                'status_name': 'Active',
+              },
+            ],
+          }),
+          200,
+        );
+      });
       addTearDown(() {
+        ApiWrapper.resetClient();
+        DeviceInfoService.setTestDeviceId(null);
+        OwnerListingDropdownConfig.resetToDefaults();
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
         FlutterSecureStorage.setMockInitialValues({});
@@ -515,21 +776,22 @@ void main() {
 
       final provider = OwnerVehicleListingProvider();
       addTearDown(provider.dispose);
-      provider.setVehicleType('Luxury Bus');
+      provider.setVehicleCategory('Tourist Bus');
       provider.setSeatingCapacity('45');
+      provider.setAcType('AC');
       provider.setMfgYear('2024');
-      provider.setLuggageSpace('Yes');
-      provider.setFuelType('Diesel');
-      provider.setSeatingConfiguration('Seater');
-      provider.setSeatingLayout('2+2');
+      provider.setFuelType('Diesel (BS-VI)');
+      provider.setSeatingLayout('2+2 Pushback');
+      provider.setPricePerKm('25');
+      provider.setBaseCity('Coimbatore');
       provider.validateAndUploadDocument(
         docKey: 'rc',
         fileNameOrPath: 'owner_private_rc_secret.pdf',
         fileSizeBytes: 1024,
       );
       provider.validateAndUploadDocument(
-        docKey: 'insurance',
-        fileNameOrPath: 'owner_private_ins.png',
+        docKey: 'permit',
+        fileNameOrPath: 'owner_private_permit.png',
         fileSizeBytes: 1024,
       );
 
@@ -699,6 +961,89 @@ void main() {
       expect(
         find.byKey(const ValueKey('customer_admin_verified_notice')),
         findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    'VehicleDetailsScreen displays actual description when present and common fallback for null, empty, and whitespace-only descriptions',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      FlutterSecureStorage.setMockInitialValues({});
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        FlutterSecureStorage.setMockInitialValues({});
+      });
+
+      const String fallbackText =
+          'A comfortable and reliable travel option for your journey, with suitable facilities to make your trip convenient.';
+
+      Future<void> verifyCase({
+        required String? rawDescription,
+        String? initialDescription,
+        required String expectedDisplayed,
+      }) async {
+        final model = CustomerVehicleModel(
+          vehicleName: 'Test Tourist Coach',
+          vehicleType: 'Luxury Bus',
+          category: 'Bus',
+          regNumber: 'TN 38 TD 1234',
+          seatingCapacity: 40,
+          mfgYear: 2024,
+          fuelType: 'Diesel',
+          amenities: const ['AC'],
+          hasAc: true,
+          exteriorPhoto: 'Assets/traveller_module/images/bus_example_1.png',
+          serviceAreas: const ['Coimbatore'],
+          description: rawDescription,
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(
+          wrapWithProviders(
+            MaterialApp(
+              theme: AppTheme.lightTheme,
+              home: VehicleDetailsScreen(
+                vehicle: model,
+                initialDescription: initialDescription,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final descWidget = tester.widget<Text>(
+          find.byKey(const ValueKey('vehicle_details_description_text')),
+        );
+        expect(descWidget.data, expectedDisplayed);
+      }
+
+      // 1. Actual description is displayed
+      await verifyCase(
+        rawDescription: 'Custom panoramic coach with ergonomic seating.',
+        expectedDisplayed: 'Custom panoramic coach with ergonomic seating.',
+      );
+
+      // 2. Null description uses common fallback
+      await verifyCase(
+        rawDescription: null,
+        expectedDisplayed: fallbackText,
+      );
+
+      // 3. Empty description uses common fallback
+      await verifyCase(
+        rawDescription: '',
+        initialDescription: '',
+        expectedDisplayed: fallbackText,
+      );
+
+      // 4. Whitespace-only description uses common fallback
+      await verifyCase(
+        rawDescription: '   \n\t  ',
+        initialDescription: '   ',
+        expectedDisplayed: fallbackText,
       );
     },
   );

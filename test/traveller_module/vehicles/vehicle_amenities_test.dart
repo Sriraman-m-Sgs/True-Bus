@@ -9,6 +9,7 @@ import 'package:true_travels/traveller_module/features/vehicles/models/customer_
 import 'package:true_travels/traveller_module/features/vehicles/presentation/vehicle_details_screen.dart';
 import 'package:true_travels/traveller_module/home_screen/providers/traveller_home_provider.dart';
 import 'package:true_travels/utils/app_theme.dart';
+import '../../helpers/test_fixtures.dart';
 import '../../helpers/test_helpers.dart';
 
 void main() {
@@ -24,6 +25,19 @@ void main() {
         FlutterSecureStorage.setMockInitialValues({});
       });
 
+      const canonicalCustomerAmenities = <String>[
+        'AC',
+        'Reclining',
+        'Music',
+        'TV',
+        'Wi-Fi',
+        'Charging',
+        'GPS Tracker',
+        'First Aid Box',
+        'Water Bottle Holder',
+        'Reading Light',
+        'Fire Extinguisher',
+      ];
       final fullAmenitiesVehicle = CustomerVehicleModel(
         vehicleName: 'Executive Coach',
         vehicleType: 'Luxury Bus',
@@ -31,7 +45,7 @@ void main() {
         hasAc: true,
         // No acFacilityType supplied -> AC specification should show 'Available', not 'Dual Chiller'
         amenities: [
-          ...OwnerVehicleListingProvider.amenityOptions,
+          ...canonicalCustomerAmenities,
           'RECLINING', // case-insensitive duplicate must be suppressed
           'Ambient Mood Lights', // unknown amenity should use fallback check icon
         ],
@@ -97,7 +111,19 @@ void main() {
       final fullGrid = find.byKey(
         const ValueKey('customer_full_amenities_grid'),
       );
-      for (final amenity in OwnerVehicleListingProvider.amenityOptions) {
+      for (final amenity in const [
+        'AC',
+        'Reclining',
+        'Music',
+        'TV',
+        'Wi-Fi',
+        'Charging',
+        'GPS Tracker',
+        'First Aid Box',
+        'Water Bottle Holder',
+        'Reading Light',
+        'Fire Extinguisher',
+      ]) {
         expect(
           find.descendant(of: fullGrid, matching: find.text(amenity)),
           findsOneWidget,
@@ -240,17 +266,17 @@ void main() {
       final provider = OwnerVehicleListingProvider();
       addTearDown(provider.dispose);
 
-      provider.setVehicleType('Luxury Bus');
+      provider.setVehicleCategory('Tourist Bus');
       provider.setSeatingCapacity('45');
+      provider.setAcType('AC');
       provider.setMfgYear('2024');
-      provider.setLuggageSpace('Yes');
-      provider.setFuelType('Diesel');
-      provider.setSeatingConfiguration('Seater');
-      provider.setSeatingLayout('2+2');
+      provider.setFuelType('Diesel (BS-VI)');
+      provider.setSeatingLayout('2+2 Pushback');
+      provider.setPricePerKm('26');
+      provider.setBaseCity('Coimbatore');
 
-      // Select all 11 canonical amenities (6 core + 5 Other Amenities) + Single Chiller AC + Description
+      // Select all 10 website amenities + Description
       provider.setSelectedAmenities(OwnerVehicleListingProvider.amenityOptions);
-      provider.confirmAcFacilitySelection(facilityType: 'Single Chiller');
       provider.setVehicleDescription(
         '  Luxury highway coach with panoramic windows.  ',
       );
@@ -263,30 +289,28 @@ void main() {
         provider.selectedAmenities.length,
         OwnerVehicleListingProvider.amenityOptions.length,
       );
-      expect(provider.resolvedAcFacilityType, 'Single Chiller');
       expect(
         provider.normalizedVehicleDescription,
         'Luxury highway coach with panoramic windows.',
       );
 
-      // Deselect TV and verify remaining 10 canonical amenities persist cleanly
-      provider.toggleAmenity('TV');
-      expect(provider.selectedAmenities, isNot(contains('TV')));
-      expect(provider.selectedExtraAmenitiesCount, 5);
+      // Deselect LED TV Audio and verify remaining 9 website amenities persist cleanly
+      provider.toggleAmenity('LED TV Audio');
+      expect(provider.selectedAmenities, isNot(contains('LED TV Audio')));
 
       final previewData = OwnerListingPreviewData.fromListingState(
         provider,
         vehicleName: 'Volvo Multi-Axle',
         regNumber: 'TN 38 AB 1234',
       );
-      expect(previewData.displayAmenities, isNot(contains('TV')));
-      expect(previewData.displayAmenities.length, 10);
+      expect(previewData.displayAmenities, isNot(contains('LED TV Audio')));
+      expect(previewData.displayAmenities.length, 9);
       expect(
         previewData.description,
         'Luxury highway coach with panoramic windows.',
       );
 
-      // Verify Owner Preview Screen renders Description, AC split, and remaining canonical amenities
+      // Verify Owner Preview Screen renders Description, AC Type, and remaining website amenities
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.lightTheme,
@@ -301,7 +325,7 @@ void main() {
       );
 
       await tester.scrollUntilVisible(
-        find.text('AC Facility Type'),
+        find.text('AC Type'),
         200,
         scrollable: find
             .descendant(
@@ -310,20 +334,19 @@ void main() {
             )
             .first,
       );
-      expect(find.text('AC Facility'), findsOneWidget);
-      expect(find.text('Available'), findsOneWidget);
-      expect(find.text('AC Facility Type'), findsOneWidget);
-      expect(find.text('Single Chiller'), findsOneWidget);
+      expect(find.text('AC Type'), findsOneWidget);
+      expect(find.text('AC'), findsOneWidget);
 
-      for (final extra in OwnerVehicleListingProvider.extraAmenityOptions) {
-        expect(find.text(extra), findsOneWidget);
+      for (final amenity in OwnerVehicleListingProvider.amenityOptions) {
+        if (amenity == 'LED TV Audio') continue;
+        expect(find.text(amenity), findsOneWidget);
       }
-      expect(find.text('TV'), findsNothing);
+      expect(find.text('LED TV Audio'), findsNothing);
 
       // Forward mapped Owner Preview data into Customer Module VehicleDetailsScreen
       final customerVehicle = CustomerVehicleModel.fromOwnerPreview(previewData);
       expect(customerVehicle.amenities, previewData.displayAmenities);
-      expect(customerVehicle.acFacilityType, 'Single Chiller');
+      expect(customerVehicle.effectiveHasAc, isTrue);
       expect(customerVehicle.luggageSpace, 'Yes');
       expect(
         customerVehicle.description,
@@ -344,23 +367,13 @@ void main() {
         find.text('Luxury highway coach with panoramic windows.'),
         findsOneWidget,
       );
-
-      expect(find.text('AC Facility'), findsNothing);
-      expect(find.text('Available'), findsNothing);
-      expect(find.text('AC Facility Type'), findsOneWidget);
-      expect(find.text('Single Chiller'), findsOneWidget);
       expect(find.text('Luggage Space'), findsWidgets);
       expect(find.text('Yes'), findsOneWidget);
-
-      for (final extra in OwnerVehicleListingProvider.extraAmenityOptions) {
-        expect(find.text(extra), findsWidgets);
-      }
-      expect(find.text('AC'), findsWidgets);
-      expect(find.text('Reclining'), findsWidgets);
-      expect(find.text('Music'), findsWidgets);
-      expect(find.text('Wi-Fi'), findsWidgets);
-      expect(find.text('Charging'), findsWidgets);
-      expect(find.text('TV'), findsNothing);
+      expect(find.text('USB Ports'), findsWidgets);
+      expect(find.text('Fast Wi-Fi'), findsWidgets);
+      expect(find.text('Music System'), findsWidgets);
+      expect(find.text('GPS Tracking'), findsWidgets);
+      expect(find.text('LED TV Audio'), findsNothing);
     },
   );
 
@@ -379,13 +392,14 @@ void main() {
       // 1. Whitespace description stays null/hidden end-to-end (Owner -> Preview -> Customer)
       final provider = OwnerVehicleListingProvider();
       addTearDown(provider.dispose);
-      provider.setVehicleType('Traveler');
+      provider.setVehicleCategory('Tempo Traveller');
       provider.setSeatingCapacity('17');
       provider.setMfgYear('2024');
-      provider.setLuggageSpace('No');
-      provider.setFuelType('Diesel');
-      provider.setSeatingConfiguration('Seater');
-      provider.setSeatingLayout('2+1');
+      provider.setFuelType('Diesel (BS-VI)');
+      provider.setSeatingLayout('2+1 Recliner');
+      provider.setAcType('Non-AC');
+      provider.setPricePerKm('18');
+      provider.setBaseCity('Coimbatore');
       provider.setVehicleDescription('    ');
 
       final emptyDescPreview = OwnerListingPreviewData.fromListingState(
@@ -427,6 +441,7 @@ void main() {
       expect(demoAmenities, isNot(contains('Charging Points')));
 
       final homeProvider = TravellerHomeProvider();
+      homeProvider.setHomeVehicles(sampleHomeVehiclesForTests());
       addTearDown(homeProvider.dispose);
       homeProvider.applyFilters(
         vehicleType: 'All',

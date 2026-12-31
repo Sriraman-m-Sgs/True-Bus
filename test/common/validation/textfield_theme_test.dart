@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:true_travels/features/common/services/device_info_service.dart';
 import 'package:true_travels/utils/app_theme.dart';
 import 'package:true_travels/traveller_module/features/booking/presentation/booking_screen.dart';
 import 'package:true_travels/login_screen/login_screen.dart';
@@ -14,9 +15,11 @@ void main() {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       FlutterSecureStorage.setMockInitialValues({});
+      DeviceInfoService.setTestDeviceId('textfield_theme_dev');
       addTearDown(() {
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
+        DeviceInfoService.setTestDeviceId(null);
         FlutterSecureStorage.setMockInitialValues({});
       });
 
@@ -107,7 +110,7 @@ void main() {
         findsOneWidget,
       );
 
-      // 3. BookingScreen: Pickup, Destination, Passengers, Requirements
+      // 3. BookingScreen: Pickup, Destination, Passengers, Approximate Distance (km), Requirements
       await tester.pumpWidget(
         wrapWithProviders(
           MaterialApp(
@@ -120,8 +123,8 @@ void main() {
       await tester.pumpAndSettle();
 
       final bookingFields = find.byType(TextField);
-      expect(bookingFields, findsNWidgets(4));
-      for (int i = 0; i < 4; i++) {
+      expect(bookingFields, findsNWidgets(5));
+      for (int i = 0; i < 5; i++) {
         expectBorderlessDecorator(bookingFields.at(i), isFocused: false);
       }
       await tester.ensureVisible(bookingFields.at(0));

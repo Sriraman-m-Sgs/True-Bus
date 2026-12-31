@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:true_travels/features/common/services/device_info_service.dart';
 import 'package:true_travels/features/common/validation/form_validation_helper.dart';
 import 'package:true_travels/traveller_module/features/booking/presentation/booking_details_screen.dart';
 import 'package:true_travels/traveller_module/features/booking/presentation/booking_screen.dart';
@@ -23,9 +24,11 @@ void main() {
       tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1.0;
       FlutterSecureStorage.setMockInitialValues({});
+      DeviceInfoService.setTestDeviceId('booking_screen_dev_1');
       addTearDown(() {
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
+        DeviceInfoService.setTestDeviceId(null);
         FlutterSecureStorage.setMockInitialValues({});
       });
 
@@ -131,8 +134,12 @@ void main() {
         tester.element(find.byType(BookingScreen)),
         listen: false,
       );
-      bookingProvider.setDepartureDate(DateTime(2026, 12, 25));
-      bookingProvider.setReturnDate(DateTime(2026, 12, 27));
+      bookingProvider.setDepartureDate(
+        DateTime.now().add(const Duration(days: 2)),
+      );
+      bookingProvider.setReturnDate(
+        DateTime.now().add(const Duration(days: 4)),
+      );
       bookingProvider.setPickupTime(const TimeOfDay(hour: 8, minute: 0));
       ScaffoldMessenger.of(
         tester.element(find.byType(BookingScreen)),
@@ -144,7 +151,7 @@ void main() {
 
       expect(find.text('Contact details'), findsOneWidget);
       expect(
-        find.text('ABC Travels will contact you about this trip.'),
+        find.text('The vehicle owner will contact you about this trip.'),
         findsOneWidget,
       );
       expect(find.text('Confirm Booking'), findsOneWidget);
@@ -193,7 +200,7 @@ void main() {
       // Verify Fare & payment screen elements
       expect(find.text('Fare & payment'), findsOneWidget);
       expect(find.text('TRIP FARE (ESTIMATED)'), findsOneWidget);
-      expect(find.text('₹28,750'), findsWidgets);
+      expect(find.text('Quote pending confirmation'), findsOneWidget);
       expect(find.text('Confirm Booking'), findsWidgets);
 
       // Uncheck Terms & Conditions -> tapping Confirm Booking blocks navigation and highlights checkbox red
@@ -250,9 +257,11 @@ void main() {
       tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1.0;
       FlutterSecureStorage.setMockInitialValues({});
+      DeviceInfoService.setTestDeviceId('booking_screen_dev_1');
       addTearDown(() {
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
+        DeviceInfoService.setTestDeviceId(null);
         FlutterSecureStorage.setMockInitialValues({});
       });
 
@@ -261,7 +270,7 @@ void main() {
 
       // Provider-level checks for missing/invalid/valid Local trip times
       provider.setTripType('Local trip');
-      provider.setDepartureDate(DateTime(2026, 12, 25));
+      provider.setDepartureDate(DateTime.now().add(const Duration(days: 2)));
 
       // Missing Start Time
       provider.setEndTime(const TimeOfDay(hour: 14, minute: 0));
@@ -280,7 +289,9 @@ void main() {
       final missingEndProvider = BookingProvider();
       addTearDown(missingEndProvider.dispose);
       missingEndProvider.setTripType('Local trip');
-      missingEndProvider.setDepartureDate(DateTime(2026, 12, 25));
+      missingEndProvider.setDepartureDate(
+        DateTime.now().add(const Duration(days: 2)),
+      );
       missingEndProvider.setPickupTime(const TimeOfDay(hour: 9, minute: 0));
       expect(
         missingEndProvider.validateAndSaveTripDetails(
@@ -502,9 +513,11 @@ void main() {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       FlutterSecureStorage.setMockInitialValues({});
+      DeviceInfoService.setTestDeviceId('booking_screen_dev_2');
       addTearDown(() {
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
+        DeviceInfoService.setTestDeviceId(null);
         FlutterSecureStorage.setMockInitialValues({});
       });
 
@@ -564,8 +577,12 @@ void main() {
         find.widgetWithText(TextField, 'e.g. 40'),
         '36',
       );
-      bookingProvider.setDepartureDate(DateTime(2026, 12, 26));
-      bookingProvider.setReturnDate(DateTime(2026, 12, 28));
+      bookingProvider.setDepartureDate(
+        DateTime.now().add(const Duration(days: 2)),
+      );
+      bookingProvider.setReturnDate(
+        DateTime.now().add(const Duration(days: 4)),
+      );
       bookingProvider.setPickupTime(const TimeOfDay(hour: 7, minute: 30));
       bookingProvider.setTripPurpose('Corporate Team');
       await tester.pumpAndSettle();

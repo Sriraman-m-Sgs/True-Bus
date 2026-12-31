@@ -1,14 +1,19 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:provider/provider.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:true_travels/features/common/api/api_wrapper.dart';
+import 'package:true_travels/features/common/services/device_info_service.dart';
+import 'package:true_travels/owner_module/listing/config/owner_listing_dropdown_config.dart';
 import 'package:true_travels/traveller_module/features/vehicles/data/demo_vehicle_data.dart';
 import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
 import 'package:true_travels/traveller_module/features/vehicles/presentation/vehicle_catalog_screen.dart';
 import 'package:true_travels/traveller_module/features/vehicles/presentation/vehicle_details_screen.dart';
 import 'package:true_travels/traveller_module/features/wishlist/domain/wishlist_service.dart';
 import 'package:true_travels/traveller_module/features/wishlist/presentation/wishlist_screen.dart';
-import 'package:true_travels/traveller_module/features/wishlist/providers/wishlist_provider.dart';
 import 'package:true_travels/utils/app_theme.dart';
 import 'package:true_travels/utils/screen_util.dart';
 import '../../helpers/test_helpers.dart';
@@ -17,6 +22,7 @@ void main() {
   testWidgets('WishlistScreen renders header, items and details action', (
     WidgetTester tester,
   ) async {
+    FlutterSecureStorage.setMockInitialValues({});
     WishlistService.toggle(
       const WishlistItem(
         title: 'Luxury Tourist Bus',
@@ -30,6 +36,7 @@ void main() {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(() {
+      FlutterSecureStorage.setMockInitialValues({});
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
     });
@@ -201,8 +208,62 @@ void main() {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       FlutterSecureStorage.setMockInitialValues({});
+      DeviceInfoService.setTestDeviceId('wishlist_identity_dev');
+      OwnerListingDropdownConfig.resetToDefaults();
       WishlistService.items.value = {};
+      ApiWrapper.client = MockClient((request) async {
+        final body = utf8.decode(request.bodyBytes, allowMalformed: true);
+        if (body.contains('name="type"\r\n\r\n2508')) {
+          return http.Response(
+            jsonEncode({'error': false, 'list_ids': {}, 'data': {}}),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'error': false,
+            'error_msg': 'Bus list',
+            'count': 3,
+            'data': [
+              {
+                'id': 'cat_bus_01',
+                'bus_name': 'Tourist Bus',
+                'category_name': 'Tourist Bus',
+                'seats': 45,
+                'ac_type_name': 'AC',
+                'price_per_km': 45,
+                'city': 'Coimbatore',
+                'status': '1',
+              },
+              {
+                'id': 202,
+                'bus_name': 'Traveller Van',
+                'category_name': 'Tempo Traveller',
+                'seats': 17,
+                'ac_type_name': 'AC',
+                'price_per_km': 28,
+                'city': 'Coimbatore',
+                'status': '1',
+              },
+              {
+                'id': 'cat_bus_02',
+                'bus_name': 'Tourist Bus',
+                'category_name': 'Tourist Bus',
+                'seats': 40,
+                'ac_type_name': 'AC',
+                'price_per_km': 42,
+                'city': 'Madurai',
+                'status': '1',
+              },
+            ],
+          }),
+          200,
+        );
+      });
       addTearDown(() {
+        ApiWrapper.resetClient();
+        DeviceInfoService.setTestDeviceId(null);
+        OwnerListingDropdownConfig.resetToDefaults();
         WishlistService.items.value = {};
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
@@ -225,14 +286,36 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final hearts = find.byType(Consumer<WishlistProvider>);
       // Tap heart on FIRST 'Tourist Bus' (cat_bus_01)
-      await tester.tap(hearts.first);
+      final firstBusHeart = find.byKey(
+        const ValueKey('catalog_vehicle_heart_cat_bus_01'),
+      );
+      await tester.scrollUntilVisible(
+        firstBusHeart,
+        200,
+        scrollable: find.descendant(
+          of: find.byType(VehicleCatalogScreen),
+          matching: find.byType(Scrollable),
+        ).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(firstBusHeart);
       await tester.pumpAndSettle();
 
       // Tap heart on THIRD card ('Tourist Bus', cat_bus_02) — must stay distinct!
-      await tester.ensureVisible(hearts.at(2));
-      await tester.tap(hearts.at(2));
+      final thirdBusHeart = find.byKey(
+        const ValueKey('catalog_vehicle_heart_cat_bus_02'),
+      );
+      await tester.scrollUntilVisible(
+        thirdBusHeart,
+        200,
+        scrollable: find.descendant(
+          of: find.byType(VehicleCatalogScreen),
+          matching: find.byType(Scrollable),
+        ).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(thirdBusHeart);
       await tester.pumpAndSettle();
 
       expect(WishlistService.items.value.length, 2);
@@ -330,10 +413,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // cat_bus_01, cat_bus_02, and demo_van_01 are Demo; only complete Scania is Verified; pending & incomplete stay Pending
-      expect(find.text('Demo'), findsNWidgets(3));
+      // demo_van_01 is Demo; only complete Scania is Verified; API 2515 unverified buses, pending & incomplete stay Pending
+      expect(find.text('Demo'), findsOneWidget);
       expect(find.text('Verified'), findsOneWidget);
-      expect(find.text('Pending'), findsNWidgets(2));
+      expect(find.text('Pending'), findsNWidgets(4));
 
       // Remove ONLY first 'Tourist Bus' (cat_bus_01) via UI heart button -> sibling cat_bus_02 remains!
       await tester.tap(find.byIcon(Icons.favorite_rounded).first);

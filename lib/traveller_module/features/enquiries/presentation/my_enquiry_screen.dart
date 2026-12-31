@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:true_travels/traveller_module/features/booking/presentation/booking_details_screen.dart';
+import 'package:true_travels/traveller_module/features/booking/presentation/widgets/booking_flow_chrome.dart';
+import 'package:true_travels/traveller_module/features/booking/providers/booking_provider.dart';
 import 'package:true_travels/traveller_module/features/enquiries/providers/enquiry_provider.dart';
 import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
+import 'package:true_travels/traveller_module/features/vehicles/presentation/vehicle_catalog_screen.dart';
 import 'package:true_travels/traveller_module/home_screen/providers/traveller_home_provider.dart';
 import 'package:true_travels/utils/screen_util.dart';
 
@@ -11,6 +14,7 @@ export 'package:true_travels/traveller_module/features/enquiries/providers/enqui
     show BookingTripItem;
 
 class MyEnquiryScreen extends StatefulWidget {
+  static const String routeName = '/customer_my_bookings';
   final VoidCallback? onBack;
 
   const MyEnquiryScreen({
@@ -23,24 +27,65 @@ class MyEnquiryScreen extends StatefulWidget {
 }
 
 class _MyEnquiryScreenState extends State<MyEnquiryScreen> {
-  // Brand & UI colors matching the mockup
-  static const Color darkTextColor = Color(0xFF1E293B);
-  static const Color bodyTextColor = Color(0xFF475569);
-  static const Color mutedTextColor = Color(0xFF64748B);
-  static const Color activeTabBg = Color(0xFF0D5C75);
-  static const Color activeBubbleBg = Color(0xFF197791);
-  static const Color viewDetailsCyan = Color(0xFF00BDD6);
-  static const Color tripPillBg = Color(0xFFE6F8F5);
-  static const Color tripPillText = Color(0xFF00A3B4);
+  static const Color darkTextColor = BookingWebsiteTheme.darkTeal;
+  static const Color mutedTextColor = BookingWebsiteTheme.mutedText;
+  static const Color activeTabBg = BookingWebsiteTheme.darkTeal;
+  static const Color activeBubbleBg = BookingWebsiteTheme.tealAccent;
+  static const Color viewDetailsCyan = BookingWebsiteTheme.tealAccent;
+  EnquiryProvider? _enquiryProvider;
+
+  @override
+  void initState() {
+    super.initState();
+    try {
+      _enquiryProvider = context.read<EnquiryProvider>();
+      if (widget.onBack == null) {
+        _enquiryProvider?.setStandaloneMyBookingsMounted(true);
+      }
+    } catch (_) {}
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadInitialBookings());
+  }
+
+  @override
+  void dispose() {
+    if (widget.onBack == null) {
+      _enquiryProvider?.setStandaloneMyBookingsMounted(false);
+    }
+    super.dispose();
+  }
+
+  Future<void> _loadInitialBookings() async {
+    if (!mounted) return;
+    final bool hasSession = await BookingProvider.hasAuthenticatedSession();
+    if (!mounted || !hasSession) return;
+    await context.read<EnquiryProvider>().fetchMyBookings();
+  }
+
+  void _onBrowseVehiclesPressed() {
+    if (widget.onBack != null) {
+      try {
+        context.read<TravellerHomeProvider>().setNavIndex(2);
+        return;
+      } catch (_) {}
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => const VehicleCatalogScreen(),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     ScreenUtil.init(context);
     final enquiryProvider = context.watch<EnquiryProvider>();
     final filteredTrips = enquiryProvider.filteredTrips;
+    final bool isLoading = enquiryProvider.isLoadingBookings;
+    final String? errorMsg = enquiryProvider.bookingsError;
+    final bool isRemote = enquiryProvider.hasLoadedRemoteBookings;
 
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      backgroundColor: BookingWebsiteTheme.scaffoldBg(context),
       body: SafeArea(
         bottom: false,
         child: Center(
@@ -49,39 +94,60 @@ class _MyEnquiryScreenState extends State<MyEnquiryScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SizedBox(height: (8).h),
+                SizedBox(height: (6).h),
 
                 // Top Bar: Back Arrow + "My bookings"
                 _buildTopAppBar(),
 
-                SizedBox(height: (12).h),
+                SizedBox(height: (8).h),
 
-                // Header Section: "My Bookings" title + "4 Trips" pill + subtitle
-                _buildHeaderSection(),
-
-                SizedBox(height: (14).h),
-
-                // Filter Chips Row: All (4), Upcoming (3), Completed (1)
-                _buildFilterChipsRow(),
-
-                SizedBox(height: (14).h),
-
-                // Booking List & Concierge Banner
+                // Filter Chips Row + Summary + Booking List inside RefreshIndicator
                 Expanded(
-                  child: ListView(
-                    physics: const BouncingScrollPhysics(),
-                    padding: EdgeInsets.only(bottom: (130).h),
-                    children: [
-                      ...filteredTrips.map((item) => _buildBookingCard(item)),
+                  child: isLoading && filteredTrips.isEmpty
+                      ? const Center(
+                          key: ValueKey('my_bookings_loading_indicator'),
+                          child: CircularProgressIndicator(
+                            color: BookingWebsiteTheme.darkTeal,
+                          ),
+                        )
+                      : RefreshIndicator(
+                          key: const ValueKey('my_bookings_refresh_indicator'),
+                          color: BookingWebsiteTheme.darkTeal,
+                          onRefresh: () => context
+                              .read<EnquiryProvider>()
+                              .fetchMyBookings(forceRefresh: true),
+                          child: ListView(
+                            physics: const AlwaysScrollableScrollPhysics(
+                              parent: BouncingScrollPhysics(),
+                            ),
+                            padding: EdgeInsets.only(bottom: (130).h),
+                            children: [
+                              // Website Dark Teal Gradient Summary Header
+                              _buildWebsiteHeaderBanner(),
 
-                      if (filteredTrips.isEmpty) _buildEmptyState(),
+                              SizedBox(height: (12).h),
 
-                      SizedBox(height: (6).h),
+                              // Filter Chips Row: All, Upcoming, Completed
+                              _buildFilterChipsRow(),
 
-                      // 328 × 72 Hug Concierge Help Banner
-                      _buildConciergeBanner(),
-                    ],
-                  ),
+                              SizedBox(height: (12).h),
+
+                              if (errorMsg != null &&
+                                  errorMsg.isNotEmpty &&
+                                  filteredTrips.isEmpty)
+                                _buildErrorState(errorMsg)
+                              else if (filteredTrips.isEmpty && !isLoading)
+                                _buildEmptyState(isRemote: isRemote)
+                              else
+                                _buildResponsiveCardsSection(filteredTrips),
+
+                              SizedBox(height: (8).h),
+
+                              // Concierge Help Banner
+                              _buildConciergeBanner(),
+                            ],
+                          ),
+                        ),
                 ),
               ],
             ),
@@ -91,7 +157,100 @@ class _MyEnquiryScreenState extends State<MyEnquiryScreen> {
     );
   }
 
-  /// Top App Bar matching mockup: Back icon + "My bookings"
+  Widget _buildResponsiveCardsSection(List<BookingTripItem> items) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 720) {
+          return Column(
+            children: items.map(_buildBookingCard).toList(growable: false),
+          );
+        }
+
+        // Two-column responsive grid on tablet/landscape matching website screenshot
+        final List<Widget> rows = <Widget>[];
+        for (int i = 0; i < items.length; i += 2) {
+          final leftItem = items[i];
+          final rightItem = i + 1 < items.length ? items[i + 1] : null;
+          rows.add(
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: (16).w, vertical: (6).h),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: _buildBookingCard(leftItem, horizontalMargin: 0),
+                  ),
+                  SizedBox(width: (12).w),
+                  Expanded(
+                    child: rightItem != null
+                        ? _buildBookingCard(rightItem, horizontalMargin: 0)
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+        return Column(children: rows);
+      },
+    );
+  }
+
+  Widget _buildErrorState(String message) {
+    return Container(
+      key: const ValueKey('my_bookings_error_state'),
+      margin: EdgeInsets.symmetric(horizontal: (16).w, vertical: (16).h),
+      padding: EdgeInsets.all((18).w),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular((16).r),
+        border: Border.all(color: const Color(0xFFFECACA)),
+      ),
+      child: Column(
+        children: [
+          Icon(
+            Icons.error_outline_rounded,
+            size: (36).sp,
+            color: const Color(0xFFDC2626),
+          ),
+          SizedBox(height: (8).h),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.poppins(
+              fontSize: (13).sp,
+              fontWeight: FontWeight.w500,
+              color: darkTextColor,
+            ),
+          ),
+          SizedBox(height: (12).h),
+          ElevatedButton(
+            key: const ValueKey('my_bookings_retry_button'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: BookingWebsiteTheme.darkTeal,
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular((10).r),
+              ),
+            ),
+            onPressed: () => context
+                .read<EnquiryProvider>()
+                .fetchMyBookings(forceRefresh: true),
+            child: Text(
+              'Retry',
+              style: GoogleFonts.poppins(
+                fontWeight: FontWeight.w600,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Top App Bar: Back icon + "My bookings"
   Widget _buildTopAppBar() {
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: (16).w),
@@ -133,20 +292,38 @@ class _MyEnquiryScreenState extends State<MyEnquiryScreen> {
     );
   }
 
-  /// Header Section: "My Bookings" + "4 Trips" badge + subtitle
-  Widget _buildHeaderSection() {
+  /// Dark Teal Gradient Summary Header matching website screenshot
+  Widget _buildWebsiteHeaderBanner() {
     final countAll = context.watch<EnquiryProvider>().countAll;
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: (16).w),
+    return Container(
+      key: const ValueKey('my_bookings_header_card'),
+      margin: EdgeInsets.symmetric(horizontal: (16).w, vertical: (4).h),
+      padding: EdgeInsets.all((16).w),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular((18).r),
+        gradient: const LinearGradient(
+          colors: [
+            BookingWebsiteTheme.darkTeal,
+            BookingWebsiteTheme.tealAccent,
+          ],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: BookingWebsiteTheme.darkTeal.withValues(alpha: 0.16),
+            blurRadius: (12).r,
+            offset: Offset(0, (4).h),
+          ),
+        ],
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(height: (40).h),
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Expanded(
+              Flexible(
                 child: Text(
                   'My Bookings',
                   maxLines: 1,
@@ -154,39 +331,63 @@ class _MyEnquiryScreenState extends State<MyEnquiryScreen> {
                   style: GoogleFonts.poppins(
                     fontSize: (20).sp,
                     fontWeight: FontWeight.w700,
-                    color: darkTextColor,
+                    color: Colors.white,
                     letterSpacing: -0.3,
                   ),
                 ),
               ),
-              SizedBox(width: (8).w),
-              Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: (10).w,
-                  vertical: (4).h,
-                ),
-                decoration: BoxDecoration(
-                  color: tripPillBg,
-                  borderRadius: BorderRadius.circular((14).r),
-                ),
-                child: Text(
-                  '$countAll Trips',
-                  style: GoogleFonts.poppins(
-                    fontSize: (12).sp,
-                    fontWeight: FontWeight.w700,
-                    color: tripPillText,
-                  ),
+              SizedBox(width: (6).w),
+              Text(
+                '($countAll)',
+                style: GoogleFonts.poppins(
+                  fontSize: (18).sp,
+                  fontWeight: FontWeight.w700,
+                  color: BookingWebsiteTheme.limeCta,
                 ),
               ),
             ],
           ),
-          SizedBox(height: (4).h),
+          SizedBox(height: (6).h),
           Text(
-            'Manage your scheduled & past journeys',
+            'Track your trips: Request → Owner Approval → 20% Advance Payment → Confirmed.',
             style: GoogleFonts.poppins(
-              fontSize: (12).sp,
+              fontSize: (11.5).sp,
               fontWeight: FontWeight.w400,
-              color: mutedTextColor,
+              color: Colors.white.withValues(alpha: 0.88),
+              height: 1.4,
+            ),
+          ),
+          SizedBox(height: (12).h),
+          SizedBox(
+            height: (40).h,
+            child: ElevatedButton.icon(
+              key: const ValueKey('my_bookings_browse_vehicles_button'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: BookingWebsiteTheme.limeCta,
+                foregroundColor: BookingWebsiteTheme.darkTeal,
+                elevation: 0,
+                padding: EdgeInsets.symmetric(horizontal: (14).w),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular((12).r),
+                ),
+              ),
+              onPressed: _onBrowseVehiclesPressed,
+              icon: Icon(
+                Icons.directions_bus_outlined,
+                size: (17).sp,
+                color: BookingWebsiteTheme.darkTeal,
+              ),
+              label: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  'Browse Vehicles',
+                  style: GoogleFonts.poppins(
+                    fontSize: (12.5).sp,
+                    fontWeight: FontWeight.w700,
+                    color: BookingWebsiteTheme.darkTeal,
+                  ),
+                ),
+              ),
             ),
           ),
         ],
@@ -194,7 +395,7 @@ class _MyEnquiryScreenState extends State<MyEnquiryScreen> {
     );
   }
 
-  /// Filter Chips Row: All 4, Upcoming 3, Completed 1
+  /// Filter Chips Row: All, Upcoming, Completed, Cancelled
   Widget _buildFilterChipsRow() {
     final enquiryProvider = context.watch<EnquiryProvider>();
     return SingleChildScrollView(
@@ -217,12 +418,16 @@ class _MyEnquiryScreenState extends State<MyEnquiryScreen> {
             label: 'Completed',
             count: enquiryProvider.countCompleted,
           ),
+          SizedBox(width: (10).w),
+          _buildFilterChip(
+            label: 'Cancelled',
+            count: enquiryProvider.countCancelled,
+          ),
         ],
       ),
     );
   }
 
-  /// Individual filter chip matching mockup
   Widget _buildFilterChip({
     required String label,
     required int count,
@@ -248,13 +453,13 @@ class _MyEnquiryScreenState extends State<MyEnquiryScreen> {
           color: isSelected ? activeTabBg : Colors.white,
           borderRadius: BorderRadius.circular((22).r),
           border: Border.all(
-            color: isSelected ? activeTabBg : const Color(0xFFE2E8F0),
+            color: isSelected ? activeTabBg : BookingWebsiteTheme.cardBorder,
             width: 1.0,
           ),
           boxShadow: [
             BoxShadow(
               color: isSelected
-                  ? activeTabBg.withValues(alpha: 0.25)
+                  ? activeTabBg.withValues(alpha: 0.22)
                   : Colors.black.withValues(alpha: 0.02),
               blurRadius: (6).r,
               offset: Offset(0, (2).h),
@@ -284,7 +489,9 @@ class _MyEnquiryScreenState extends State<MyEnquiryScreen> {
                 minHeight: (20).h,
               ),
               decoration: BoxDecoration(
-                color: isSelected ? activeBubbleBg : const Color(0xFFEEF2F6),
+                color: isSelected
+                    ? activeBubbleBg
+                    : BookingWebsiteTheme.tealSummaryTile,
                 borderRadius: BorderRadius.circular((12).r),
               ),
               child: Center(
@@ -293,7 +500,7 @@ class _MyEnquiryScreenState extends State<MyEnquiryScreen> {
                   style: GoogleFonts.poppins(
                     fontSize: (11).sp,
                     fontWeight: FontWeight.w700,
-                    color: isSelected ? Colors.white : const Color(0xFF475569),
+                    color: isSelected ? Colors.white : darkTextColor,
                     height: 1.1,
                   ),
                 ),
@@ -305,10 +512,183 @@ class _MyEnquiryScreenState extends State<MyEnquiryScreen> {
     );
   }
 
-  /// Booking Card matching mockup
-  Widget _buildBookingCard(BookingTripItem item) {
-    final bool isConfirmed = item.status == 'Confirmed';
+  /// Resolves the 3 website progress stages strictly from actual backend
+  /// status & payment fields without inventing transitions.
+  ({bool isRejected, int activeStep}) _resolveProgressState(
+    BookingTripItem item,
+  ) {
+    final statusCode = (item.bookingStatusCode ?? '').trim();
+    final statusLower = item.status.trim().toLowerCase();
+    final payLower = (item.paymentStatus ?? '').trim().toLowerCase();
 
+    final bool isRejectedOrCancelled = statusCode == '4' ||
+        statusCode == '5' ||
+        statusLower == 'rejected' ||
+        statusLower == 'cancelled';
+    if (isRejectedOrCancelled) {
+      return (isRejected: true, activeStep: 0);
+    }
+
+    final bool isPaidAdvance = payLower == 'paid' ||
+        payLower == 'advance_paid' ||
+        payLower == '20% paid' ||
+        payLower == 'partial' ||
+        payLower == 'partially paid' ||
+        ((statusCode == '3' ||
+                statusCode == '6' ||
+                statusLower == 'confirmed' ||
+                statusLower == 'completed') &&
+            payLower != 'unpaid');
+    if (isPaidAdvance) {
+      return (isRejected: false, activeStep: 3);
+    }
+
+    final bool isAccepted = statusCode == '2' ||
+        statusCode == '3' ||
+        statusCode == '6' ||
+        statusLower == 'accepted' ||
+        statusLower == 'confirmed' ||
+        statusLower == 'completed';
+    if (isAccepted) {
+      return (isRejected: false, activeStep: 2);
+    }
+
+    return (isRejected: false, activeStep: 1);
+  }
+
+  Widget _buildStatusBadge(BookingTripItem item) {
+    final statusCode = (item.bookingStatusCode ?? '').trim();
+    final statusLower = item.status.trim().toLowerCase();
+
+    final Color bg;
+    final Color border;
+    final Color textColor;
+
+    if (statusCode == '4' ||
+        statusCode == '5' ||
+        statusLower == 'rejected' ||
+        statusLower == 'cancelled') {
+      bg = const Color(0xFFFEE2E2);
+      border = const Color(0xFFFECACA);
+      textColor = const Color(0xFFB91C1C);
+    } else if (statusCode == '2' ||
+        statusCode == '3' ||
+        statusCode == '6' ||
+        statusLower == 'accepted' ||
+        statusLower == 'confirmed' ||
+        statusLower == 'completed') {
+      bg = BookingWebsiteTheme.completedPillBg;
+      border = BookingWebsiteTheme.completedPillBorder;
+      textColor = BookingWebsiteTheme.completedText;
+    } else {
+      bg = const Color(0xFFFEF3C7);
+      border = const Color(0xFFFDE68A);
+      textColor = const Color(0xFF92400E);
+    }
+
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: (10).w, vertical: (4).h),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular((12).r),
+        border: Border.all(color: border),
+      ),
+      child: Text(
+        item.status,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: GoogleFonts.poppins(
+          fontSize: (10.5).sp,
+          fontWeight: FontWeight.w700,
+          color: textColor,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBookingProgressRow(BookingTripItem item) {
+    final state = _resolveProgressState(item);
+    return Row(
+      children: [
+        Expanded(
+          child: _buildProgressPill(
+            label: '1. Requested',
+            isCurrent: !state.isRejected && state.activeStep == 1,
+            isCompleted: !state.isRejected && state.activeStep > 1,
+          ),
+        ),
+        SizedBox(width: (6).w),
+        Expanded(
+          child: _buildProgressPill(
+            label: '2. Accepted',
+            isCurrent: !state.isRejected && state.activeStep == 2,
+            isCompleted: !state.isRejected && state.activeStep > 2,
+          ),
+        ),
+        SizedBox(width: (6).w),
+        Expanded(
+          child: _buildProgressPill(
+            label: '3. 20% Paid',
+            isCurrent: !state.isRejected && state.activeStep == 3,
+            isCompleted: false,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildProgressPill({
+    required String label,
+    required bool isCurrent,
+    required bool isCompleted,
+  }) {
+    final Color bg;
+    final Color border;
+    final Color textColor;
+    if (isCurrent) {
+      bg = BookingWebsiteTheme.limeCta;
+      border = BookingWebsiteTheme.limeCta;
+      textColor = BookingWebsiteTheme.darkTeal;
+    } else if (isCompleted) {
+      bg = BookingWebsiteTheme.completedPillBg;
+      border = BookingWebsiteTheme.completedPillBorder;
+      textColor = BookingWebsiteTheme.completedText;
+    } else {
+      bg = const Color(0xFFF1F5F9);
+      border = const Color(0xFFE2E8F0);
+      textColor = mutedTextColor;
+    }
+
+    return Container(
+      height: (30).h,
+      padding: EdgeInsets.symmetric(horizontal: (6).w),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular((8).r),
+        border: Border.all(color: border),
+      ),
+      child: Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            label,
+            maxLines: 1,
+            style: GoogleFonts.poppins(
+              fontSize: (10.5).sp,
+              fontWeight: FontWeight.w700,
+              color: textColor,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Website-aligned Booking Card displaying actual API/EnquiryProvider data
+  Widget _buildBookingCard(
+    BookingTripItem item, {
+    double horizontalMargin = 16,
+  }) {
     void navigateToDetails() {
       CustomerVehicleModel? linkedVehicle = item.vehicle;
       if (linkedVehicle == null &&
@@ -329,7 +709,9 @@ class _MyEnquiryScreenState extends State<MyEnquiryScreen> {
         MaterialPageRoute(
           builder: (context) => BookingDetailsScreen(
             bookingId: item.id,
+            bookingCode: item.bookingCode,
             title: item.title,
+            busNumber: item.busNumber,
             imageAsset: linkedVehicle?.primaryPhoto ?? item.imageAsset,
             travelDate: item.date,
             route: item.route,
@@ -339,372 +721,391 @@ class _MyEnquiryScreenState extends State<MyEnquiryScreen> {
             vehicleFare: item.vehicleFare,
             taxesAndCharges: item.taxesAndCharges,
             totalPaid: item.totalPaid,
+            advanceAmount: item.advanceAmount,
+            balanceAmount: item.balanceAmount,
             paymentStatus: item.paymentStatus,
             paymentMode: item.paymentMode,
             transactionId: item.transactionId,
             tripPurpose: item.tripPurpose,
             vehicle: linkedVehicle,
+            cancellation: item.cancellation,
             rating: item.rating,
+            useRemoteApiDetail: item.isRemote,
             showDefaultBillingFallback: false,
           ),
         ),
       );
     }
 
+    final String? refText = (item.bookingCode ?? '').trim().isNotEmpty
+        ? ((item.busNumber ?? '').trim().isNotEmpty
+            ? '${item.bookingCode!} · ${item.busNumber!}'
+            : item.bookingCode!)
+        : null;
+    final String passengerSummary = (item.seatsBooked ?? '').trim().isNotEmpty
+        ? ((item.approxKm ?? '').trim().isNotEmpty
+            ? '${item.seatsBooked!} · ${item.approxKm!} km'
+            : item.seatsBooked!)
+        : ((item.approxKm ?? '').trim().isNotEmpty
+            ? '${item.seatCapacity} · ${item.approxKm!} km'
+            : item.seatCapacity);
+    final bool hasOwnerContact = (item.ownerName ?? '').trim().isNotEmpty ||
+        (item.ownerMobile ?? '').trim().isNotEmpty;
+    final bool hasFareSummary = (item.totalPaid ?? '').trim().isNotEmpty ||
+        (item.advanceAmount ?? '').trim().isNotEmpty ||
+        (item.balanceAmount ?? '').trim().isNotEmpty;
+
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: navigateToDetails,
       child: Container(
-        margin: EdgeInsets.symmetric(horizontal: (16).w, vertical: (7).h),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular((16).r),
-          border: Border.all(
-            color: const Color(0xFFE2E8F0),
-            width: 1.0,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.04),
-              blurRadius: (8).r,
-              offset: Offset(0, (2).h),
-            ),
-          ],
+        margin: EdgeInsets.symmetric(
+          horizontal: horizontalMargin.w,
+          vertical: (7).h,
         ),
-        child: Padding(
-        padding: EdgeInsets.all((12).w),
-        child: Row(
+        padding: EdgeInsets.all((14).w),
+        decoration: BookingWebsiteTheme.cardDecoration(),
+        child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Left Vehicle Image with overlaid status badge
-            SizedBox(
-              width: MediaQuery.sizeOf(context).width < 350 ? (116).w : (144).w,
-              height: (165).h,
-              child: Stack(
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular((12).r),
+            // Top Row: Image + Ref/Route/Title + Status Badge
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular((12).r),
+                  child: SizedBox(
+                    width: (62).w,
+                    height: (54).h,
                     child: CustomerVehicleModel.buildPhotoWidget(
                       item.vehicle?.primaryPhoto ?? item.imageAsset,
-                      width: MediaQuery.sizeOf(context).width < 350
-                          ? (116).w
-                          : (145).w,
-                      height: (165).h,
+                      width: (62).w,
+                      height: (54).h,
                       fit: BoxFit.cover,
                       errorBuilder: () => Container(
-                        width: (100).w,
-                        height: (115).h,
-                        color: const Color(0xFFF1F5F9),
+                        color: BookingWebsiteTheme.tealSummaryTile,
                         child: const Icon(
                           Icons.directions_bus_rounded,
                           color: viewDetailsCyan,
-                          size: 36,
+                          size: 28,
                         ),
                       ),
                     ),
                   ),
-
-                  // Status badge pill overlaid on top-left of image
-                  Positioned(
-                    top: (8).h,
-                    left: (8).w,
-                    child: Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: (7).w,
-                        vertical: (3).h,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isConfirmed
-                            ? const Color(0xFFE6F9F0)
-                            : const Color(0xFFE0F7FA),
-                        borderRadius: BorderRadius.circular((10).r),
-                        border: Border.all(
-                          color: isConfirmed
-                              ? const Color(0xFFB9F1D4)
-                              : const Color(0xFFB2EBF2),
-                          width: 0.8,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (isConfirmed)
-                            Container(
-                              width: (6).w,
-                              height: (6).w,
-                              decoration: const BoxDecoration(
-                                color: Color(0xFF00965C),
-                                shape: BoxShape.circle,
-                              ),
-                            )
-                          else
-                            Icon(
-                              Icons.check_circle_outline_rounded,
-                              size: (11).sp,
-                              color: const Color(0xFF00A3B4),
-                            ),
-                          SizedBox(width: (4).w),
-                          Text(
-                            item.status,
-                            style: GoogleFonts.poppins(
-                              fontSize: (9.5).sp,
-                              fontWeight: FontWeight.w600,
-                              color: isConfirmed
-                                  ? const Color(0xFF007D56)
-                                  : const Color(0xFF00A3B4),
-                              height: 1.1,
-                            ),
+                ),
+                SizedBox(width: (10).w),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (refText != null) ...[
+                        Text(
+                          refText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                            fontSize: (11).sp,
+                            fontWeight: FontWeight.w700,
+                            color: viewDetailsCyan,
                           ),
-                        ],
+                        ),
+                        SizedBox(height: (1).h),
+                      ],
+                      Text(
+                        item.route,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                          fontSize: (14).sp,
+                          fontWeight: FontWeight.w700,
+                          color: darkTextColor,
+                          height: 1.25,
+                        ),
                       ),
-                    ),
+                      SizedBox(height: (2).h),
+                      Text(
+                        item.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                          fontSize: (11.5).sp,
+                          fontWeight: FontWeight.w500,
+                          color: mutedTextColor,
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+                SizedBox(width: (6).w),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: (108).w),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: _buildStatusBadge(item),
+                  ),
+                ),
+              ],
             ),
 
-            SizedBox(width: (12).w),
+            SizedBox(height: (12).h),
 
-            // Right Details Column
-            Expanded(
+            // Progress Pills: 1. Requested -> 2. Accepted -> 3. 20% Paid
+            _buildBookingProgressRow(item),
+
+            SizedBox(height: (12).h),
+
+            // Trip & Optional Owner Contact Grid
+            Container(
+              width: double.infinity,
+              padding: EdgeInsets.all((12).w),
+              decoration: BoxDecoration(
+                color: BookingWebsiteTheme.tealSummaryTile,
+                borderRadius: BorderRadius.circular((12).r),
+                border: Border.all(color: BookingWebsiteTheme.cardBorder),
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Title + Rating Badge Row
                   Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
-                        child: Text(
-                          item.title,
-                          style: GoogleFonts.poppins(
-                            fontSize: (15).sp,
-                            fontWeight: FontWeight.w700,
-                            color: darkTextColor,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        child: _buildInfoPair(
+                          label: 'Dates',
+                          value: item.date,
                         ),
                       ),
-                      SizedBox(width: (6).w),
-                      Container(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: (6).w,
-                          vertical: (2.5).h,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFFFBEB),
-                          borderRadius: BorderRadius.circular((6).r),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Image.asset(
-                              'Assets/traveller_module/my_enqury_Assets/star_icon_1 (1).png',
-                              width: (11).w,
-                              height: (11).w,
-                              fit: BoxFit.contain,
-                              errorBuilder: (context, error, stackTrace) => Icon(
-                                Icons.star_rounded,
-                                size: (12).sp,
-                                color: const Color(0xFFF59E0B),
-                              ),
-                            ),
-                            SizedBox(width: (3).w),
-                            Text(
-                              item.rating.toStringAsFixed(1),
-                              style: GoogleFonts.poppins(
-                                fontSize: (11).sp,
-                                fontWeight: FontWeight.w700,
-                                color: darkTextColor,
-                                height: 1.1,
-                              ),
-                            ),
-                          ],
+                      SizedBox(width: (10).w),
+                      Expanded(
+                        child: _buildInfoPair(
+                          label: (item.approxKm ?? '').trim().isNotEmpty
+                              ? 'Passengers / KM'
+                              : 'Passengers',
+                          value: passengerSummary,
                         ),
                       ),
                     ],
                   ),
-
-                  SizedBox(height: (13).h),
-
-                  // Date Row: date_icon_1.png in teal + Date Text
-                  Row(
-                    children: [
-                      Image.asset(
-                        'Assets/traveller_module/my_enqury_Assets/date_icon_1.png',
-                        width: (13).w,
-                        height: (13).w,
-                        fit: BoxFit.contain,
-                        color: const Color(0xFF00A3B4),
-                        errorBuilder: (context, error, stackTrace) => Icon(
-                          Icons.calendar_today_outlined,
-                          size: (13).sp,
-                          color: const Color(0xFF00A3B4),
-                        ),
-                      ),
-                      SizedBox(width: (6).w),
-                      Expanded(
-                        child: Text(
-                          item.date,
-                          style: GoogleFonts.poppins(
-                            fontSize: (11.5).sp,
-                            fontWeight: FontWeight.w400,
-                            color: bodyTextColor,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  SizedBox(height: (13).h),
-
-                  // Route Row: send_icon_1.png in teal + Route Text
-                  Row(
-                    children: [
-                      Image.asset(
-                        'Assets/traveller_module/my_enqury_Assets/share_icon_5.png',
-                        width: (13).w,
-                        height: (13).w,
-                        fit: BoxFit.contain,
-                        color: const Color(0xFF00A3B4),
-                        errorBuilder: (context, error, stackTrace) => Icon(
-                          Icons.alt_route_rounded,
-                          size: (13).sp,
-                          color: const Color(0xFF00A3B4),
-                        ),
-                      ),
-                      SizedBox(width: (6).w),
-                      Expanded(
-                        child: Text(
-                          item.route,
-                          style: GoogleFonts.poppins(
-                            fontSize: (11.5).sp,
-                            fontWeight: FontWeight.w500,
-                            color: bodyTextColor,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  SizedBox(height: (13).h),
-
-                  // Seats Row: seat_icon_2.png in teal + Seat Text
-                  Row(
-                    children: [
-                      Image.asset(
-                        'Assets/traveller_module/my_enqury_Assets/seat_icon_2.png',
-                        width: (13).w,
-                        height: (13).w,
-                        fit: BoxFit.contain,
-                        color: const Color(0xFF00A3B4),
-                        errorBuilder: (context, error, stackTrace) => Icon(
-                          Icons.person_outline_rounded,
-                          size: (13).sp,
-                          color: const Color(0xFF00A3B4),
-                        ),
-                      ),
-                      SizedBox(width: (6).w),
-                      Expanded(
-                        child: Text(
-                          item.seatCapacity,
-                          style: GoogleFonts.poppins(
-                            fontSize: (11.5).sp,
-                            fontWeight: FontWeight.w400,
-                            color: bodyTextColor,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  if (item.tripPurpose != null &&
-                      item.tripPurpose!.trim().isNotEmpty) ...[
-                    SizedBox(height: (8).h),
+                  if (hasOwnerContact) ...[
+                    SizedBox(height: (10).h),
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(
-                          Icons.event_note_outlined,
-                          size: (13).sp,
-                          color: const Color(0xFF00A3B4),
-                        ),
-                        SizedBox(width: (6).w),
                         Expanded(
-                          child: Text(
-                            'Purpose: ${item.tripPurpose!.trim()}',
-                            style: GoogleFonts.poppins(
-                              fontSize: (11).sp,
-                              fontWeight: FontWeight.w500,
-                              color: const Color(0xFF0F766E),
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                          child: _buildInfoPair(
+                            label: 'Owner',
+                            value: (item.ownerName ?? '').trim().isNotEmpty
+                                ? item.ownerName!.trim()
+                                : '-',
+                          ),
+                        ),
+                        SizedBox(width: (10).w),
+                        Expanded(
+                          child: _buildInfoPair(
+                            label: 'Contact',
+                            value: (item.ownerMobile ?? '').trim().isNotEmpty
+                                ? item.ownerMobile!.trim()
+                                : '-',
                           ),
                         ),
                       ],
                     ),
                   ],
+                  if ((item.tripPurpose ?? '').trim().isNotEmpty) ...[
+                    SizedBox(height: (8).h),
+                    Text(
+                      'Purpose: ${item.tripPurpose!.trim()}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                        fontSize: (11).sp,
+                        fontWeight: FontWeight.w600,
+                        color: viewDetailsCyan,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
 
-                  SizedBox(height: (16).h),
-
-                  // View Details -> Cyan Pill Button
-                  Align(
-                    alignment: Alignment.center,
-                    child: GestureDetector(
-                      onTap: navigateToDetails,
-                      child: Container(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: (15).w,
-                          vertical: (11).h,
+            if (hasFareSummary) ...[
+              SizedBox(height: (10).h),
+              Container(
+                width: double.infinity,
+                padding: EdgeInsets.all((12).w),
+                decoration: BoxDecoration(
+                  color: BookingWebsiteTheme.tealSummaryTile,
+                  borderRadius: BorderRadius.circular((12).r),
+                  border: Border.all(color: BookingWebsiteTheme.cardBorder),
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _buildFareColumn(
+                            label: 'Est. Total',
+                            value: (item.totalPaid ?? '').trim().isNotEmpty
+                                ? item.totalPaid!.trim()
+                                : '-',
+                            valueColor: darkTextColor,
+                          ),
                         ),
-                        decoration: BoxDecoration(
-                          color: viewDetailsCyan,
-                          borderRadius: BorderRadius.circular((19).r),
+                        Expanded(
+                          child: _buildFareColumn(
+                            label: '20% Advance',
+                            value: (item.advanceAmount ?? '').trim().isNotEmpty
+                                ? item.advanceAmount!.trim()
+                                : '-',
+                            valueColor: viewDetailsCyan,
+                          ),
                         ),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                'View Details',
-                                style: GoogleFonts.poppins(
-                                  fontSize: (11.5).sp,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.white,
-                                  height: 1.1,
-                                ),
-                              ),
-                              SizedBox(width: (4).w),
-                              Icon(
-                                Icons.arrow_forward_rounded,
-                                size: (14).sp,fontWeight:FontWeight.bold,
-                                color: Colors.white,
-                              ),
-                            ],
+                        Expanded(
+                          child: _buildFareColumn(
+                            label: 'Balance (80%)',
+                            value: (item.balanceAmount ?? '').trim().isNotEmpty
+                                ? item.balanceAmount!.trim()
+                                : '-',
+                            valueColor: darkTextColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if ((item.paymentStatus ?? '').trim().isNotEmpty) ...[
+                      SizedBox(height: (6).h),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          'Payment: ${item.paymentStatus!.trim()}',
+                          style: GoogleFonts.poppins(
+                            fontSize: (10).sp,
+                            fontWeight: FontWeight.w600,
+                            color: mutedTextColor,
                           ),
                         ),
                       ),
-                    ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+
+            SizedBox(height: (12).h),
+
+            // View Details CTA (No fake Cancel button since backend Cancel API is not yet available)
+            SizedBox(
+              width: double.infinity,
+              height: (42).h,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: BookingWebsiteTheme.darkTeal,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular((12).r),
                   ),
-                ],
+                ),
+                onPressed: navigateToDetails,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'View Details',
+                        style: GoogleFonts.poppins(
+                          fontSize: (12.5).sp,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                      SizedBox(width: (6).w),
+                      Icon(
+                        Icons.arrow_forward_rounded,
+                        size: (15).sp,
+                        color: BookingWebsiteTheme.limeCta,
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ],
         ),
       ),
-    ),
-  );
-}
+    );
+  }
 
-  /// 328 × 72 Hug Concierge Help Banner at the bottom of the list
+  Widget _buildInfoPair({
+    required String label,
+    required String value,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.poppins(
+            fontSize: (10).sp,
+            fontWeight: FontWeight.w500,
+            color: mutedTextColor,
+          ),
+        ),
+        SizedBox(height: (2).h),
+        Text(
+          value,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.poppins(
+            fontSize: (11.5).sp,
+            fontWeight: FontWeight.w700,
+            color: darkTextColor,
+            height: 1.25,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFareColumn({
+    required String label,
+    required String value,
+    required Color valueColor,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.poppins(
+            fontSize: (10).sp,
+            fontWeight: FontWeight.w500,
+            color: mutedTextColor,
+          ),
+        ),
+        SizedBox(height: (2).h),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            value,
+            maxLines: 1,
+            style: GoogleFonts.poppins(
+              fontSize: (12).sp,
+              fontWeight: FontWeight.w700,
+              color: valueColor,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Concierge Help Banner at the bottom of the list
   Widget _buildConciergeBanner() {
     return Container(
       margin: EdgeInsets.symmetric(horizontal: (16).w, vertical: (10).h),
@@ -712,30 +1113,15 @@ class _MyEnquiryScreenState extends State<MyEnquiryScreen> {
         horizontal: (12).w,
         vertical: (12).h,
       ),
-      decoration: BoxDecoration(
-        color: const Color(0xFFEEF2FF),
-        borderRadius: BorderRadius.circular((16).r),
-        border: Border.all(
-          color: const Color(0xFFE0E7FF),
-          width: 1.0,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: (6).r,
-            offset: Offset(0, (2).h),
-          ),
-        ],
-      ),
+      decoration: BookingWebsiteTheme.cardDecoration(),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          // Support Icon Container
           Container(
             width: (42).w,
             height: (42).w,
             decoration: BoxDecoration(
-              color: const Color(0xFFF1F3FF),
+              color: BookingWebsiteTheme.tealSummaryTile,
               borderRadius: BorderRadius.circular((10).r),
             ),
             padding: EdgeInsets.all((9).w),
@@ -744,15 +1130,12 @@ class _MyEnquiryScreenState extends State<MyEnquiryScreen> {
               fit: BoxFit.contain,
               errorBuilder: (context, error, stackTrace) => const Icon(
                 Icons.support_agent_rounded,
-                color: Color(0xFF0D5C75),
+                color: BookingWebsiteTheme.darkTeal,
                 size: 20,
               ),
             ),
           ),
-
           SizedBox(width: (12).w),
-
-          // Text Column: "Need help with a trip?" + "24/7 dedicated travel concierge"
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -778,10 +1161,7 @@ class _MyEnquiryScreenState extends State<MyEnquiryScreen> {
               ],
             ),
           ),
-
           SizedBox(width: (8).w),
-
-          // "Chat" Button
           GestureDetector(
             onTap: () {
               ScaffoldMessenger.of(context).showSnackBar(
@@ -790,7 +1170,7 @@ class _MyEnquiryScreenState extends State<MyEnquiryScreen> {
                     'Opening 24/7 Travel Concierge Chat...',
                     style: GoogleFonts.poppins(),
                   ),
-                  backgroundColor: const Color(0xFF00A3B4),
+                  backgroundColor: viewDetailsCyan,
                 ),
               );
             },
@@ -800,26 +1180,15 @@ class _MyEnquiryScreenState extends State<MyEnquiryScreen> {
                 vertical: (7).h,
               ),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: BookingWebsiteTheme.limeCta,
                 borderRadius: BorderRadius.circular((10).r),
-                border: Border.all(
-                  color: const Color(0xFFE2E8F0),
-                  width: 1.0,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.04),
-                    blurRadius: (4).r,
-                    offset: Offset(0, (1).h),
-                  ),
-                ],
               ),
               child: Text(
                 'Chat',
                 style: GoogleFonts.poppins(
                   fontSize: (12.5).sp,
                   fontWeight: FontWeight.w700,
-                  color: const Color(0xFF0D5C75),
+                  color: BookingWebsiteTheme.darkTeal,
                 ),
               ),
             ),
@@ -830,9 +1199,17 @@ class _MyEnquiryScreenState extends State<MyEnquiryScreen> {
   }
 
   /// Empty state when filter has no items
-  Widget _buildEmptyState() {
+  Widget _buildEmptyState({bool isRemote = false}) {
     final selectedTab = context.watch<EnquiryProvider>().selectedTab;
+    final String emptyMessage = switch (selectedTab) {
+      'All' => isRemote ? 'No bookings yet' : 'No bookings found in "All"',
+      'Upcoming' => 'No upcoming bookings found',
+      'Completed' => 'No completed bookings found',
+      'Cancelled' => 'No cancelled bookings found',
+      _ => 'No bookings found in "$selectedTab"',
+    };
     return Container(
+      key: const ValueKey('my_bookings_empty_state'),
       padding: EdgeInsets.symmetric(vertical: (40).h, horizontal: (24).w),
       alignment: Alignment.center,
       child: Column(
@@ -840,11 +1217,12 @@ class _MyEnquiryScreenState extends State<MyEnquiryScreen> {
           Icon(
             Icons.inbox_outlined,
             size: (48).sp,
-            color: const Color(0xFFCBD5E1),
+            color: const Color(0xFF94A3B8),
           ),
           SizedBox(height: (12).h),
           Text(
-            'No bookings found in "$selectedTab"',
+            emptyMessage,
+            textAlign: TextAlign.center,
             style: GoogleFonts.poppins(
               fontSize: (14).sp,
               fontWeight: FontWeight.w600,

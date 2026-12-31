@@ -2,17 +2,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+import 'package:true_travels/features/bookings/models/booking_models.dart';
+import 'package:true_travels/features/common/navigation/app_route_observer.dart';
 import 'package:true_travels/owner_module/bookings/presentation/owner_booking_details_screen.dart';
 import 'package:true_travels/owner_module/bookings/presentation/owner_bookings_screen.dart';
-import 'package:true_travels/owner_module/bookings/presentation/owner_confirmed_trip_details_screen.dart';
 import 'package:true_travels/owner_module/home/providers/owner_dashboard_provider.dart';
 import 'package:true_travels/owner_module/home/presentation/widgets/owner_bottom_navigation_bar.dart';
 import 'package:true_travels/owner_module/listing/presentation/list_vehicle_screen.dart';
 import 'package:true_travels/owner_module/listing/presentation/listing_workspace_screen.dart';
+import 'package:true_travels/owner_module/listing/providers/owner_vehicle_listing_provider.dart';
 import 'package:true_travels/owner_module/profile/presentation/owner_profile_screen.dart';
 import 'package:true_travels/owner_module/slots/presentation/owner_manage_slots_screen.dart';
 import 'package:true_travels/owner_module/subscription/presentation/owner_subscription_screen.dart';
 import 'package:true_travels/owner_module/subscription/providers/owner_subscription_provider.dart';
+import 'package:true_travels/traveller_module/features/booking/presentation/widgets/booking_flow_chrome.dart';
+import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
 import 'package:true_travels/utils/screen_util.dart';
 
 /// Owner Home Screen matching Figma "onwer home ..." reference design (Frame)
@@ -23,17 +27,139 @@ class OwnerHomeScreen extends StatefulWidget {
   State<OwnerHomeScreen> createState() => _OwnerHomeScreenState();
 }
 
-class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
+class _OwnerHomeScreenState extends State<OwnerHomeScreen>
+    with WidgetsBindingObserver, RouteAware {
   // Brand colors
   static const Color cyanBrand = Color(0xFF00BDD6);
   static const Color darkText = Color(0xFF1E293B);
   static const Color subText = Color(0xFF64748B);
+  ModalRoute<void>? _subscribedRoute;
+  bool _wasInBackground = false;
+  int _lastObservedNavIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _refreshOwnerHomeData();
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (!identical(_subscribedRoute, route)) {
+      if (_subscribedRoute != null) {
+        appRouteObserver.unsubscribe(this);
+      }
+      _subscribedRoute = route;
+      if (route != null) {
+        appRouteObserver.subscribe(this, route);
+      }
+    }
+  }
+
+  Future<void> _refreshOwnerHomeData() async {
+    if (!mounted) return;
+    Future<void> refreshBuses() async {
+      try {
+        await context.read<OwnerVehicleListingProvider>().refreshMyBuses();
+      } catch (_) {}
+    }
+
+    Future<void> refreshBookings() async {
+      try {
+        await context.read<OwnerDashboardProvider>().loadOwnerBookings(
+              statusFilter: '0',
+              forceRefresh: true,
+            );
+      } catch (_) {}
+    }
+
+    await Future.wait([refreshBuses(), refreshBookings()]);
+  }
+
+  Future<void> _handleHomePullToRefresh() async {
+    OwnerVehicleListingProvider? listingProvider;
+    OwnerDashboardProvider? dashboardProvider;
+    try {
+      listingProvider = context.read<OwnerVehicleListingProvider>();
+    } catch (_) {}
+    try {
+      dashboardProvider = context.read<OwnerDashboardProvider>();
+    } catch (_) {}
+
+    final bool hadBuses = listingProvider?.myBuses.isNotEmpty ?? false;
+    bool busesOk = true;
+    await Future.wait([
+      if (listingProvider != null)
+        listingProvider.refreshMyBuses().then((v) => busesOk = v),
+      if (dashboardProvider != null)
+        dashboardProvider.loadOwnerBookings(
+          statusFilter: '0',
+          forceRefresh: true,
+        ),
+    ]);
+    if (!mounted) return;
+    if (!busesOk && hadBuses && listingProvider?.myBusesError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(listingProvider!.myBusesError!)),
+      );
+    }
+  }
+
+  void _pushRouteAndRefreshOnReturn(Route<void> route) {
+    final navigator = Navigator.of(context);
+    final bool hasRouteObserver =
+        navigator.widget.observers.contains(appRouteObserver);
+    final Future<void> pushed = navigator.push(route);
+    if (!hasRouteObserver) {
+      pushed.then((_) => _refreshOwnerHomeData());
+    }
+  }
+
+  @override
+  void didPopNext() {
+    _refreshOwnerHomeData();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _wasInBackground = true;
+    } else if (state == AppLifecycleState.resumed && _wasInBackground) {
+      _wasInBackground = false;
+      if (!mounted) return;
+      if (ModalRoute.of(context)?.isCurrent == false) return;
+      if (context.read<OwnerDashboardProvider>().currentNavIndex != 0) return;
+      _refreshOwnerHomeData();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    appRouteObserver.unsubscribe(this);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     ScreenUtil.init(context);
     final dashboardProvider = context.watch<OwnerDashboardProvider>();
     final currentNavIndex = dashboardProvider.currentNavIndex;
+    if (_lastObservedNavIndex != currentNavIndex) {
+      _lastObservedNavIndex = currentNavIndex;
+      if (currentNavIndex == 0) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _refreshOwnerHomeData();
+        });
+      }
+    }
 
     final double statusBarHeight = MediaQuery.of(context).padding.top;
 
@@ -63,8 +189,8 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
                   context.read<OwnerDashboardProvider>().setNavIndex(index);
                 },
                 onAddTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
+                  _pushRouteAndRefreshOnReturn(
+                    MaterialPageRoute<void>(
                       builder: (context) => const ListVehicleScreen(),
                     ),
                   );
@@ -85,10 +211,16 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
                 onBack: () =>
                     context.read<OwnerDashboardProvider>().switchToHome(),
               )
-            : SingleChildScrollView(
-                physics: const ClampingScrollPhysics(),
-                padding: EdgeInsets.zero,
-                child: Stack(
+            : RefreshIndicator(
+                key: const ValueKey('owner_home_refresh_indicator'),
+                color: cyanBrand,
+                onRefresh: _handleHomePullToRefresh,
+                child: SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(
+                    parent: ClampingScrollPhysics(),
+                  ),
+                  padding: EdgeInsets.zero,
+                  child: Stack(
                   children: [
                     // Background decorative wavy lines design image (positioned strictly below hero bus banner)
                     Positioned(
@@ -148,12 +280,12 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 SizedBox(height: (20).h),
-                                _buildBookingRequestCard(),
-                                SizedBox(height: (32).h),
+                                _buildIncomingEnquiriesSection(),
+                                SizedBox(height: (28).h),
 
-                                // 4. Upcoming Trip Card
-                                _buildUpcomingTripCard(),
-                                SizedBox(height: (32).h),
+                                // 4. Real Confirmed Trips from API 2522
+                                _buildConfirmedTripsSection(),
+                                SizedBox(height: (28).h),
 
                                 // 5. Manage slots Card
                                 _buildManageSlotsCard(),
@@ -177,6 +309,7 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
                       ],
                     ),
                   ],
+                ),
                 ),
               ),
       ),
@@ -297,114 +430,144 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
               ),
             ),
 
-            // Content: 4 Metric Tiles
+            // Content: 4 Metric Tiles backed strictly by API 2516 & API 2522
             Padding(
               padding: EdgeInsets.all((12).w),
-              child: Column(
-                children: [
-                  Row(
+              child: Builder(
+                builder: (context) {
+                  final dashboardProvider =
+                      context.watch<OwnerDashboardProvider>();
+                  final listingProvider =
+                      context.watch<OwnerVehicleListingProvider>();
+                  final counts = dashboardProvider.ownerBookingCounts;
+                  final buses = listingProvider.myBuses;
+                  final totalCount = listingProvider.myBusesCount > 0
+                      ? listingProvider.myBusesCount
+                      : buses.length;
+                  final activeCount = buses
+                      .where(
+                        (b) =>
+                            b.status == '1' ||
+                            b.resolvedStatusLabel.toLowerCase() == 'active',
+                      )
+                      .length;
+
+                  return Column(
                     children: [
-                      Expanded(
-                        child: _buildMetricTile(
-                          title: "Today's Earnings",
-                          value: '₹24,000',
-                          badgeText: '+8% vs y’day',
-                          badgeColor: const Color(0xFFDCFCE7),
-                          badgeTextColor: const Color(0xFF15803D),
-                          assetsanime: 'Assets/owner_module/owner_homescreen_assets/animate_icon_1.png',
-                          assetPath: 'Assets/owner_module/owner_homescreen_assets/rupee_icon_1.png',
-                          icon: Icons.account_balance_wallet_outlined,
-                          iconColor: const Color(0xFF00BDD6),
-                          iconBgColor: const Color(0xFFE0F7FA),
-                          //waveColor: const Color.fromARGB(255, 1, 225, 255),
-                        ),
-                      ),
-                      SizedBox(width: (10).w),
-                      Expanded(
-                        child: _buildMetricTile(
-                          title: 'This Month',
-                          value: '₹96,000',
-                          badgeText: '+12% growth',
-                          badgeColor: const Color(0xFFDCFCE7),
-                          badgeTextColor: const Color(0xFF15803D),
-                          assetsanime: 'Assets/owner_module/owner_homescreen_assets/animate_icon_2.png',
-                          icon: Icons.trending_up_rounded,
-                          iconColor: const Color(0xFF10B981),
-                          iconBgColor: const Color(0xFFDCFCE7),
-                          //waveColor: const Color.fromARGB(255, 0, 255, 170),
-                        ),
-                      ),
-                    ],
-                  ),
-                  SizedBox(height: (10).h),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: GestureDetector(
-                          key: const ValueKey('owner_metric_active_vehicles'),
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => const ListingWorkspaceScreen(),
-                              ),
-                            );
-                          },
-                          child: _buildMetricTile(
-                            title: 'Active Vehicles',
-                            value: '7',
-                            badgeText: '7/8 ACTIVE',
-                            badgeColor: const Color(0xFFE0F2FE),
-                            badgeTextColor: const Color(0xFF0369A1),
-                            assetsanime:
-                                'Assets/owner_module/owner_homescreen_assets/animate_icon_3.png',
-                            assetPath:
-                                'Assets/traveller_module/home_assets/main_van_icon.png',
-                            icon: Icons.directions_bus_outlined,
-                            iconColor: const Color(0xFF0284C7),
-                            iconBgColor: const Color(0xFFE0F2FE),
-                            //waveColor: const Color.fromARGB(255, 0, 122, 184),
-                          ),
-                        ),
-                      ),
-                      SizedBox(width: (10).w),
-                      Expanded(
-                        child: GestureDetector(
-                          key: const ValueKey('owner_metric_upcoming_trips'),
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () {
-                            context
-                                .read<OwnerDashboardProvider>()
-                                .setNavIndex(1);
-                          },
-                          child: Builder(
-                            builder: (context) {
-                              final confirmedCount = context
-                                  .watch<OwnerDashboardProvider>()
-                                  .confirmedTripsCount;
-                              return _buildMetricTile(
-                                title: 'Upcoming Trips',
-                                value: '$confirmedCount',
-                                badgeText: '$confirmedCount TRIPS TODAY',
+                      Row(
+                        children: [
+                          Expanded(
+                            child: GestureDetector(
+                              key: const ValueKey('owner_metric_new_enquiries'),
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {
+                                dashboardProvider.openBookingsWithFilter('1');
+                              },
+                              child: _buildMetricTile(
+                                title: 'New Enquiries',
+                                value: '${counts.pending}',
+                                badgeText: 'PENDING',
                                 badgeColor: const Color(0xFFFEF3C7),
                                 badgeTextColor: const Color(0xFFB45309),
                                 assetsanime:
-                                    'Assets/owner_module/owner_homescreen_assets/animate_icon_4.png',
+                                    'Assets/owner_module/owner_homescreen_assets/animate_icon_1.png',
+                                icon: Icons.mark_email_unread_outlined,
+                                iconColor: const Color(0xFFD97706),
+                                iconBgColor: const Color(0xFFFEF3C7),
+                              ),
+                            ),
+                          ),
+                          SizedBox(width: (10).w),
+                          Expanded(
+                            child: GestureDetector(
+                              key: const ValueKey(
+                                'owner_metric_upcoming_trips',
+                              ),
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {
+                                dashboardProvider.openBookingsWithFilter('3');
+                              },
+                              child: _buildMetricTile(
+                                title: 'Confirmed Trips',
+                                value: '${counts.confirmed}',
+                                badgeText: 'CONFIRMED',
+                                badgeColor: const Color(0xFFDCFCE7),
+                                badgeTextColor: const Color(0xFF15803D),
+                                assetsanime:
+                                    'Assets/owner_module/owner_homescreen_assets/animate_icon_2.png',
                                 assetPath:
                                     'Assets/traveller_module/my_enqury_Assets/time_icon_1.png',
-                                icon: Icons.calendar_month_outlined,
-                                iconColor: const Color(0xFFF59E0B),
-                                iconBgColor: const Color(0xFFFEF3C7),
-                                //waveColor: const Color.fromARGB(255, 255, 162, 0),
-                              );
-                            },
+                                icon: Icons.event_available_outlined,
+                                iconColor: const Color(0xFF10B981),
+                                iconBgColor: const Color(0xFFDCFCE7),
+                              ),
+                            ),
                           ),
-                        ),
+                        ],
                       ),
+                      SizedBox(height: (10).h),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: GestureDetector(
+                              key: const ValueKey(
+                                'owner_metric_active_vehicles',
+                              ),
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {
+                                _pushRouteAndRefreshOnReturn(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) =>
+                                        const ListingWorkspaceScreen(),
+                                  ),
+                                );
+                              },
+                              child: _buildMetricTile(
+                                title: 'Active Vehicles',
+                                value: '$activeCount',
+                                badgeText: '$activeCount/$totalCount ACTIVE',
+                                badgeColor: const Color(0xFFE0F2FE),
+                                badgeTextColor: const Color(0xFF0369A1),
+                                assetsanime:
+                                    'Assets/owner_module/owner_homescreen_assets/animate_icon_3.png',
+                                assetPath:
+                                    'Assets/traveller_module/home_assets/main_van_icon.png',
+                                icon: Icons.directions_bus_outlined,
+                                iconColor: const Color(0xFF0284C7),
+                                iconBgColor: const Color(0xFFE0F2FE),
+                              ),
+                            ),
+                          ),
+                          SizedBox(width: (10).w),
+                          Expanded(
+                            child: GestureDetector(
+                              key: const ValueKey(
+                                'owner_metric_total_bookings',
+                              ),
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {
+                                dashboardProvider.openBookingsWithFilter('0');
+                              },
+                              child: _buildMetricTile(
+                                title: 'Total Bookings',
+                                value: '${counts.all}',
+                                badgeText: 'ALL REQUESTS',
+                                badgeColor: const Color(0xFFE0F7FA),
+                                badgeTextColor: const Color(0xFF0E7490),
+                                assetsanime:
+                                    'Assets/owner_module/owner_homescreen_assets/animate_icon_4.png',
+                                icon: Icons.receipt_long_outlined,
+                                iconColor: const Color(0xFF0097A7),
+                                iconBgColor: const Color(0xFFE0F7FA),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: (5).h),
                     ],
-                  ),
-                  SizedBox(height: (5).h),
-                ],
+                  );
+                },
               ),
             ),
           ],
@@ -566,68 +729,287 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
     );
   }
 
-  /// 3. "Booking Request" Card synchronized with [OwnerDashboardProvider]
-  Widget _buildBookingRequestCard() {
+  /// 3. Real Incoming Enquiries Section powered by API 2522 (Pending requests)
+  Widget _buildIncomingEnquiriesSection() {
     final dashboardProvider = context.watch<OwnerDashboardProvider>();
-    final String status = dashboardProvider.bookingRequestStatus;
-    final String? declineReason = dashboardProvider.declineReason;
-    final bool isApproved = status == 'approved';
-    final bool isDeclined = status == 'declined';
+    final pendingBookings = dashboardProvider.dashboardPendingBookings;
+    final pendingCount = dashboardProvider.ownerBookingCounts.pending;
 
-    final String statusLabel = isApproved
-        ? 'Approved'
-        : (isDeclined ? 'Declined' : 'Pending Review');
-    final Color statusBg = isApproved
-        ? const Color(0xFFDCFCE7)
-        : (isDeclined
-            ? const Color(0xFFFEE2E2)
-            : const Color(0xFFFEF3C7));
-    final Color statusTextColor = isApproved
-        ? const Color(0xFF15803D)
-        : (isDeclined
-            ? const Color(0xFFDC2626)
-            : const Color(0xFF78350F));
+    return Column(
+      key: const ValueKey('owner_home_incoming_enquiries_section'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Wrap(
+                spacing: (8).w,
+                runSpacing: (4).h,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    'Incoming Enquiries',
+                    style: GoogleFonts.poppins(
+                      fontSize: (16).sp,
+                      fontWeight: FontWeight.w700,
+                      color: darkText,
+                    ),
+                  ),
+                  Container(
+                    key: const ValueKey('owner_home_pending_count_badge'),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: (8).w,
+                      vertical: (2).h,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF3C7),
+                      borderRadius: BorderRadius.circular((12).r),
+                    ),
+                    child: Text(
+                      '$pendingCount Pending',
+                      style: GoogleFonts.poppins(
+                        fontSize: (10.5).sp,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFFB45309),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            TextButton(
+              key: const ValueKey('owner_home_view_all_enquiries'),
+              onPressed: () {
+                dashboardProvider.openBookingsWithFilter('1');
+              },
+              child: Text(
+                'View All',
+                style: GoogleFonts.poppins(
+                  fontSize: (12).sp,
+                  fontWeight: FontWeight.w600,
+                  color: BookingWebsiteTheme.tealAccent,
+                ),
+              ),
+            ),
+          ],
+        ),
+        SizedBox(height: (10).h),
+        if (dashboardProvider.isOwnerBookingsLoading && pendingBookings.isEmpty)
+          Container(
+            key: const ValueKey('owner_home_enquiries_loading'),
+            width: double.infinity,
+            padding: EdgeInsets.all((24).w),
+            decoration: BookingWebsiteTheme.cardDecoration(),
+            child: const Center(
+              child: CircularProgressIndicator(
+                color: BookingWebsiteTheme.tealAccent,
+              ),
+            ),
+          )
+        else if (dashboardProvider.ownerBookingsError != null &&
+            pendingBookings.isEmpty)
+          Container(
+            key: const ValueKey('owner_home_enquiries_error'),
+            width: double.infinity,
+            padding: EdgeInsets.all((16).w),
+            decoration: BookingWebsiteTheme.cardDecoration(),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.cloud_off_rounded,
+                  size: (32).sp,
+                  color: const Color(0xFFB91C1C),
+                ),
+                SizedBox(height: (8).h),
+                Text(
+                  dashboardProvider.ownerBookingsError!,
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.poppins(
+                    fontSize: (12.5).sp,
+                    fontWeight: FontWeight.w600,
+                    color: darkText,
+                  ),
+                ),
+                SizedBox(height: (10).h),
+                ElevatedButton(
+                  key: const ValueKey('owner_home_enquiries_retry_button'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: BookingWebsiteTheme.limeCta,
+                    foregroundColor: BookingWebsiteTheme.darkTeal,
+                    elevation: 0,
+                  ),
+                  onPressed: _refreshOwnerHomeData,
+                  child: Text(
+                    'Retry',
+                    style: GoogleFonts.poppins(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else if (pendingBookings.isEmpty)
+          Container(
+            key: const ValueKey('owner_home_enquiries_empty'),
+            width: double.infinity,
+            padding: EdgeInsets.all((18).w),
+            decoration: BookingWebsiteTheme.cardDecoration(),
+            child: Column(
+              children: [
+                Icon(
+                  Icons.inbox_outlined,
+                  size: (34).sp,
+                  color: BookingWebsiteTheme.tealAccent,
+                ),
+                SizedBox(height: (8).h),
+                Text(
+                  'No pending enquiries',
+                  style: GoogleFonts.poppins(
+                    fontSize: (14).sp,
+                    fontWeight: FontWeight.w700,
+                    color: darkText,
+                  ),
+                ),
+                SizedBox(height: (4).h),
+                Text(
+                  'New customer booking requests awaiting your review will appear here.',
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.poppins(
+                    fontSize: (11.5).sp,
+                    color: subText,
+                  ),
+                ),
+                SizedBox(height: (10).h),
+                OutlinedButton(
+                  onPressed: () {
+                    dashboardProvider.openBookingsWithFilter('0');
+                  },
+                  child: Text(
+                    'View Booking Requests',
+                    style: GoogleFonts.poppins(
+                      fontSize: (12).sp,
+                      fontWeight: FontWeight.w600,
+                      color: BookingWebsiteTheme.tealAccent,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else ...[
+          for (int i = 0; i < pendingBookings.length; i++) ...[
+            if (i > 0) SizedBox(height: (12).h),
+            _buildPendingEnquiryCard(pendingBookings[i]),
+          ],
+        ],
+      ],
+    );
+  }
+
+  Widget _buildPendingEnquiryCard(OwnerBookingItem booking) {
+    final String routeText = booking.formattedRoute;
+    final String datesText = booking.formattedDateRange;
+    final String passengerText =
+        (booking.passengers != null && booking.passengers! > 0)
+            ? '${booking.passengers} Passengers'
+            : '';
 
     return Container(
+      key: ValueKey('owner_home_enquiry_card_${booking.id}'),
       padding: EdgeInsets.all((14).w),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular((18).r),
-        border: Border.all(color: const Color(0xFFE2E8F0), width: 1.0),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: (8).r,
-            offset: Offset(0, (3).h),
-          ),
-        ],
-      ),
+      decoration: BookingWebsiteTheme.cardDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header: Booking Request icon + Title + Live Status Pill
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: (8).w,
+            runSpacing: (6).h,
             children: [
-              Expanded(
-                child: Row(
-                  children: [
-                    Image.asset(
-                      'Assets/owner_module/owner_homescreen_assets/date_with_time_icon.png',
-                      width: (18).w,
-                      height: (18).w,
-                      fit: BoxFit.contain,
-                      color: cyanBrand,
-                      errorBuilder: (context, error, stackTrace) => Icon(
-                        Icons.event_note_rounded,
-                        color: cyanBrand,
-                        size: (18).sp,
-                      ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.event_note_rounded,
+                    color: BookingWebsiteTheme.tealAccent,
+                    size: (17).sp,
+                  ),
+                  SizedBox(width: (6).w),
+                  Text(
+                    booking.displayBookingRef.isNotEmpty
+                        ? booking.displayBookingRef
+                        : 'Booking #${booking.id}',
+                    style: GoogleFonts.poppins(
+                      fontSize: (13).sp,
+                      fontWeight: FontWeight.w700,
+                      color: BookingWebsiteTheme.tealAccent,
                     ),
-                    SizedBox(width: (6).w),
-                    Flexible(
-                      child: Text(
-                        'Booking Request',
+                  ),
+                ],
+              ),
+              Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: (9).w,
+                  vertical: (3).h,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF3C7),
+                  borderRadius: BorderRadius.circular((12).r),
+                  border: Border.all(color: const Color(0xFFFDE68A)),
+                ),
+                child: Text(
+                  booking.resolvedStatusLabel.isNotEmpty
+                      ? booking.resolvedStatusLabel
+                      : 'Pending',
+                  style: GoogleFonts.poppins(
+                    fontSize: (10.5).sp,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFFB45309),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: (12).h),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: (68).w,
+                height: (56).h,
+                decoration: BoxDecoration(
+                  color: BookingWebsiteTheme.tealSummaryTile,
+                  borderRadius: BorderRadius.circular((10).r),
+                  border: Border.all(color: BookingWebsiteTheme.cardBorder),
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular((9).r),
+                  child: booking.busPhotoUrl.isNotEmpty
+                      ? CustomerVehicleModel.buildPhotoWidget(
+                          booking.busPhotoUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: () => Icon(
+                            Icons.directions_bus_rounded,
+                            color: BookingWebsiteTheme.tealAccent,
+                            size: (26).sp,
+                          ),
+                        )
+                      : Icon(
+                          Icons.directions_bus_rounded,
+                          color: BookingWebsiteTheme.tealAccent,
+                          size: (26).sp,
+                        ),
+                ),
+              ),
+              SizedBox(width: (12).w),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (booking.customerName.isNotEmpty)
+                      Text(
+                        booking.customerName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.poppins(
@@ -636,163 +1018,82 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
                           color: darkText,
                         ),
                       ),
-                    ),
-                  ],
-                ),
-              ),
-              SizedBox(width: (8).w),
-              Container(
-                key: const ValueKey('owner_home_booking_request_status'),
-                padding: EdgeInsets.symmetric(
-                  horizontal: (8).w,
-                  vertical: (3).h,
-                ),
-                decoration: BoxDecoration(
-                  color: statusBg,
-                  borderRadius: BorderRadius.circular((12).r),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (!isApproved && !isDeclined)
-                      const Opacity(
-                        opacity: 0.0,
-                        child: SizedBox(
-                          width: 0,
-                          height: 0,
-                          child: Text('Pending (14:32m)'),
-                        ),
-                      ),
-                    Text(
-                      statusLabel,
-                      style: GoogleFonts.poppins(
-                        fontSize: (10).sp,
-                        fontWeight: FontWeight.w600,
-                        color: statusTextColor,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-
-          SizedBox(height: (12).h),
-
-          // Content Row: Thumbnail + Route & Details
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: (74).w,
-                height: (56).h,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular((10).r),
-                ),
-                padding: EdgeInsets.all((4).w),
-                child: Center(
-                  child: Image.asset(
-                    'Assets/traveller_module/home_assets/tembo_image_1.png',
-                    fit: BoxFit.contain,
-                    errorBuilder: (context, error, stackTrace) => Image.asset(
-                      'Assets/traveller_module/my_enqury_Assets/booking_image_1.jpg',
-                      fit: BoxFit.contain,
-                      errorBuilder: (context, error, stackTrace) => Container(
-                        width: (74).w,
-                        height: (56).h,
-                        color: const Color(0xFFE2E8F0),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              SizedBox(width: (12).w),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Coimbatore → Ooty',
-                      style: GoogleFonts.poppins(
-                        fontSize: (13.5).sp,
-                        fontWeight: FontWeight.w700,
-                        color: darkText,
-                      ),
-                    ),
-                    SizedBox(height: (4).h),
-                    Row(
-                      children: [
-                        Image.asset(
-                          'Assets/owner_module/owner_homescreen_assets/date_icon_2.png',
-                          width: (13).w,
-                          height: (13).w,
-                          fit: BoxFit.contain,
-                          color: cyanBrand,
-                          errorBuilder: (context, error, stackTrace) => Icon(
-                            Icons.calendar_today_outlined,
-                            size: (11.5).sp,
-                            color: cyanBrand,
-                          ),
-                        ),
-                        SizedBox(width: (4).w),
-                        Expanded(
-                          child: Text(
-                            'Nov 23, 2024 · 09:00 AM',
-                            style: GoogleFonts.poppins(
-                              fontSize: (11).sp,
-                              fontWeight: FontWeight.w400,
-                              color: subText,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: (3).h),
-                    Row(
-                      children: [
-                        Image.asset(
-                          'Assets/traveller_module/home_assets/main_van_icon.png',
-                          width: (13).w,
-                          height: (13).w,
-                          fit: BoxFit.contain,
-                          color: cyanBrand,
-                          errorBuilder: (context, error, stackTrace) => Icon(
-                            Icons.directions_bus_outlined,
-                            size: (12).sp,
-                            color: cyanBrand,
-                          ),
-                        ),
-                        SizedBox(width: (4).w),
-                        Expanded(
-                          child: Text(
-                            'Tempo Traveller · 17 Seater',
-                            style: GoogleFonts.poppins(
-                              fontSize: (11).sp,
-                              fontWeight: FontWeight.w400,
-                              color: subText,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (isDeclined &&
-                        declineReason != null &&
-                        declineReason.trim().isNotEmpty) ...[
-                      SizedBox(height: (3).h),
+                    if (routeText.isNotEmpty) ...[
+                      SizedBox(height: (2).h),
                       Text(
-                        'Reason: ${declineReason.trim()}',
+                        routeText,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.poppins(
-                          fontSize: (10).sp,
-                          fontWeight: FontWeight.w500,
-                          color: const Color(0xFFDC2626),
+                          fontSize: (12.5).sp,
+                          fontWeight: FontWeight.w600,
+                          color: BookingWebsiteTheme.darkTeal,
                         ),
+                      ),
+                    ],
+                    if (booking.busName.isNotEmpty) ...[
+                      SizedBox(height: (4).h),
+                      Text(
+                        booking.busNumber.isNotEmpty
+                            ? '${booking.busName} · ${booking.busNumber}'
+                            : booking.busName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.poppins(
+                          fontSize: (11).sp,
+                          fontWeight: FontWeight.w500,
+                          color: subText,
+                        ),
+                      ),
+                    ],
+                    if (datesText.isNotEmpty) ...[
+                      SizedBox(height: (3).h),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.calendar_today_outlined,
+                            size: (12).sp,
+                            color: BookingWebsiteTheme.tealAccent,
+                          ),
+                          SizedBox(width: (5).w),
+                          Expanded(
+                            child: Text(
+                              booking.pickupTime.isNotEmpty
+                                  ? '$datesText · ${booking.pickupTime}'
+                                  : datesText,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.poppins(
+                                fontSize: (11).sp,
+                                color: subText,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    if (passengerText.isNotEmpty) ...[
+                      SizedBox(height: (3).h),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.groups_outlined,
+                            size: (13).sp,
+                            color: BookingWebsiteTheme.tealAccent,
+                          ),
+                          SizedBox(width: (5).w),
+                          Expanded(
+                            child: Text(
+                              passengerText,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.poppins(
+                                fontSize: (11).sp,
+                                color: subText,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ],
@@ -800,56 +1101,39 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
               ),
             ],
           ),
-
           SizedBox(height: (14).h),
-
-          // Full width "Review Now" Pill Button navigating to OwnerBookingDetailsScreen
           SizedBox(
             width: double.infinity,
-            height: (38).h,
+            height: (40).h,
             child: ElevatedButton(
+              key: ValueKey('owner_home_review_now_${booking.id}'),
               style: ElevatedButton.styleFrom(
-                backgroundColor: statusBg,
+                backgroundColor: BookingWebsiteTheme.limeCta,
+                foregroundColor: BookingWebsiteTheme.darkTeal,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular((20).r),
+                  borderRadius: BorderRadius.circular((12).r),
                 ),
               ),
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (context) => const OwnerBookingDetailsScreen(),
-                  ),
-                );
-              },
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const Opacity(
-                    opacity: 0.0,
-                    child: SizedBox(
-                      width: 0,
-                      height: 0,
-                      child: Text('View Details'),
-                    ),
-                  ),
-                  Flexible(
-                    child: Text(
-                      isApproved
-                          ? 'View Approved Details'
-                          : (isDeclined
-                              ? 'View Declined Request'
-                              : 'Review Now'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.poppins(
-                        fontSize: (12.5).sp,
-                        fontWeight: FontWeight.w600,
-                        color: statusTextColor,
-                      ),
-                    ),
-                  ),
-                ],
+              onPressed: booking.id.trim().isEmpty
+                  ? null
+                  : () {
+                      _pushRouteAndRefreshOnReturn(
+                        MaterialPageRoute<void>(
+                          builder: (context) => OwnerBookingDetailsScreen(
+                            bookingId: booking.id,
+                            initialBooking: booking,
+                            useRemoteApiDetail: true,
+                          ),
+                        ),
+                      );
+                    },
+              child: Text(
+                'Review Now',
+                style: GoogleFonts.poppins(
+                  fontSize: (13).sp,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           ),
@@ -858,213 +1142,162 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
     );
   }
 
-  /// 4. "Upcoming Trip" Card matching Figma
-  Widget _buildUpcomingTripCard() {
-    return Container(
-      padding: EdgeInsets.all((14).w),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular((18).r),
-        border: Border.all(color: const Color(0xFFE2E8F0), width: 1.0),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: (8).r,
-            offset: Offset(0, (3).h),
+  /// 4. Real Confirmed Trips Section powered by API 2522
+  Widget _buildConfirmedTripsSection() {
+    final dashboardProvider = context.watch<OwnerDashboardProvider>();
+    final confirmedBookings = dashboardProvider.dashboardConfirmedBookings;
+
+    return Column(
+      key: const ValueKey('owner_home_confirmed_trips_section'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Confirmed Trips',
+          style: GoogleFonts.poppins(
+            fontSize: (16).sp,
+            fontWeight: FontWeight.w700,
+            color: darkText,
           ),
-        ],
-      ),
+        ),
+        SizedBox(height: (10).h),
+        if (confirmedBookings.isEmpty)
+          Container(
+            key: const ValueKey('owner_home_confirmed_empty'),
+            width: double.infinity,
+            padding: EdgeInsets.all((16).w),
+            decoration: BookingWebsiteTheme.cardDecoration(),
+            child: Text(
+              'No confirmed trips scheduled right now.',
+              style: GoogleFonts.poppins(
+                fontSize: (12).sp,
+                color: subText,
+              ),
+            ),
+          )
+        else
+          _buildConfirmedTripCard(confirmedBookings.first),
+      ],
+    );
+  }
+
+  Widget _buildConfirmedTripCard(OwnerBookingItem trip) {
+    final String passengerText =
+        (trip.passengers != null && trip.passengers! > 0)
+            ? '${trip.passengers} Passengers'
+            : '';
+
+    return Container(
+      key: ValueKey('owner_home_confirmed_card_${trip.id}'),
+      padding: EdgeInsets.all((14).w),
+      decoration: BookingWebsiteTheme.cardDecoration(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header: Trip icon + Upcoming Trip + CONFIRMED badge
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: (8).w,
+            runSpacing: (6).h,
             children: [
-              Expanded(
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.navigation_rounded,
-                      color: cyanBrand,
-                      size: (18).sp,
-                    ),
-                    SizedBox(width: (6).w),
-                    Flexible(
-                      child: Text(
-                        'Upcoming Trip',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.poppins(
-                          fontSize: (14).sp,
-                          fontWeight: FontWeight.w700,
-                          color: darkText,
-                        ),
-                      ),
-                    ),
-                  ],
+              Text(
+                trip.displayBookingRef.isNotEmpty
+                    ? trip.displayBookingRef
+                    : 'Confirmed Trip',
+                style: GoogleFonts.poppins(
+                  fontSize: (13).sp,
+                  fontWeight: FontWeight.w700,
+                  color: BookingWebsiteTheme.tealAccent,
                 ),
               ),
-              SizedBox(width: (8).w),
               Container(
                 padding: EdgeInsets.symmetric(
                   horizontal: (8).w,
                   vertical: (3).h,
                 ),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFD1FAE5),
+                  color: BookingWebsiteTheme.completedPillBg,
                   borderRadius: BorderRadius.circular((12).r),
+                  border: Border.all(
+                    color: BookingWebsiteTheme.completedPillBorder,
+                  ),
                 ),
                 child: Text(
-                  'CONFIRMED',
+                  trip.resolvedStatusLabel.isNotEmpty
+                      ? trip.resolvedStatusLabel
+                      : 'Confirmed',
                   style: GoogleFonts.poppins(
-                    fontSize: (10).sp,
+                    fontSize: (10.5).sp,
                     fontWeight: FontWeight.w700,
-                    color: const Color(0xFF059669),
-                    letterSpacing: 0.2,
+                    color: BookingWebsiteTheme.completedText,
                   ),
                 ),
               ),
             ],
           ),
-
+          SizedBox(height: (10).h),
+          if (trip.formattedRoute.isNotEmpty)
+            Text(
+              trip.formattedRoute,
+              style: GoogleFonts.poppins(
+                fontSize: (14).sp,
+                fontWeight: FontWeight.w700,
+                color: darkText,
+              ),
+            ),
+          if (trip.customerName.isNotEmpty || trip.busName.isNotEmpty) ...[
+            SizedBox(height: (4).h),
+            Text(
+              [
+                if (trip.customerName.isNotEmpty) trip.customerName,
+                if (trip.busName.isNotEmpty) trip.busName,
+                if (passengerText.isNotEmpty) passengerText,
+              ].join(' · '),
+              style: GoogleFonts.poppins(
+                fontSize: (11.5).sp,
+                color: subText,
+              ),
+            ),
+          ],
+          if (trip.formattedDateRange.isNotEmpty) ...[
+            SizedBox(height: (4).h),
+            Text(
+              trip.formattedDateRange,
+              style: GoogleFonts.poppins(
+                fontSize: (11.5).sp,
+                color: subText,
+              ),
+            ),
+          ],
           SizedBox(height: (12).h),
-
-          // Content Row: Thumbnail + Route & Details
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: (74).w,
-                height: (56).h,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular((10).r),
-                ),
-                padding: EdgeInsets.all((4).w),
-                child: Center(
-                  child: Image.asset(
-                    'Assets/traveller_module/home_assets/tembo_image_1.png',
-                    fit: BoxFit.contain,
-                    errorBuilder: (context, error, stackTrace) => Image.asset(
-                      'Assets/traveller_module/my_enqury_Assets/booking_image_1.jpg',
-                      fit: BoxFit.contain,
-                      errorBuilder: (context, error, stackTrace) => Container(
-                        width: (74).w,
-                        height: (56).h,
-                        color: const Color(0xFFE2E8F0),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              SizedBox(width: (12).w),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Coimbatore → Ooty',
-                      style: GoogleFonts.poppins(
-                        fontSize: (13.5).sp,
-                        fontWeight: FontWeight.w700,
-                        color: darkText,
-                      ),
-                    ),
-                    SizedBox(height: (4).h),
-                    Row(
-                      children: [
-                        Image.asset(
-                          'Assets/owner_module/owner_homescreen_assets/date_icon_2.png',
-                          width: (13).w,
-                          height: (13).w,
-                          fit: BoxFit.contain,
-                          color: cyanBrand,
-                          errorBuilder: (context, error, stackTrace) => Icon(
-                            Icons.calendar_today_outlined,
-                            size: (11.5).sp,
-                            color: cyanBrand,
-                          ),
-                        ),
-                        SizedBox(width: (4).w),
-                        Expanded(
-                          child: Text(
-                            'Nov 23, 2024 · 09:00 AM',
-                            style: GoogleFonts.poppins(
-                              fontSize: (11).sp,
-                              fontWeight: FontWeight.w400,
-                              color: subText,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: (3).h),
-                    Row(
-                      children: [
-                        Image.asset(
-                          'Assets/traveller_module/home_assets/main_van_icon.png',
-                          width: (13).w,
-                          height: (13).w,
-                          fit: BoxFit.contain,
-                          color: cyanBrand,
-                          errorBuilder: (context, error, stackTrace) => Icon(
-                            Icons.directions_bus_outlined,
-                            size: (12).sp,
-                            color: cyanBrand,
-                          ),
-                        ),
-                        SizedBox(width: (4).w),
-                        Expanded(
-                          child: Text(
-                            'Tempo Traveller · 17 Seater',
-                            style: GoogleFonts.poppins(
-                              fontSize: (11).sp,
-                              fontWeight: FontWeight.w400,
-                              color: subText,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-
-          SizedBox(height: (14).h),
-
-          // Full width "View Details" Pill Button
           SizedBox(
             width: double.infinity,
             height: (38).h,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: cyanBrand,
-                elevation: 0,
+            child: OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: BookingWebsiteTheme.darkTeal,
+                side: const BorderSide(color: BookingWebsiteTheme.tealAccent),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular((20).r),
+                  borderRadius: BorderRadius.circular((12).r),
                 ),
               ),
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (context) =>
-                        const OwnerConfirmedTripDetailsScreen(),
-                  ),
-                );
-              },
+              onPressed: trip.id.trim().isEmpty
+                  ? null
+                  : () {
+                      _pushRouteAndRefreshOnReturn(
+                        MaterialPageRoute<void>(
+                          builder: (context) => OwnerBookingDetailsScreen(
+                            bookingId: trip.id,
+                            initialBooking: trip,
+                            useRemoteApiDetail: true,
+                          ),
+                        ),
+                      );
+                    },
               child: Text(
                 'View Details',
                 style: GoogleFonts.poppins(
                   fontSize: (12.5).sp,
                   fontWeight: FontWeight.w600,
-                  color: Colors.white,
                 ),
               ),
             ),
@@ -1247,8 +1480,10 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
                   title: Text('My Fleet & Enquiries', style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
                   onTap: () {
                     Navigator.of(sheetCtx).pop();
-                    Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const ListingWorkspaceScreen()),
+                    _pushRouteAndRefreshOnReturn(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const ListingWorkspaceScreen(),
+                      ),
                     );
                   },
                 ),
@@ -1283,8 +1518,10 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
                   title: Text('List New Vehicle', style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
                   onTap: () {
                     Navigator.of(sheetCtx).pop();
-                    Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => const ListVehicleScreen()),
+                    _pushRouteAndRefreshOnReturn(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const ListVehicleScreen(),
+                      ),
                     );
                   },
                 ),
@@ -1320,8 +1557,8 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
               child: InkWell(
                 key: const ValueKey('owner_home_list_now_button'),
                 onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
+                  _pushRouteAndRefreshOnReturn(
+                    MaterialPageRoute<void>(
                       builder: (_) => const ListVehicleScreen(),
                     ),
                   );
@@ -1393,53 +1630,56 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
 
             // Texts
             Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    spacing: (6).w,
-                    runSpacing: (4).h,
-                    crossAxisAlignment: WrapCrossAlignment.center,
+              child: Builder(
+                builder: (context) {
+                  final subProvider =
+                      context.watch<OwnerSubscriptionProvider>();
+                  return Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'You Listing Plan',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.poppins(
-                          fontSize: (13).sp,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                        ),
-                      ),
-                      Container(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: (6).w,
-                          vertical: (1.5).h,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFDCFCE7),
-                          borderRadius: BorderRadius.circular((6).r),
-                        ),
-                        child: Text(
-                          'Active',
-                          style: GoogleFonts.poppins(
-                            fontSize: (8.5).sp,
-                            fontWeight: FontWeight.w700,
-                            color: const Color(0xFF15803D),
+                      Wrap(
+                        spacing: (6).w,
+                        runSpacing: (4).h,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            subProvider.currentPlan,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.poppins(
+                              fontSize: (13).sp,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
                           ),
-                        ),
+                          Container(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: (6).w,
+                              vertical: (1.5).h,
+                            ),
+                            decoration: BoxDecoration(
+                              color: subProvider.isSubscriptionConfigured
+                                  ? const Color(0xFFDCFCE7)
+                                  : const Color(0xFFE2E8F0),
+                              borderRadius: BorderRadius.circular((6).r),
+                            ),
+                            child: Text(
+                              subProvider.statusLabel,
+                              style: GoogleFonts.poppins(
+                                fontSize: (8.5).sp,
+                                fontWeight: FontWeight.w700,
+                                color: subProvider.isSubscriptionConfigured
+                                    ? const Color(0xFF15803D)
+                                    : const Color(0xFF334155),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                  SizedBox(height: (2).h),
-                  Builder(
-                    builder: (context) {
-                      final activePlan = context
-                          .watch<OwnerSubscriptionProvider>()
-                          .currentPlan;
-                      return Text(
-                        '$activePlan · Valid till: 31 Dec 2026',
+                      SizedBox(height: (2).h),
+                      Text(
+                        subProvider.validitySummary,
                         style: GoogleFonts.poppins(
                           fontSize: (9.5).sp,
                           fontWeight: FontWeight.w500,
@@ -1447,10 +1687,10 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                      );
-                    },
-                  ),
-                ],
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
 

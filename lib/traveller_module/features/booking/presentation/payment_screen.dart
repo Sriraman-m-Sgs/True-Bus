@@ -15,7 +15,7 @@ class PaymentScreen extends StatefulWidget {
 
   const PaymentScreen({
     super.key,
-    this.amount = '₹28,750',
+    this.amount = '',
     this.vehicleTitle,
     this.vehicleImage,
     this.vehicleSpecs,
@@ -114,8 +114,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
           bookingProvider.vehicleImage ??
           widget.vehicleImage ??
           'Assets/traveller_module/home_assets/bus_example_image_1.png';
-      final double parsedRating =
-          double.tryParse(vehicleModel?.rating ?? '') ?? 4.5;
+      final double? parsedRating =
+          double.tryParse(vehicleModel?.rating ?? '');
       final String rawPurpose =
           (widget.tripPurpose ?? bookingProvider.selectedTripPurpose ?? '')
               .trim();
@@ -342,6 +342,8 @@ class _PaymentScreenState extends State<PaymentScreen> {
             Expanded(
               child: Text(
                 'Amount Payable',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.poppins(
                   fontSize: (14).sp,
                   fontWeight: FontWeight.w700,
@@ -350,12 +352,19 @@ class _PaymentScreenState extends State<PaymentScreen> {
               ),
             ),
             SizedBox(width: (8).w),
-            Text(
-              widget.amount,
-              style: GoogleFonts.poppins(
-                fontSize: (18).sp,
-                fontWeight: FontWeight.w700,
-                color: darkTextColor,
+            Flexible(
+              child: Text(
+                widget.amount.trim().isNotEmpty
+                    ? widget.amount
+                    : 'Pending Quote',
+                textAlign: TextAlign.right,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.poppins(
+                  fontSize: widget.amount.trim().length > 14 ? (13).sp : (18).sp,
+                  fontWeight: FontWeight.w700,
+                  color: darkTextColor,
+                ),
               ),
             ),
           ],

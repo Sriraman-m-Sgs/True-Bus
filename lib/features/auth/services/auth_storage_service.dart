@@ -10,6 +10,7 @@ class AuthStorageService {
   AuthStorageService._();
 
   static const String _keyUserId = 'auth_user_id';
+  static const String _keyLedId = 'auth_led_id';
   static const String _keyCid = 'auth_cid';
   static const String _keyMobile = 'auth_mobile';
   static const String _keyFToken = 'auth_f_token';
@@ -37,15 +38,37 @@ class AuthStorageService {
   );
 
   static FlutterSecureStorage _storage = _defaultStorage;
+  static int _sessionVersion = 0;
+  static bool _hasCustomStorage = false;
+  static bool _hasSavedSessionHint = false;
+  static Map<String, String?>? _cachedVerifiedSession;
+
+  /// Monotonic counter incremented whenever secure session state or backing
+  /// storage changes so listeners can detect stale unauthenticated snapshots.
+  static int get sessionVersion => _sessionVersion;
+
+  static bool get hasCustomStorage => _hasCustomStorage;
+  static bool get hasSavedSessionHint => _hasSavedSessionHint;
+  static Map<String, String?>? get cachedVerifiedSession =>
+      _cachedVerifiedSession == null
+          ? null
+          : Map<String, String?>.unmodifiable(_cachedVerifiedSession!);
 
   @visibleForTesting
   static void setStorage(FlutterSecureStorage storage) {
     _storage = storage;
+    _hasCustomStorage = true;
+    _cachedVerifiedSession = null;
+    _sessionVersion++;
   }
 
   @visibleForTesting
   static void resetStorage() {
     _storage = _defaultStorage;
+    _hasCustomStorage = false;
+    _hasSavedSessionHint = false;
+    _cachedVerifiedSession = null;
+    _sessionVersion++;
   }
 
   static String _firstNonEmpty(String? primary, [String? secondary]) {
@@ -80,12 +103,21 @@ class AuthStorageService {
     String? fallbackCusType,
     String? fallbackCusTypeName,
     String? fallbackName,
+    String? fallbackLocation,
+    String? fallbackEmail,
     String? fallbackProfileImage,
     String? fallbackReferralCode,
   }) async {
+    _sessionVersion++;
+    _hasSavedSessionHint = true;
+    _cachedVerifiedSession = null;
+    final resolvedLedId = _normalizeUserId(response.ledId?.toString());
     final resolvedUserId = _firstNonEmpty(
-      response.userId?.toString(),
-      fallbackUserId,
+      _normalizeUserId(response.userId?.toString()),
+      _firstNonEmpty(
+        resolvedLedId,
+        _normalizeUserId(fallbackUserId),
+      ),
     );
     final resolvedCid = _firstNonEmpty(response.cid, fallbackCid);
     final resolvedMobile = _firstNonEmpty(response.mobile, fallbackMobile);
@@ -96,6 +128,11 @@ class AuthStorageService {
       fallbackCusTypeName,
     );
     final resolvedName = _firstNonEmpty(response.name, fallbackName);
+    final responseLocation = response.location.trim().isNotEmpty
+        ? response.location
+        : response.city;
+    final resolvedLocation = _firstNonEmpty(responseLocation, fallbackLocation);
+    final resolvedEmail = _firstNonEmpty(response.email, fallbackEmail);
     final resolvedProfileImage = _firstNonEmpty(
       response.profileImage,
       fallbackProfileImage,
@@ -110,6 +147,8 @@ class AuthStorageService {
       await Future.wait([
         if (resolvedUserId.isNotEmpty)
           _storage.write(key: _keyUserId, value: resolvedUserId),
+        if (resolvedLedId.isNotEmpty)
+          _storage.write(key: _keyLedId, value: resolvedLedId),
         if (resolvedCid.isNotEmpty)
           _storage.write(key: _keyCid, value: resolvedCid),
         if (resolvedMobile.isNotEmpty)
@@ -123,6 +162,10 @@ class AuthStorageService {
           _storage.write(key: _keyCusTypeName, value: resolvedCusTypeName),
         if (resolvedName.isNotEmpty)
           _storage.write(key: _keyUserName, value: resolvedName),
+        if (resolvedLocation.isNotEmpty)
+          _storage.write(key: _keyUserLocation, value: resolvedLocation),
+        if (resolvedEmail.isNotEmpty)
+          _storage.write(key: _keyUserEmail, value: resolvedEmail),
         if (resolvedProfileImage.isNotEmpty)
           _storage.write(key: _keyProfileImage, value: resolvedProfileImage),
         if (resolvedReferralCode.isNotEmpty)
@@ -149,6 +192,10 @@ class AuthStorageService {
         trimmed == '0' ||
         lower == 'null' ||
         lower == 'undefined') {
+      return '';
+    }
+    final numeric = int.tryParse(trimmed);
+    if (numeric != null && numeric <= 0) {
       return '';
     }
     return trimmed;
@@ -226,7 +273,6 @@ class AuthStorageService {
 
     final normalizedMobile = _normalizeMobile(mobile ?? '');
     final normalizedUserId = _normalizeUserId(userId);
-    if (normalizedMobile == '8888888888') return;
     if (normalizedMobile.isEmpty && normalizedUserId.isEmpty) return;
 
     final payload = jsonEncode({
@@ -300,7 +346,6 @@ class AuthStorageService {
   }) async {
     final normalizedMobile = _normalizeMobile(mobile ?? '');
     final normalizedUserId = _normalizeUserId(userId);
-    if (normalizedMobile == '8888888888') return null;
     if (normalizedMobile.isEmpty && normalizedUserId.isEmpty) return null;
 
     if (normalizedMobile.isNotEmpty) {
@@ -331,6 +376,9 @@ class AuthStorageService {
     required String cusType,
     required String cusTypeName,
   }) async {
+    _sessionVersion++;
+    _hasSavedSessionHint = true;
+    _cachedVerifiedSession = null;
     try {
       await Future.wait([
         _storage.write(key: _keyCusType, value: cusType),
@@ -343,7 +391,8 @@ class AuthStorageService {
     }
   }
 
-  /// Persists profile details updated during initial setup or profile editing.
+  /// Persists profile details updated during initial setup, editing, or fetch.
+  /// Avoids overwriting stored fields with empty strings.
   static Future<void> saveProfileDetails({
     required String name,
     required String phone,
@@ -351,14 +400,24 @@ class AuthStorageService {
     String? email,
     String? avatarFilePath,
   }) async {
+    final trimmedName = name.trim();
+    final trimmedPhone = phone.trim();
+    final trimmedLocation = location.trim();
+    final trimmedEmail = email?.trim() ?? '';
+    final trimmedAvatar = avatarFilePath?.trim() ?? '';
+
     try {
       await Future.wait([
-        _storage.write(key: _keyUserName, value: name),
-        if (phone.isNotEmpty) _storage.write(key: _keyMobile, value: phone),
-        _storage.write(key: _keyUserLocation, value: location),
-        if (email != null) _storage.write(key: _keyUserEmail, value: email),
-        if (avatarFilePath != null)
-          _storage.write(key: _keyProfileImage, value: avatarFilePath),
+        if (trimmedName.isNotEmpty)
+          _storage.write(key: _keyUserName, value: trimmedName),
+        if (trimmedPhone.isNotEmpty)
+          _storage.write(key: _keyMobile, value: trimmedPhone),
+        if (trimmedLocation.isNotEmpty)
+          _storage.write(key: _keyUserLocation, value: trimmedLocation),
+        if (trimmedEmail.isNotEmpty)
+          _storage.write(key: _keyUserEmail, value: trimmedEmail),
+        if (trimmedAvatar.isNotEmpty)
+          _storage.write(key: _keyProfileImage, value: trimmedAvatar),
       ]);
     } on MissingPluginException {
       // Ignore in headless test environments.
@@ -377,6 +436,25 @@ class AuthStorageService {
   static Future<String?> getUserId() async {
     final normalized = _normalizeUserId(await _safeRead(_keyUserId));
     return normalized.isNotEmpty ? normalized : null;
+  }
+
+  /// Retrieves the verified user's stored `led_id` (`sm_main_form_2005.id`), or `null`.
+  static Future<String?> getLedId() async {
+    final normalized = _normalizeUserId(await _safeRead(_keyLedId));
+    return normalized.isNotEmpty ? normalized : null;
+  }
+
+  /// Persists the verified user's `led_id` when supplied by profile/session APIs.
+  static Future<void> saveLedId(String? ledId) async {
+    final normalized = _normalizeUserId(ledId);
+    if (normalized.isEmpty) return;
+    try {
+      await _storage.write(key: _keyLedId, value: normalized);
+    } on MissingPluginException {
+      // Ignore in headless test environments.
+    } on PlatformException {
+      // Ignore storage write failures cleanly.
+    }
   }
 
   /// Retrieves the verified user's stored `f_token`, or `null` if missing.
@@ -425,8 +503,9 @@ class AuthStorageService {
         _safeRead(_keyProfileImage),
         _safeRead(_keyReferralCode),
         _safeRead(_keyExpiryDate),
+        _safeRead(_keyLedId),
       ]);
-      return {
+      final resolved = <String, String?>{
         'user_id': results[0],
         'cid': results[1],
         'mobile': results[2],
@@ -440,16 +519,23 @@ class AuthStorageService {
         'profile_image': results[10],
         'referral_code': results[11],
         'expiry_date': results[12],
+        'led_id': results[13],
       };
+      _cachedVerifiedSession = resolved;
+      return resolved;
     } catch (_) {
       return {};
     }
   }
 
   static Future<void> clearVerifiedSession() async {
+    _sessionVersion++;
+    _hasSavedSessionHint = false;
+    _cachedVerifiedSession = const <String, String?>{};
     try {
       await Future.wait([
         _storage.delete(key: _keyUserId),
+        _storage.delete(key: _keyLedId),
         _storage.delete(key: _keyCid),
         _storage.delete(key: _keyMobile),
         _storage.delete(key: _keyFToken),

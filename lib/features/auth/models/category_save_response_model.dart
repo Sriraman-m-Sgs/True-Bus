@@ -4,6 +4,8 @@ class CategorySaveResponseModel {
   final String errorMsg;
   final String cat;
   final String catName;
+  final String cusType;
+  final String cusTypeName;
   final Map<String, dynamic> rawJson;
 
   const CategorySaveResponseModel({
@@ -11,6 +13,8 @@ class CategorySaveResponseModel {
     required this.errorMsg,
     this.cat = '',
     this.catName = '',
+    this.cusType = '',
+    this.cusTypeName = '',
     required this.rawJson,
   });
 
@@ -21,12 +25,19 @@ class CategorySaveResponseModel {
     return normalized == 'true' || normalized == '1';
   }
 
+  static String _parseSafeString(dynamic value) {
+    if (value == null) return '';
+    return value.toString().trim();
+  }
+
   factory CategorySaveResponseModel.fromJson(Map<String, dynamic> json) {
     return CategorySaveResponseModel(
       error: _parseBool(json['error']),
-      errorMsg: json['error_msg']?.toString() ?? '',
-      cat: json['cat']?.toString().trim() ?? '',
-      catName: json['cat_name']?.toString().trim() ?? '',
+      errorMsg: _parseSafeString(json['error_msg']),
+      cat: _parseSafeString(json['cat']),
+      catName: _parseSafeString(json['cat_name']),
+      cusType: _parseSafeString(json['cus_type']),
+      cusTypeName: _parseSafeString(json['cus_type_name']),
       rawJson: Map<String, dynamic>.unmodifiable(json),
     );
   }

@@ -2,16 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:true_travels/traveller_module/features/destinations/models/destination_model.dart';
+import 'package:true_travels/traveller_module/features/destinations/presentation/widgets/destination_distance_label.dart';
+import 'package:true_travels/traveller_module/features/destinations/services/destination_distance_service.dart';
 import 'package:true_travels/traveller_module/features/vehicles/presentation/vehicle_catalog_screen.dart';
 import 'package:true_travels/traveller_module/home_screen/providers/traveller_home_provider.dart';
 import 'package:true_travels/utils/screen_util.dart';
 
 class DestinationDetailsScreen extends StatelessWidget {
   final DestinationModel destination;
+  final DestinationDistanceService? distanceService;
 
   const DestinationDetailsScreen({
     super.key,
     required this.destination,
+    this.distanceService,
   });
 
   static const Color navyText = Color(0xFF0F172A);
@@ -86,11 +90,11 @@ class DestinationDetailsScreen extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Destination Hero Image immediately below AppBar
+                  // Destination Hero Image immediately below AppBar (no overlaid distance)
                   Container(
                     key: const ValueKey('destination_details_hero_card'),
                     width: double.infinity,
-                    height: (240).h,
+                    height: (220).h,
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular((20).r),
@@ -104,88 +108,101 @@ class DestinationDetailsScreen extends StatelessWidget {
                     ),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular((20).r),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          Image.asset(
-                            destination.imageAsset,
-                            fit: BoxFit.cover,
-                            errorBuilder: (context, error, stackTrace) =>
-                                Container(
-                              color: const Color(0xFF4A708B),
-                              child: Icon(
-                                Icons.landscape_rounded,
-                                size: (48).sp,
-                                color: Colors.white70,
-                              ),
-                            ),
+                      child: Image.asset(
+                        destination.imageAsset,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) => Container(
+                          color: const Color(0xFF4A708B),
+                          child: Icon(
+                            Icons.landscape_rounded,
+                            size: (48).sp,
+                            color: Colors.white70,
                           ),
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            bottom: 0,
-                            height: (110).h,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.bottomCenter,
-                                  end: Alignment.topCenter,
-                                  colors: [
-                                    Colors.black.withValues(alpha: 0.72),
-                                    Colors.transparent,
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            left: (16).w,
-                            right: (16).w,
-                            bottom: (16).h,
-                            child: Row(
-                              children: [
-                                Container(
-                                  padding: EdgeInsets.all((6).w),
-                                  decoration: BoxDecoration(
-                                    color: tealPrimary.withValues(alpha: 0.90),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: Icon(
-                                    Icons.location_on_rounded,
-                                    size: (16).sp,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                                SizedBox(width: (10).w),
-                                Expanded(
-                                  child: Text(
-                                    destination.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: GoogleFonts.poppins(
-                                      fontSize: (22).sp,
-                                      fontWeight: FontWeight.w700,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
 
-                  SizedBox(height: (16).h),
+                  SizedBox(height: (14).h),
 
-                  // Description Card with Find Vehicles CTA inside
+                  // Destination Name & Distance below the Hero Image
+                  Container(
+                    key: const ValueKey('destination_details_header_info'),
+                    width: double.infinity,
+                    padding: EdgeInsets.all((14).w),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? Theme.of(context).colorScheme.surface
+                          : Colors.white,
+                      borderRadius: BorderRadius.circular((16).r),
+                      border: Border.all(color: cardBorder),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.04),
+                          blurRadius: (8).r,
+                          offset: Offset(0, (2).h),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: EdgeInsets.all((6).w),
+                              decoration: const BoxDecoration(
+                                color: tealPrimary,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                Icons.location_on_rounded,
+                                size: (16).sp,
+                                color: Colors.white,
+                              ),
+                            ),
+                            SizedBox(width: (10).w),
+                            Expanded(
+                              child: Text(
+                                destination.name,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.poppins(
+                                  fontSize: (21).sp,
+                                  fontWeight: FontWeight.w700,
+                                  color: Theme.of(context).brightness ==
+                                          Brightness.dark
+                                      ? Theme.of(context).colorScheme.onSurface
+                                      : navyText,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        SizedBox(height: (8).h),
+                        DestinationDistanceLabel(
+                          key: const ValueKey(
+                            'destination_details_distance_label',
+                          ),
+                          destination: destination,
+                          distanceService: distanceService,
+                          fontSize: (12.5).sp,
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  SizedBox(height: (14).h),
+
+                  // Structured Description Card (+ verified attractions if available) and Find Vehicles CTA
                   Container(
                     key: const ValueKey('destination_details_description'),
                     width: double.infinity,
                     padding: EdgeInsets.all((16).w),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? Theme.of(context).colorScheme.surface
+                          : Colors.white,
                       borderRadius: BorderRadius.circular((18).r),
                       border: Border.all(color: cardBorder),
                       boxShadow: [
@@ -201,15 +218,109 @@ class DestinationDetailsScreen extends StatelessWidget {
                       children: [
                         if (cleanDescription != null) ...[
                           Text(
+                            'About ${destination.name}',
+                            style: GoogleFonts.poppins(
+                              fontSize: (14).sp,
+                              fontWeight: FontWeight.w700,
+                              color: Theme.of(context).brightness ==
+                                      Brightness.dark
+                                  ? Theme.of(context).colorScheme.onSurface
+                                  : navyText,
+                            ),
+                          ),
+                          SizedBox(height: (6).h),
+                          Text(
                             cleanDescription,
                             style: GoogleFonts.poppins(
                               fontSize: (13.5).sp,
                               height: 1.5,
                               fontWeight: FontWeight.w400,
-                              color: navyText,
+                              color: Theme.of(context).brightness ==
+                                      Brightness.dark
+                                  ? Theme.of(context).colorScheme.onSurface
+                                  : navyText,
                             ),
                           ),
                           SizedBox(height: (16).h),
+                        ],
+                        if (destination.topAttractions.isNotEmpty) ...[
+                          Column(
+                            key: const ValueKey(
+                              'destination_details_attractions',
+                            ),
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Top Attractions',
+                                style: GoogleFonts.poppins(
+                                  fontSize: (14).sp,
+                                  fontWeight: FontWeight.w700,
+                                  color: Theme.of(context).brightness ==
+                                          Brightness.dark
+                                      ? Theme.of(context).colorScheme.onSurface
+                                      : navyText,
+                                ),
+                              ),
+                              SizedBox(height: (8).h),
+                              Wrap(
+                                spacing: (8).w,
+                                runSpacing: (8).h,
+                                children: destination.topAttractions
+                                    .where((item) => item.trim().isNotEmpty)
+                                    .map(
+                                      (attraction) => Container(
+                                        padding: EdgeInsets.symmetric(
+                                          horizontal: (11).w,
+                                          vertical: (7).h,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Theme.of(context).brightness ==
+                                                  Brightness.dark
+                                              ? const Color(0xFF0F2F36)
+                                              : const Color(0xFFEAFBFC),
+                                          borderRadius: BorderRadius.circular(
+                                            (20).r,
+                                          ),
+                                          border: Border.all(
+                                            color: const Color(0xFFBFEFF4),
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.place_outlined,
+                                              size: (13).sp,
+                                              color: const Color(0xFF0097A7),
+                                            ),
+                                            SizedBox(width: (5).w),
+                                            Flexible(
+                                              child: Text(
+                                                attraction.trim(),
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: GoogleFonts.poppins(
+                                                  fontSize: (11.5).sp,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: Theme.of(context)
+                                                              .brightness ==
+                                                          Brightness.dark
+                                                      ? Theme.of(context)
+                                                          .colorScheme
+                                                          .onSurface
+                                                      : navyText,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    )
+                                    .toList(growable: false),
+                              ),
+                              SizedBox(height: (16).h),
+                            ],
+                          ),
                         ],
                         SizedBox(
                           width: double.infinity,

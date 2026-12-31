@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
+import 'package:true_travels/owner_module/listing/config/owner_listing_dropdown_config.dart';
+import 'package:true_travels/owner_module/listing/models/bus_list_models.dart';
 import 'package:true_travels/owner_module/listing/providers/owner_vehicle_listing_provider.dart';
-import 'package:true_travels/traveller_module/features/vehicles/data/demo_vehicle_data.dart';
+import 'package:true_travels/owner_module/listing/services/bus_api_service.dart';
 import 'package:true_travels/traveller_module/features/vehicles/models/customer_vehicle_model.dart';
 
 /// Manages Traveller Home navigation index, live search, filter selections, and vehicle catalog data.
@@ -33,289 +35,55 @@ class TravellerHomeProvider extends ChangeNotifier {
 
   int _currentNavIndex = 0;
   String? _selectedCatalogCategory;
+  int _homeHostMountCount = 0;
   String _searchQuery = '';
 
   // Filter State
   String _selectedVehicleType = 'All';
+  String _selectedAcType = 'Any';
   String _selectedCapacity = 'Any';
   Set<String> _selectedAmenities = {'All'};
   String _selectedFuelType = 'Any';
 
-  // Existing Home "Where To Go" showcase vehicles combined with temporary
-  // Van and Urbania demo entries from DemoVehicleData.
-  List<Map<String, dynamic>> _homeVehicles = [
-    const {
-      'vehicle_id': 'home_bus_01',
-      'title': 'Luxury Tourist Bus',
-      'ownerVehicleType': 'Luxury Bus',
-      'category': categoryBus,
-      'rating': '4.5',
-      'subtitle': 'Comfortable group travel for every journey...',
-      'image': 'Assets/traveller_module/home_assets/bus_example_image_1.png',
-      'exteriorPhoto':
-          'Assets/traveller_module/home_assets/bus_example_image_1.png',
-      'luggageSpace': 'Yes',
-      'hasAc': true,
-      'amenities': [
-        'Air Conditioned',
-        'Reclining',
-        'Luggage Space',
-        'Charging',
-      ],
-      'isDemo': true,
-      'features': [
-        {
-          'icon': 'Assets/traveller_module/home_assets/ac_icone_1.png',
-          'name': 'Air Conditioned',
-        },
-        {
-          'icon': 'Assets/traveller_module/home_assets/seat_icon_1.png',
-          'name': 'Reclining',
-        },
-        {
-          'icon': 'Assets/traveller_module/home_assets/lagage_icon_1.png',
-          'name': 'Luggage Space',
-        },
-        {
-          'icon': 'Assets/traveller_module/home_assets/battery_icon.png',
-          'name': 'Charging',
-        },
-      ],
-    },
-    const {
-      'vehicle_id': 'home_tempo_01',
-      'title': 'Tempo Traveller',
-      'ownerVehicleType': 'Traveler',
-      'category': categoryTempoTraveller,
-      'rating': '4.5',
-      'subtitle': 'Comfortable group travel for every journey...',
-      'image':
-          'Assets/traveller_module/home_assets/traveler_example_image_1.png',
-      'exteriorPhoto':
-          'Assets/traveller_module/home_assets/traveler_example_image_1.png',
-      'luggageSpace': 'Yes',
-      'hasAc': true,
-      'amenities': [
-        'Air Conditioned',
-        'Reclining',
-        'Luggage Space',
-        'Charging',
-      ],
-      'isDemo': true,
-      'features': [
-        {
-          'icon': 'Assets/traveller_module/home_assets/ac_icone_1.png',
-          'name': 'Air Conditioned',
-        },
-        {
-          'icon': 'Assets/traveller_module/home_assets/seat_icon_1.png',
-          'name': 'Reclining',
-        },
-        {
-          'icon': 'Assets/traveller_module/home_assets/lagage_icon_1.png',
-          'name': 'Luggage Space',
-        },
-        {
-          'icon': 'Assets/traveller_module/home_assets/battery_icon.png',
-          'name': 'Charging',
-        },
-      ],
-    },
-    const {
-      'vehicle_id': 'home_bus_02',
-      'title': 'Luxury Tourist Bus',
-      'ownerVehicleType': 'Luxury Bus',
-      'category': categoryBus,
-      'rating': '4.5',
-      'subtitle': 'Comfortable group travel for every journey...',
-      'image': 'Assets/traveller_module/home_assets/vehicle_example_image_3.png',
-      'exteriorPhoto':
-          'Assets/traveller_module/home_assets/vehicle_example_image_3.png',
-      'luggageSpace': 'Yes',
-      'hasAc': true,
-      'amenities': [
-        'Air Conditioned',
-        'Reclining',
-        'Luggage Space',
-        'Charging',
-      ],
-      'isDemo': true,
-      'features': [
-        {
-          'icon': 'Assets/traveller_module/home_assets/ac_icone_1.png',
-          'name': 'Air Conditioned',
-        },
-        {
-          'icon': 'Assets/traveller_module/home_assets/seat_icon_1.png',
-          'name': 'Reclining',
-        },
-        {
-          'icon': 'Assets/traveller_module/home_assets/lagage_icon_1.png',
-          'name': 'Luggage Space',
-        },
-        {
-          'icon': 'Assets/traveller_module/home_assets/battery_icon.png',
-          'name': 'Charging',
-        },
-      ],
-    },
-    const {
-      'vehicle_id': 'home_tempo_02',
-      'title': 'Tempo Traveller',
-      'ownerVehicleType': 'Traveler',
-      'category': categoryTempoTraveller,
-      'rating': '4.5',
-      'subtitle': 'Comfortable group travel for every journey...',
-      'image': 'Assets/traveller_module/home_assets/homescreen_image_4.png',
-      'exteriorPhoto':
-          'Assets/traveller_module/home_assets/homescreen_image_4.png',
-      'luggageSpace': 'Yes',
-      'hasAc': true,
-      'amenities': [
-        'Air Conditioned',
-        'Reclining',
-        'Luggage Space',
-        'Charging',
-      ],
-      'isDemo': true,
-      'features': [
-        {
-          'icon': 'Assets/traveller_module/home_assets/ac_icone_1.png',
-          'name': 'Air Conditioned',
-        },
-        {
-          'icon': 'Assets/traveller_module/home_assets/seat_icon_1.png',
-          'name': 'Reclining',
-        },
-        {
-          'icon': 'Assets/traveller_module/home_assets/lagage_icon_1.png',
-          'name': 'Luggage Space',
-        },
-        {
-          'icon': 'Assets/traveller_module/home_assets/battery_icon.png',
-          'name': 'Charging',
-        },
-      ],
-    },
-    DemoVehicleData.verifiedApprovedDummyVehicle,
-    ...DemoVehicleData.vanAndUrbaniaVehicles,
-  ];
+  // Runtime vehicle lists come exclusively from API 2515 (`_publicBuses`).
+  // These internal lists remain empty in production and exist only for explicit
+  // widget/unit-test fixture injection via [setHomeVehicles]/[setCatalogVehicles].
+  List<Map<String, dynamic>> _homeVehicles = const <Map<String, dynamic>>[];
 
-  // Vehicle catalog list preserving existing Bus & Tempo Traveller items,
-  // extended with temporary Van & Urbania demo records.
-  List<Map<String, dynamic>> _catalogVehicles = [
-    const {
-      'vehicle_id': 'cat_bus_01',
-      'title': 'Tourist Bus',
-      'ownerVehicleType': 'Luxury Bus',
-      'category': categoryBus,
-      'seatingCapacity': 44,
-      'rating': '4.7',
-      'reviews': '(210)',
-      'image':
-          'Assets/traveller_module/home_assets/vehicle_example_image_1 (1).png',
-      'exteriorPhoto':
-          'Assets/traveller_module/home_assets/vehicle_example_image_1 (1).png',
-      'hasAc': true,
-      'amenities': ['AC', 'Reclining', 'Music'],
-      'isDemo': true,
-      'tags': [
-        {
-          'icon': 'Assets/traveller_module/home_assets/seat_icon_1.png',
-          'label': '44 Seater',
-        },
-        {
-          'icon': 'Assets/traveller_module/home_assets/ac_icone_1.png',
-          'label': 'AC',
-        },
-        {
-          'icon': 'Assets/traveller_module/home_assets/seat_icon_1.png',
-          'label': 'Reclining',
-        },
-      ],
-      'featureIcon': 'Assets/traveller_module/home_assets/music_icon_1.png',
-      'feature': 'Audio & Mic System',
-    },
-    const {
-      'vehicle_id': 'cat_tempo_01',
-      'title': 'Traveller Van',
-      'ownerVehicleType': 'Traveler',
-      'category': categoryTempoTraveller,
-      'seatingCapacity': 17,
-      'rating': '4.6',
-      'reviews': '(84)',
-      'image': 'Assets/traveller_module/home_assets/vehicle_example_image_2.png',
-      'exteriorPhoto':
-          'Assets/traveller_module/home_assets/vehicle_example_image_2.png',
-      'hasAc': true,
-      'amenities': ['AC', 'Reclining', 'Charging'],
-      'isDemo': true,
-      'tags': [
-        {
-          'icon': 'Assets/traveller_module/home_assets/seat_icon_1.png',
-          'label': '17 Seater',
-        },
-        {
-          'icon': 'Assets/traveller_module/home_assets/ac_icone_1.png',
-          'label': 'AC',
-        },
-        {
-          'icon': 'Assets/traveller_module/home_assets/seat_icon_1.png',
-          'label': 'Reclining',
-        },
-      ],
-      'featureIcon': 'Assets/traveller_module/images/charging_icon_1.png',
-      'feature': 'Charging',
-    },
-    const {
-      'vehicle_id': 'cat_bus_02',
-      'title': 'Tourist Bus',
-      'ownerVehicleType': 'Luxury Bus',
-      'category': categoryBus,
-      'seatingCapacity': 44,
-      'rating': '4.7',
-      'reviews': '(210)',
-      'image': 'Assets/traveller_module/home_assets/vehicle_example_image_3.png',
-      'exteriorPhoto':
-          'Assets/traveller_module/home_assets/vehicle_example_image_3.png',
-      'hasAc': true,
-      'amenities': ['AC', 'Reclining', 'Music'],
-      'isDemo': true,
-      'tags': [
-        {
-          'icon': 'Assets/traveller_module/home_assets/seat_icon_1.png',
-          'label': '44 Seater',
-        },
-        {
-          'icon': 'Assets/traveller_module/home_assets/ac_icone_1.png',
-          'label': 'AC',
-        },
-        {
-          'icon': 'Assets/traveller_module/home_assets/seat_icon_1.png',
-          'label': 'Reclining',
-        },
-      ],
-      'featureIcon': 'Assets/traveller_module/home_assets/music_icon_1.png',
-      'feature': 'Audio & Mic System',
-    },
-    DemoVehicleData.verifiedApprovedDummyVehicle,
-    ...DemoVehicleData.vanAndUrbaniaVehicles,
-  ];
+  List<Map<String, dynamic>> _catalogVehicles = const <Map<String, dynamic>>[];
 
   int get currentNavIndex => _currentNavIndex;
   String? get selectedCatalogCategory => _selectedCatalogCategory;
+  bool get hasHomeHostMounted => _homeHostMountCount > 0;
+
+  void setHomeHostMounted(bool mounted) {
+    if (mounted) {
+      _homeHostMountCount++;
+    } else if (_homeHostMountCount > 0) {
+      _homeHostMountCount--;
+    }
+  }
   String get searchQuery => _searchQuery;
   String get normalizedSearchQuery => normalizeSearchText(_searchQuery);
   bool get hasSearchQuery => normalizedSearchQuery.isNotEmpty;
   String get selectedVehicleType => _selectedVehicleType;
+  String get selectedAcType => _selectedAcType;
   String get selectedCapacity => _selectedCapacity;
   Set<String> get selectedAmenities => Set.unmodifiable(_selectedAmenities);
   String get selectedFuelType => _selectedFuelType;
   bool get hasActiveAdvancedFilters =>
       _selectedVehicleType != 'All' ||
+      _selectedAcType != 'Any' ||
       _selectedCapacity != 'Any' ||
       (_selectedAmenities.isNotEmpty && !_selectedAmenities.contains('All')) ||
       _selectedFuelType != 'Any';
+  bool get hasActiveCatalogFilters =>
+      hasActiveAdvancedFilters ||
+      (_selectedCatalogCategory?.trim().isNotEmpty ?? false) ||
+      (_selectedPublicCity?.trim().isNotEmpty ?? false) ||
+      (_selectedPublicMinSeats?.trim().isNotEmpty ?? false) ||
+      (_selectedPublicMaxPrice?.trim().isNotEmpty ?? false) ||
+      _selectedPublicSortId != null;
   List<Map<String, dynamic>> get catalogVehicles => _catalogVehicles
       .where(
         (item) => CustomerVehicleModel.isCustomerDiscoverableMap(item),
@@ -449,11 +217,16 @@ class TravellerHomeProvider extends ChangeNotifier {
   }
 
   /// Resolves a known [CustomerVehicleModel] by exact `vehicle_id` / `id` from
-  /// eligible Customer Home or Catalog inventories without matching pending,
-  /// rejected, or unverified entries.
+  /// live API `2515` [publicBusModels] or eligible test-injected inventories
+  /// without matching pending, rejected, or unverified mock entries.
   CustomerVehicleModel? findVehicleById(String? vehicleId) {
     final trimmed = (vehicleId ?? '').trim();
     if (trimmed.isEmpty) return null;
+    for (final model in publicBusModels) {
+      if ((model.vehicleId ?? '').trim() == trimmed) {
+        return model;
+      }
+    }
     for (final item in <Map<String, dynamic>>[
       ...catalogVehicles,
       ...homeVehicles,
@@ -464,6 +237,27 @@ class TravellerHomeProvider extends ChangeNotifier {
       }
     }
     return null;
+  }
+
+  /// Filters live API `2515` [publicBuses] by search query and advanced
+  /// filter state for Home "Where To Go" without falling back to demo records.
+  List<CustomerVehicleModel> get filteredPublicHomeModels {
+    if (_publicBuses.isEmpty) return const <CustomerVehicleModel>[];
+    final normalizedQuery = normalizeSearchText(_searchQuery);
+    return _publicBuses
+        .where((bus) {
+          final map = bus.toCustomerVehicleModel().toMap();
+          if (normalizedQuery.isNotEmpty &&
+              !matchesVehicleSearch(map, normalizedQuery)) {
+            return false;
+          }
+          if (!matchesAdvancedFilters(map)) {
+            return false;
+          }
+          return true;
+        })
+        .map((bus) => bus.toCustomerVehicleModel())
+        .toList(growable: false);
   }
 
   /// Reusable filtering pipeline shared across Home vehicles and Vehicle
@@ -632,6 +426,31 @@ class TravellerHomeProvider extends ChangeNotifier {
       if (!typeMatches) return false;
     }
 
+    if (_selectedAcType != 'Any') {
+      final targetAc = normalizeSearchText(_selectedAcType);
+      final rawAc = normalizeSearchText(
+        (item['acFacilityType'] as String?) ??
+            (item['ac_type_name'] as String?) ??
+            (item['acType'] as String?) ??
+            (item['ac_type'] as String?) ??
+            '',
+      );
+      final bool? hasAcBool = item['hasAc'] is bool ? item['hasAc'] as bool : null;
+      final bool wantsNonAc =
+          targetAc == 'non-ac' || targetAc == 'non ac' || targetAc == 'no ac';
+      final bool wantsAc = targetAc == 'ac' || targetAc == 'air conditioned';
+      bool acMatches;
+      if (wantsNonAc) {
+        acMatches = rawAc.contains('non') || (rawAc.isEmpty && hasAcBool == false);
+      } else if (wantsAc) {
+        acMatches = (rawAc.contains('ac') && !rawAc.contains('non')) ||
+            (rawAc.isEmpty && hasAcBool == true);
+      } else {
+        acMatches = rawAc == targetAc;
+      }
+      if (!acMatches) return false;
+    }
+
     if (_selectedCapacity != 'Any') {
       final seats = _extractSeatCount(item);
       if (seats == null) return false;
@@ -656,13 +475,23 @@ class TravellerHomeProvider extends ChangeNotifier {
 
     if (_selectedFuelType != 'Any') {
       final fuel = (item['fuelType'] ?? item['fuel_type']) as String?;
-      if (fuel == null ||
-          normalizeSearchText(fuel) != normalizeSearchText(_selectedFuelType)) {
+      if (fuel == null || !_matchesFuelType(_selectedFuelType, fuel)) {
         return false;
       }
     }
 
     return true;
+  }
+
+  static bool _matchesFuelType(String selected, String itemFuel) {
+    final normSelected = normalizeSearchText(selected);
+    final normItem = normalizeSearchText(itemFuel);
+    if (normSelected.isEmpty || normItem.isEmpty) return false;
+    if (normSelected == normItem) return true;
+    // Match base fuel token cleanly (e.g. 'Diesel (BS-VI)' <-> 'Diesel').
+    final baseSelected = normSelected.split('(').first.trim();
+    final baseItem = normItem.split('(').first.trim();
+    return baseSelected.isNotEmpty && baseSelected == baseItem;
   }
 
   static int? _extractSeatCount(Map<String, dynamic> item) {
@@ -787,23 +616,348 @@ class TravellerHomeProvider extends ChangeNotifier {
 
   void applyFilters({
     required String vehicleType,
+    String? acType,
     required String capacity,
     required Set<String> amenities,
     required String fuelType,
   }) {
     _selectedVehicleType = vehicleType;
+    if (acType != null) {
+      _selectedAcType = acType;
+    }
     _selectedCapacity = capacity;
     _selectedAmenities = Set<String>.from(amenities);
     _selectedFuelType = fuelType;
     notifyListeners();
   }
 
+  // API 2515 Public Bus List state
+  List<BusSummaryItem> _publicBuses = const <BusSummaryItem>[];
+  int _publicBusesCount = 0;
+  bool _isPublicBusesLoading = false;
+  String? _publicBusesError;
+  bool _hasLoadedPublicBuses = false;
+  String? _lastPublicBusRequestKey;
+  Future<bool>? _publicBusInFlight;
+  int _publicBusRequestEpoch = 0;
+
+  String? _selectedPublicSortId;
+  String? _selectedPublicCity;
+  String? _selectedPublicMinSeats;
+  String? _selectedPublicMaxPrice;
+
+  List<BusSummaryItem> get publicBuses =>
+      List<BusSummaryItem>.unmodifiable(_publicBuses);
+  List<CustomerVehicleModel> get publicBusModels => _publicBuses
+      .map((item) => item.toCustomerVehicleModel())
+      .toList(growable: false);
+  int get publicBusesCount => _publicBusesCount;
+  bool get isPublicBusesLoading => _isPublicBusesLoading;
+  String? get publicBusesError => _publicBusesError;
+  bool get hasLoadedPublicBuses => _hasLoadedPublicBuses;
+  String? get selectedPublicSortId => _selectedPublicSortId;
+  String? get selectedPublicCity => _selectedPublicCity;
+  String? get selectedPublicMinSeats => _selectedPublicMinSeats;
+  String? get selectedPublicMaxPrice => _selectedPublicMaxPrice;
+
   void resetFilters() {
     _selectedVehicleType = 'All';
+    _selectedAcType = 'Any';
     _selectedCapacity = 'Any';
     _selectedAmenities = {'All'};
     _selectedFuelType = 'Any';
+    _selectedPublicSortId = null;
+    _selectedPublicCity = null;
+    _selectedPublicMinSeats = null;
+    _selectedPublicMaxPrice = null;
+    _lastPublicBusRequestKey = null;
     notifyListeners();
+  }
+
+  void setPublicSort(String? sortId) {
+    final next = (sortId ?? '').trim();
+    final normalized = next.isEmpty ? null : next;
+    if (_selectedPublicSortId == normalized) return;
+    _selectedPublicSortId = normalized;
+    notifyListeners();
+  }
+
+  void setPublicAdvancedFilters({
+    String? city,
+    String? minSeats,
+    String? maxPrice,
+    String? sortId,
+  }) {
+    _selectedPublicCity =
+        (city?.trim().isNotEmpty ?? false) ? city!.trim() : null;
+    _selectedPublicMinSeats =
+        (minSeats?.trim().isNotEmpty ?? false) ? minSeats!.trim() : null;
+    _selectedPublicMaxPrice =
+        (maxPrice?.trim().isNotEmpty ?? false) ? maxPrice!.trim() : null;
+    if (sortId != null) {
+      _selectedPublicSortId =
+          sortId.trim().isNotEmpty ? sortId.trim() : null;
+    }
+    notifyListeners();
+  }
+
+  /// Atomically updates Catalog Filter Card selections so applying multiple
+  /// filters notifies listeners once without triggering duplicate API requests.
+  void setCatalogFilters({
+    String? category,
+    required String acType,
+    String? city,
+    String? sortId,
+  }) {
+    final normalizedCat =
+        (category?.trim().isNotEmpty ?? false) ? category!.trim() : null;
+    final trimmedAc = acType.trim();
+    final normalizedAc = (trimmedAc.isEmpty ||
+            trimmedAc.toLowerCase() == 'all' ||
+            trimmedAc.toLowerCase() == 'any')
+        ? 'Any'
+        : trimmedAc;
+    final normalizedCity =
+        (city?.trim().isNotEmpty ?? false) ? city!.trim() : null;
+    final normalizedSort =
+        (sortId?.trim().isNotEmpty ?? false) ? sortId!.trim() : null;
+
+    _selectedCatalogCategory = normalizedCat;
+    _selectedVehicleType = 'All';
+    _selectedAcType = normalizedAc;
+    _selectedPublicCity = normalizedCity;
+    _selectedPublicSortId = normalizedSort;
+    notifyListeners();
+  }
+
+  /// Resolves an optional category label or numeric ID to an API `2508`
+  /// list `899` ID without inventing hardcoded values.
+  static String? resolvePublicCategoryId(String? rawCategory) {
+    final trimmed = rawCategory?.trim() ?? '';
+    if (trimmed.isEmpty ||
+        trimmed.toLowerCase() == 'all' ||
+        trimmed.toLowerCase() == 'all categories') {
+      return null;
+    }
+    if (RegExp(r'^\d+$').hasMatch(trimmed)) return trimmed;
+
+    final entries = OwnerListingDropdownConfig.vehicleCategoryEntries;
+    final direct = OwnerListingDropdownConfig.resolveIdForLabel(entries, trimmed);
+    if (direct != null) return direct;
+
+    final lower = trimmed.toLowerCase();
+    if (lower == 'bus') {
+      return OwnerListingDropdownConfig.resolveIdForLabel(
+        entries,
+        'Tourist Bus',
+      );
+    }
+    if (lower == 'van') {
+      return OwnerListingDropdownConfig.resolveIdForLabel(
+        entries,
+        'Luxury Van',
+      );
+    }
+    if (lower == 'tempo' || lower == 'traveler') {
+      return OwnerListingDropdownConfig.resolveIdForLabel(
+        entries,
+        'Tempo Traveller',
+      );
+    }
+    return null;
+  }
+
+  static String? resolvePublicAcTypeId(String? rawAcType) {
+    final trimmed = rawAcType?.trim() ?? '';
+    final lower = trimmed.toLowerCase();
+    if (trimmed.isEmpty || lower == 'any' || lower == 'all') return null;
+    if (RegExp(r'^\d+$').hasMatch(trimmed)) return trimmed;
+    return OwnerListingDropdownConfig.resolveIdForLabel(
+      OwnerListingDropdownConfig.acTypeEntries,
+      trimmed,
+    );
+  }
+
+  static String? _deriveMinSeatsFromCapacityFilter(String capacity) {
+    switch (capacity.trim()) {
+      case '10-20 Seats':
+        return '10';
+      case '25-35 Seats':
+        return '25';
+      case '40-50+ Seats':
+        return '40';
+      default:
+        return null;
+    }
+  }
+
+  /// Forces a fresh API `2515` fetch for the active Customer discovery filters
+  /// and replaces stale results when the backend responds without error.
+  Future<bool> refreshPublicBuses({
+    String? query,
+    String? category,
+    String? acType,
+    String? city,
+    String? minSeats,
+    String? maxPrice,
+    String? sort,
+  }) {
+    return fetchPublicBuses(
+      query: query,
+      category: category,
+      acType: acType,
+      city: city,
+      minSeats: minSeats,
+      maxPrice: maxPrice,
+      sort: sort,
+      forceRefresh: true,
+    );
+  }
+
+  /// Fetches publicly listed buses (`API 2515`) without sending Owner auth
+  /// tokens, deduplicating in-flight requests and cached results unless
+  /// [forceRefresh] is `true`.
+  Future<bool> fetchPublicBuses({
+    String? query,
+    String? category,
+    String? acType,
+    String? city,
+    String? minSeats,
+    String? maxPrice,
+    String? sort,
+    bool forceRefresh = false,
+  }) async {
+    final String? effectiveQuery = query ??
+        (_searchQuery.trim().isNotEmpty ? _searchQuery.trim() : null);
+    final String? effectiveCategoryRaw = category ??
+        (_selectedCatalogCategory?.trim().isNotEmpty == true
+            ? _selectedCatalogCategory
+            : (_selectedVehicleType != 'All' ? _selectedVehicleType : null));
+    final String? effectiveCategory =
+        resolvePublicCategoryId(effectiveCategoryRaw);
+    final String? effectiveAcType = resolvePublicAcTypeId(
+      acType ?? (_selectedAcType != 'Any' ? _selectedAcType : null),
+    );
+    final String? effectiveCity = (city?.trim().isNotEmpty ?? false)
+        ? city!.trim()
+        : _selectedPublicCity;
+    final String? effectiveMinSeats = (minSeats?.trim().isNotEmpty ?? false)
+        ? minSeats!.trim()
+        : (_selectedPublicMinSeats ??
+            _deriveMinSeatsFromCapacityFilter(_selectedCapacity));
+    final String? effectiveMaxPrice = (maxPrice?.trim().isNotEmpty ?? false)
+        ? maxPrice!.trim()
+        : _selectedPublicMaxPrice;
+    final String? effectiveSort = (sort?.trim().isNotEmpty ?? false)
+        ? sort!.trim()
+        : _selectedPublicSortId;
+
+    final requestKey = [
+      effectiveQuery ?? '',
+      effectiveCategory ?? '',
+      effectiveAcType ?? '',
+      effectiveCity ?? '',
+      effectiveMinSeats ?? '',
+      effectiveMaxPrice ?? '',
+      effectiveSort ?? '',
+    ].join('|');
+
+    if (_publicBusInFlight != null && _lastPublicBusRequestKey == requestKey) {
+      return _publicBusInFlight!;
+    }
+    if (_hasLoadedPublicBuses &&
+        _publicBusesError == null &&
+        _lastPublicBusRequestKey == requestKey &&
+        !forceRefresh) {
+      return true;
+    }
+
+    _lastPublicBusRequestKey = requestKey;
+    final int requestEpoch = ++_publicBusRequestEpoch;
+    final future = _performFetchPublicBuses(
+      requestKey: requestKey,
+      requestEpoch: requestEpoch,
+      query: effectiveQuery,
+      category: effectiveCategory,
+      acType: effectiveAcType,
+      city: effectiveCity,
+      minSeats: effectiveMinSeats,
+      maxPrice: effectiveMaxPrice,
+      sort: effectiveSort,
+    );
+    _publicBusInFlight = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_publicBusInFlight, future)) {
+        _publicBusInFlight = null;
+      }
+    }
+  }
+
+  Future<bool> _performFetchPublicBuses({
+    required String requestKey,
+    required int requestEpoch,
+    String? query,
+    String? category,
+    String? acType,
+    String? city,
+    String? minSeats,
+    String? maxPrice,
+    String? sort,
+  }) async {
+    _isPublicBusesLoading = true;
+    _publicBusesError = null;
+    notifyListeners();
+
+    try {
+      final response = await BusApiService.fetchPublicBusList(
+        query: query,
+        category: category,
+        acType: acType,
+        city: city,
+        minSeats: minSeats,
+        maxPrice: maxPrice,
+        sort: sort,
+      );
+
+      // Discard stale out-of-order responses when filters changed or a newer request started.
+      if (_lastPublicBusRequestKey != requestKey ||
+          _publicBusRequestEpoch != requestEpoch) {
+        return false;
+      }
+
+      if (response.error) {
+        _publicBusesError = response.errorMsg.isNotEmpty
+            ? response.errorMsg
+            : 'Unable to load available vehicles.';
+        return false;
+      }
+
+      _publicBuses = response.data;
+      _publicBusesCount = response.count;
+      _hasLoadedPublicBuses = true;
+      _publicBusesError = null;
+      return true;
+    } on BusApiException catch (e) {
+      if (_publicBusRequestEpoch != requestEpoch) {
+        return false;
+      }
+      _publicBusesError = e.message;
+      return false;
+    } catch (_) {
+      if (_publicBusRequestEpoch != requestEpoch) {
+        return false;
+      }
+      _publicBusesError =
+          'Unable to load available vehicles right now. Please try again.';
+      return false;
+    } finally {
+      if (_publicBusRequestEpoch == requestEpoch) {
+        _isPublicBusesLoading = false;
+        notifyListeners();
+      }
+    }
   }
 }
 

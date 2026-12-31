@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter/material.dart';
@@ -7,6 +8,7 @@ import 'package:provider/provider.dart';
 import 'package:true_travels/features/auth/providers/auth_provider.dart';
 import 'package:true_travels/login_screen/role_selection_screen.dart';
 import 'package:true_travels/owner_module/home/presentation/owner_home_screen.dart';
+import 'package:true_travels/traveller_module/features/wishlist/providers/wishlist_provider.dart';
 import 'package:true_travels/traveller_module/home_screen/home_screen.dart';
 import 'package:true_travels/utils/screen_util.dart';
 
@@ -18,7 +20,7 @@ class OtpVerificationScreen extends StatefulWidget {
 
   const OtpVerificationScreen({
     super.key,
-    this.phoneNumber = '+91 8012312321',
+    this.phoneNumber = '',
   });
 
   @override
@@ -150,11 +152,32 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen>
   }
 
   Future<void> _resendOtp() async {
-    _otpController.clear();
-    final sent =
-        await context.read<AuthProvider>().resendOtp(widget.phoneNumber);
-    if (!mounted || !sent) return;
+    final authProvider = context.read<AuthProvider>();
+    if (!authProvider.isResendEnabled ||
+        authProvider.isResendingOtp ||
+        authProvider.isLoading) {
+      return;
+    }
 
+    final sent = await authProvider.resendOtp(widget.phoneNumber);
+    if (!mounted) return;
+
+    if (!sent) {
+      final errMsg = authProvider.errorMessage ??
+          'Unable to resend OTP. Please try again.';
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(errMsg),
+          backgroundColor: Colors.redAccent,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    _otpController.clear();
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text('New 6-digit verification code sent!'),
@@ -162,6 +185,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen>
         behavior: SnackBarBehavior.floating,
       ),
     );
+    _openDialPad();
   }
 
   void _onOtpChanged(String value) {
@@ -183,7 +207,8 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen>
     final authProvider = context.read<AuthProvider>();
     if (authProvider.verificationPhase != VerificationPhase.idle ||
         authProvider.otp.length < 6 ||
-        authProvider.isLoading) {
+        authProvider.isLoading ||
+        authProvider.isResendingOtp) {
       return;
     }
 
@@ -249,6 +274,14 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen>
   void _navigateAfterVerification() {
     final authProvider = context.read<AuthProvider>();
     if (authProvider.hasSavedCategory) {
+      try {
+        final wishlistProvider = context.read<WishlistProvider>();
+        if (authProvider.selectedRole == UserRole.owner) {
+          wishlistProvider.clearSessionState();
+        } else {
+          unawaited(wishlistProvider.fetchWishlistIds(forceRefresh: true));
+        }
+      } catch (_) {}
       final Widget destination = authProvider.selectedRole == UserRole.owner
           ? const OwnerHomeScreen()
           : const HomeScreen();
@@ -872,43 +905,74 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen>
 
   /// "Didn't receive the code? Resend OTP" Section
   Widget _buildResendSection() {
-    final secondsRemaining = context.watch<AuthProvider>().secondsRemaining;
-    final String timerText =
-        '00:${secondsRemaining.toString().padLeft(2, '0')}';
+    return Consumer<AuthProvider>(
+      builder: (context, authProvider, _) {
+        final secondsRemaining = authProvider.secondsRemaining;
+        final isResending = authProvider.isResendingOtp;
+        final String timerText =
+            '00:${secondsRemaining.toString().padLeft(2, '0')}';
 
-    return Wrap(
-      alignment: WrapAlignment.center,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        Text(
-          "Didn't receive the code? ",
-          style: GoogleFonts.poppins(
-            fontSize: (12.5).sp,
-            color: subText,
-          ),
-        ),
-        if (secondsRemaining > 0)
-          Text(
-            'Resend in $timerText',
-            style: GoogleFonts.poppins(
-              fontSize: (12.5).sp,
-              fontWeight: FontWeight.w600,
-              color: cyanBrand,
-            ),
-          )
-        else
-          GestureDetector(
-            onTap: _resendOtp,
-            child: Text(
-              'Resend OTP',
+        return Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              "Didn't receive the code? ",
               style: GoogleFonts.poppins(
                 fontSize: (12.5).sp,
-                fontWeight: FontWeight.w600,
-                color: cyanBrand,
+                color: subText,
               ),
             ),
-          ),
-      ],
+            if (isResending)
+              Row(
+                key: const ValueKey('otp_resend_loading_indicator'),
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: (13).w,
+                    height: (13).w,
+                    child: const CircularProgressIndicator(
+                      strokeWidth: 2.0,
+                      color: cyanBrand,
+                    ),
+                  ),
+                  SizedBox(width: (6).w),
+                  Text(
+                    'Sending...',
+                    style: GoogleFonts.poppins(
+                      fontSize: (12.5).sp,
+                      fontWeight: FontWeight.w600,
+                      color: cyanBrand,
+                    ),
+                  ),
+                ],
+              )
+            else if (secondsRemaining > 0)
+              Text(
+                'Resend in $timerText',
+                key: const ValueKey('otp_resend_countdown_text'),
+                style: GoogleFonts.poppins(
+                  fontSize: (12.5).sp,
+                  fontWeight: FontWeight.w600,
+                  color: cyanBrand,
+                ),
+              )
+            else
+              GestureDetector(
+                key: const ValueKey('otp_resend_button'),
+                onTap: _resendOtp,
+                child: Text(
+                  'Resend OTP',
+                  style: GoogleFonts.poppins(
+                    fontSize: (12.5).sp,
+                    fontWeight: FontWeight.w600,
+                    color: cyanBrand,
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }

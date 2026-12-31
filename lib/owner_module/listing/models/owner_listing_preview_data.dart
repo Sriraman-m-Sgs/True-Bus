@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:true_travels/owner_module/listing/config/owner_listing_dropdown_config.dart';
 import 'package:true_travels/owner_module/listing/providers/owner_vehicle_listing_provider.dart';
 
 /// Source kind for a listing photo so local files, bundled assets, and future
@@ -66,41 +67,42 @@ class OwnerListingPreviewDocument {
   }
 }
 
-/// Immutable presentation data for [OwnerListingPreviewScreen].
+/// Immutable presentation data for `OwnerListingPreviewScreen`.
 ///
 /// Built locally from [OwnerVehicleListingProvider] and the listing screen's
-/// text controllers today, and structured so a future `preview_listing` API
-/// response can populate this exact model without changing the Preview UI.
+/// text controllers today, and structured so a future API response can populate
+/// this exact model without changing the Preview UI or breaking Customer mapping.
 @immutable
 class OwnerListingPreviewData {
-  static const List<String> coreAmenityKeys = <String>[
-    'AC',
-    'Reclining',
-    'Music',
-    'TV',
-    'Wi-Fi',
-    'Charging',
-  ];
+  static const Map<String, String> listingDocumentTitles = <String, String>{
+    'rc': 'Vehicle RC',
+    'permit': 'Tourist Permit',
+    'fitness': 'Fitness Certificate (FC)',
+  };
 
   static const Map<String, String> documentTitles = <String, String>{
-    'rc': 'Registration Certificate (RC)',
+    'rc': 'Vehicle RC',
+    'permit': 'Tourist Permit',
+    'fitness': 'Fitness Certificate (FC)',
     'insurance': 'Insurance Certificate',
-    'fitness': 'Fitness Certificate',
-    'permit': 'Permit',
     'puc': 'PUC Certificate',
   };
 
-  // Step 1 – Vehicle Details
+  // Step 1 – Bus Details
   final String? vehicleType;
   final String? vehicleName;
   final String? regNumber;
   final String? seatingCapacityText;
   final int? seatingCapacity;
+  final String? acType;
   final String? mfgYearText;
   final int? mfgYear;
   final String? luggageSpace;
+  final String? baseCity;
+  final String? state;
+  final String? listingStatus;
 
-  // Step 2 – Services & Photos
+  // Step 2 – Amenities & Photos
   final OwnerListingPhoto? exteriorPhoto;
   final OwnerListingPhoto? interiorPhoto;
   final List<OwnerListingPhoto> additionalPhotos;
@@ -113,7 +115,7 @@ class OwnerListingPreviewData {
   final Map<String, OwnerListingPreviewDocument> documents;
   final bool confirmedAccuracy;
 
-  // Optional future API-provided fields (never fabricated locally)
+  // Additional display/optional fields
   final String? priceText;
   final String? description;
   final String? seatingLayout;
@@ -131,9 +133,13 @@ class OwnerListingPreviewData {
     this.regNumber,
     this.seatingCapacityText,
     this.seatingCapacity,
+    this.acType,
     this.mfgYearText,
     this.mfgYear,
     this.luggageSpace,
+    this.baseCity,
+    this.state,
+    this.listingStatus,
     this.exteriorPhoto,
     this.interiorPhoto,
     this.additionalPhotos = const <OwnerListingPhoto>[],
@@ -155,7 +161,13 @@ class OwnerListingPreviewData {
     this.suitableFor,
   });
 
-  /// All photos ordered with Exterior first, followed by Interior and Additional photos.
+  OwnerListingPhoto? get coverPhoto => exteriorPhoto;
+  List<OwnerListingPhoto> get galleryPhotos => <OwnerListingPhoto>[
+        ?interiorPhoto,
+        ...additionalPhotos,
+      ];
+
+  /// All photos ordered with Main Cover Photo first, followed by Gallery photos.
   List<OwnerListingPhoto> get allPhotos => <OwnerListingPhoto>[
         ?exteriorPhoto,
         ?interiorPhoto,
@@ -168,8 +180,7 @@ class OwnerListingPreviewData {
     return allPhotos.where((photo) => !identical(photo, primary)).toList();
   }
 
-  /// Primary hero photo: uploaded Exterior photo first, falling back to the
-  /// first uploaded photo only when an exterior photo is absent.
+  /// Primary hero photo: Cover Photo first, falling back to first Gallery photo.
   OwnerListingPhoto? get primaryPhoto {
     if (exteriorPhoto != null) return exteriorPhoto;
     if (interiorPhoto != null) return interiorPhoto;
@@ -177,15 +188,14 @@ class OwnerListingPreviewData {
     return null;
   }
 
-  /// Combined amenities to render, omitting markers (`Others`, `Luggage`) and
-  /// suppressing case-insensitive duplicates while preserving selection order.
+  /// Combined amenities preserving order without duplicates.
   List<String> get displayAmenities {
     final seen = <String>{};
     final combined = <String>[];
     for (final raw in <String>[...selectedAmenities, ...otherAmenities]) {
       final trimmed = raw.trim();
       final lower = trimmed.toLowerCase();
-      if (trimmed.isEmpty || lower == 'others' || lower == 'luggage') {
+      if (trimmed.isEmpty || lower == 'others') {
         continue;
       }
       if (seen.add(lower)) {
@@ -196,20 +206,19 @@ class OwnerListingPreviewData {
   }
 
   bool get hasAcAmenity =>
+      (acType?.trim().toLowerCase() == 'ac') ||
       displayAmenities.any((a) => a.trim().toLowerCase() == 'ac');
 
-  /// Constructs preview data cleanly from the current local listing state
-  /// without mutating [provider] or inventing defaults for unentered fields.
+  /// Constructs preview data cleanly from the current Owner listing state
+  /// without mutating [provider] or fabricating defaults for unentered fields.
   factory OwnerListingPreviewData.fromListingState(
     OwnerVehicleListingProvider provider, {
     required String vehicleName,
     required String regNumber,
   }) {
-    final trimmedType = provider.vehicleType.trim();
-    final String? normalizedType =
-        (trimmedType.isEmpty || trimmedType == 'Select Vehicle')
-            ? null
-            : trimmedType;
+    final trimmedCategory = provider.vehicleCategory.trim();
+    final String? normalizedCategory =
+        trimmedCategory.isEmpty ? null : trimmedCategory;
 
     final trimmedName = vehicleName.trim();
     final String? normalizedName = trimmedName.isEmpty ? null : trimmedName;
@@ -222,64 +231,61 @@ class OwnerListingPreviewData {
     final String? normalizedSeats =
         trimmedSeats.isEmpty ? null : trimmedSeats;
 
+    final trimmedAcType = provider.acType.trim();
+    final String? normalizedAcType =
+        trimmedAcType.isEmpty ? null : trimmedAcType;
+
     final trimmedYear = provider.mfgYear.trim();
     final String? normalizedYear = trimmedYear.isEmpty ? null : trimmedYear;
 
-    final trimmedLuggage = provider.luggageSpace.trim();
-    final String? normalizedLuggageKey = provider.normalizedLuggageSpace;
-    final String? normalizedLuggage = normalizedLuggageKey == 'yes'
-        ? 'Yes'
-        : (normalizedLuggageKey == 'no'
-            ? 'No'
-            : (trimmedLuggage.isEmpty ? null : trimmedLuggage));
+    final trimmedCity = provider.baseCity.trim();
+    final String? normalizedCity = trimmedCity.isEmpty ? null : trimmedCity;
 
-    final String resolvedFuel = provider.resolvedFuelType;
-    final String resolvedConfig = provider.resolvedSeatingConfiguration;
+    final trimmedState = provider.state.trim();
+    final String? normalizedState =
+        trimmedState.isEmpty ? null : trimmedState;
+
+    final trimmedStatus = provider.listingStatus.trim();
+    final String normalizedStatus = trimmedStatus.isEmpty
+        ? OwnerListingDropdownConfig.defaultListingStatus
+        : trimmedStatus;
+
+    final String trimmedPrice = provider.pricePerKm.trim();
+    final String? normalizedPriceText =
+        trimmedPrice.isEmpty ? null : '₹$trimmedPrice/km';
+
+    final String resolvedFuel = provider.fuelType.trim();
     final String resolvedLayout = provider.seatingLayout.trim();
-    final String resolvedAcFacility = provider.resolvedAcFacilityType;
 
-    OwnerListingPhoto? exterior;
-    OwnerListingPhoto? interior;
-    final List<OwnerListingPhoto> additional = <OwnerListingPhoto>[];
+    OwnerListingPhoto? cover;
+    final rawCover = provider.coverPhoto;
+    if (rawCover != null && (rawCover['path'] ?? '').trim().isNotEmpty) {
+      cover = OwnerListingPhoto(
+        label: (rawCover['label'] ?? '').trim().isEmpty
+            ? 'Cover Photo'
+            : rawCover['label']!.trim(),
+        pathOrUrl: rawCover['path']!.trim(),
+      );
+    }
 
-    for (final raw in provider.photos) {
+    final List<OwnerListingPhoto> gallery = <OwnerListingPhoto>[];
+    for (final raw in provider.galleryPhotos) {
       final path = (raw['path'] ?? '').trim();
       if (path.isEmpty) continue;
       final label = (raw['label'] ?? '').trim();
-      final photo = OwnerListingPhoto(
-        label: label.isEmpty ? 'Photo' : label,
-        pathOrUrl: path,
+      gallery.add(
+        OwnerListingPhoto(
+          label: label.isEmpty ? 'Gallery' : label,
+          pathOrUrl: path,
+        ),
       );
-      final slot = OwnerVehicleListingProvider.slotForPhoto(raw);
-      if (slot == OwnerVehicleListingProvider.exteriorPhotoSlot &&
-          exterior == null) {
-        exterior = photo;
-      } else if (slot == OwnerVehicleListingProvider.interiorPhotoSlot &&
-          interior == null) {
-        interior = photo;
-      } else {
-        additional.add(photo);
-      }
     }
 
-    final List<String> coreSelected = <String>[];
-    final List<String> extraSelected = <String>[];
-    final Set<String> seenAmenities = <String>{};
-    for (final amenity in provider.selectedAmenities) {
-      final trimmed = amenity.trim();
-      final lower = trimmed.toLowerCase();
-      if (trimmed.isEmpty || lower == 'others' || lower == 'luggage') continue;
-      if (!seenAmenities.add(lower)) continue;
-      if (coreAmenityKeys.contains(trimmed)) {
-        coreSelected.add(trimmed);
-      } else {
-        extraSelected.add(trimmed);
-      }
-    }
+    final List<String> orderedAmenities = provider.orderedSelectedAmenities;
 
     final Map<String, OwnerListingPreviewDocument> docs =
         <String, OwnerListingPreviewDocument>{};
-    for (final entry in documentTitles.entries) {
+    for (final entry in listingDocumentTitles.entries) {
       final key = entry.key;
       final selectedFile = provider.getSelectedDocument(key);
       final bool uploaded = provider.uploadedDocuments.contains(key);
@@ -293,62 +299,26 @@ class OwnerListingPreviewData {
     }
 
     return OwnerListingPreviewData(
-      vehicleType: normalizedType,
+      vehicleType: normalizedCategory,
       vehicleName: normalizedName,
       regNumber: normalizedReg,
       seatingCapacityText: normalizedSeats,
       seatingCapacity: provider.seatingCapacityInt,
+      acType: normalizedAcType,
       mfgYearText: normalizedYear,
       mfgYear: provider.mfgYearInt,
-      luggageSpace: normalizedLuggage,
-      exteriorPhoto: exterior,
-      interiorPhoto: interior,
-      additionalPhotos: List<OwnerListingPhoto>.unmodifiable(additional),
-      selectedAmenities: List<String>.unmodifiable(coreSelected),
-      otherAmenities: List<String>.unmodifiable(extraSelected),
-      serviceAreas: List<String>.unmodifiable(
-        () {
-          final seenAreas = <String>{};
-          final uniqueAreas = <String>[];
-          for (final rawArea in provider.serviceDistricts) {
-            final cleaned = OwnerVehicleListingProvider.normalizeServiceAreaLabel(
-              rawArea,
-            );
-            if (cleaned.isEmpty) continue;
-            if (seenAreas.add(cleaned.toLowerCase())) {
-              uniqueAreas.add(cleaned);
-            }
-          }
-          return uniqueAreas;
-        }(),
-      ),
-      selectedTripTypes: List<String>.unmodifiable(
-        () {
-          const canonicalOrder = <String>[
-            'One Way',
-            'Round Trip',
-            'Local Trip',
-            'Outstation',
-          ];
-          final cleaned = provider.selectedTripTypes
-              .map((e) => e.trim())
-              .where((e) => e.isNotEmpty)
-              .toList(growable: false);
-          final ordered = <String>[
-            ...canonicalOrder.where(cleaned.contains),
-            ...cleaned.where((t) => !canonicalOrder.contains(t)),
-          ];
-          return ordered;
-        }(),
-      ),
+      baseCity: normalizedCity,
+      state: normalizedState,
+      listingStatus: normalizedStatus,
+      exteriorPhoto: cover,
+      additionalPhotos: List<OwnerListingPhoto>.unmodifiable(gallery),
+      selectedAmenities: List<String>.unmodifiable(orderedAmenities),
       documents: Map<String, OwnerListingPreviewDocument>.unmodifiable(docs),
       confirmedAccuracy: provider.confirmedAccuracy,
+      priceText: normalizedPriceText,
       description: provider.normalizedVehicleDescription,
       fuelType: resolvedFuel.isEmpty ? null : resolvedFuel,
-      sleeperType: resolvedConfig.isEmpty ? null : resolvedConfig,
       seatingLayout: resolvedLayout.isEmpty ? null : resolvedLayout,
-      acFacilityType:
-          resolvedAcFacility.isEmpty ? null : resolvedAcFacility,
       verificationStatus: 'Verification Pending',
     );
   }

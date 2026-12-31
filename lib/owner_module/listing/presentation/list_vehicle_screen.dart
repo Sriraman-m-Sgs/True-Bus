@@ -1,13 +1,13 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:google_maps_places_autocomplete_widgets/address_autocomplete_widgets.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
-import 'package:true_travels/features/common/config/maps_places_config.dart';
+import 'package:true_travels/features/auth/providers/auth_provider.dart';
 import 'package:true_travels/features/common/validation/form_validation_helper.dart';
 import 'package:true_travels/owner_module/home/presentation/owner_home_screen.dart';
 import 'package:true_travels/owner_module/listing/models/owner_listing_preview_data.dart';
@@ -15,7 +15,6 @@ import 'package:true_travels/owner_module/listing/presentation/document_preview_
 import 'package:true_travels/owner_module/listing/presentation/owner_listing_preview_screen.dart';
 import 'package:true_travels/owner_module/listing/providers/owner_vehicle_listing_provider.dart';
 import 'package:true_travels/owner_module/listing/services/document_picker_service.dart';
-import 'package:true_travels/owner_module/listing/services/service_area_places_service.dart';
 import 'package:true_travels/utils/app_theme.dart';
 import 'package:true_travels/utils/screen_util.dart';
 
@@ -23,15 +22,13 @@ class ListVehicleScreen extends StatefulWidget {
   final DocumentPickerService? documentPickerService;
   final Future<PickedDocumentData?> Function(ImageSource source)?
       vehiclePhotoPicker;
-  final Future<String?> Function()? placesApiKeyLoader;
-  final PlaceApiProvider? serviceAreaPlaceApiProvider;
+  final Future<List<PickedDocumentData>?> Function()? vehicleMultiPhotoPicker;
 
   const ListVehicleScreen({
     super.key,
     this.documentPickerService,
     this.vehiclePhotoPicker,
-    this.placesApiKeyLoader,
-    this.serviceAreaPlaceApiProvider,
+    this.vehicleMultiPhotoPicker,
   });
 
   @override
@@ -50,41 +47,23 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
   late final AnimationController _stepAnimController;
   late final Animation<double> _stepAnimation;
 
-  // Step 1 Local Controllers & UI dropdown state
-  bool _isVehicleTypeDropdownOpen = false;
-  final TextEditingController _vehicleTypeController = TextEditingController();
+  // Step 1 Local Controllers & Dropdown Field Keys
   final TextEditingController _vehicleNameController = TextEditingController();
   final TextEditingController _regNumberController = TextEditingController();
   final TextEditingController _seatingCapacityController =
       TextEditingController();
+  final TextEditingController _pricePerKmController = TextEditingController();
+  final TextEditingController _baseCityController = TextEditingController();
+  final TextEditingController _stateController = TextEditingController();
   final TextEditingController _mfgYearController = TextEditingController();
-  final TextEditingController _luggageSpaceController = TextEditingController();
-  final TextEditingController _customFuelTypeController =
-      TextEditingController();
-  final TextEditingController _customSeatingConfigController =
-      TextEditingController();
-  final TextEditingController _customAcFacilityController =
-      TextEditingController();
   final TextEditingController _vehicleDescriptionController =
       TextEditingController();
 
-  final GlobalKey _seatingCapacityFieldKey = GlobalKey();
-  final GlobalKey _mfgYearFieldKey = GlobalKey();
-  final GlobalKey _luggageSpaceFieldKey = GlobalKey();
-  final GlobalKey _fuelTypeFieldKey = GlobalKey();
-  final GlobalKey _seatingConfigFieldKey = GlobalKey();
+  final GlobalKey _vehicleCategoryFieldKey = GlobalKey();
+  final GlobalKey _acTypeFieldKey = GlobalKey();
   final GlobalKey _seatingLayoutFieldKey = GlobalKey();
-  final GlobalKey _acFacilityFieldKey = GlobalKey();
-
-  // Step 2 Local Input UI toggle & Places autocomplete state
-  final TextEditingController _cityInputController = TextEditingController();
-  final FocusNode _serviceAreaFocusNode = FocusNode();
-  bool _showServiceAreaInput = false;
-  bool _isPlacesKeyLoaded = false;
-  bool _isPlacesAutocompleteUnavailable = false;
-  String? _placesFallbackMessage;
-  Suggestion? _lastSelectedPlaceSuggestion;
-  PlaceApiProvider? _serviceAreaPlacesProvider;
+  final GlobalKey _fuelTypeFieldKey = GlobalKey();
+  final GlobalKey _listingStatusFieldKey = GlobalKey();
 
   late final DocumentPickerService _documentPickerService;
 
@@ -176,7 +155,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                           ),
                           SizedBox(height: (2).h),
                           Text(
-                            'PDF, JPG, JPEG, or PNG (strictly below 5 MB)',
+                            'JPG, JPEG, PNG, WEBP, or PDF (Max 4 MB)',
                             style: GoogleFonts.poppins(
                               fontSize: (11).sp,
                               color: subText,
@@ -226,7 +205,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                   optionKey: const ValueKey('upload_option_gallery'),
                   icon: Icons.photo_library_rounded,
                   title: 'Choose from Gallery',
-                  subtitle: 'Select JPG, JPEG, or PNG image from gallery',
+                  subtitle: 'Select JPG, JPEG, PNG, or WEBP image from gallery',
                   onTap: () {
                     Navigator.of(ctx).pop();
                     _pickAndValidateDocument(
@@ -241,7 +220,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                   optionKey: const ValueKey('upload_option_files'),
                   icon: Icons.folder_open_rounded,
                   title: 'Browse Files',
-                  subtitle: 'Select PDF, JPG, JPEG, or PNG document',
+                  subtitle: 'Select JPG, JPEG, PNG, WEBP, or PDF document',
                   onTap: () {
                     Navigator.of(ctx).pop();
                     _pickAndValidateDocument(
@@ -384,14 +363,13 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
     _documentPickerService =
         widget.documentPickerService ?? DefaultDocumentPickerService();
     final listing = context.read<OwnerVehicleListingProvider>();
-    _vehicleTypeController.text =
-        listing.vehicleType == 'Select Vehicle' ? '' : listing.vehicleType;
+    _vehicleNameController.text = listing.editVehicleName ?? '';
+    _regNumberController.text = listing.editRegNumber ?? '';
     _seatingCapacityController.text = listing.seatingCapacity;
+    _pricePerKmController.text = listing.pricePerKm;
+    _baseCityController.text = listing.baseCity;
+    _stateController.text = listing.state;
     _mfgYearController.text = listing.mfgYear;
-    _luggageSpaceController.text = listing.luggageSpace;
-    _customFuelTypeController.text = listing.customFuelType;
-    _customSeatingConfigController.text = listing.customSeatingConfiguration;
-    _customAcFacilityController.text = listing.customAcFacilityType;
     _vehicleDescriptionController.text = listing.vehicleDescription;
 
     _stepAnimController = AnimationController(
@@ -403,117 +381,25 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
       curve: Curves.easeOutCubic,
     );
     _stepAnimController.forward();
-    _serviceAreaFocusNode.addListener(_onServiceAreaFocusChanged);
-    _initPlacesConfig();
-  }
 
-  void _onServiceAreaFocusChanged() {
-    if (!_serviceAreaFocusNode.hasFocus || !mounted) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final focusCtx = _serviceAreaFocusNode.context;
-      if (focusCtx != null && focusCtx.mounted) {
-        Scrollable.ensureVisible(
-          focusCtx,
-          alignment: 0.25,
-          duration: const Duration(milliseconds: 180),
-        );
-      }
+      context.read<OwnerVehicleListingProvider>().loadDropdownMasterList();
     });
-  }
-
-  Future<void> _initPlacesConfig() async {
-    final String? loadedKey = widget.placesApiKeyLoader != null
-        ? await widget.placesApiKeyLoader!()
-        : await MapsPlacesConfig.getAndroidPlacesApiKey();
-    if (!mounted) return;
-    final String trimmedKey = (loadedKey ?? '').trim();
-    final bool hasCustomDelegate = widget.serviceAreaPlaceApiProvider != null;
-    if (trimmedKey.isEmpty &&
-        (!hasCustomDelegate || widget.placesApiKeyLoader != null)) {
-      debugPrint(
-        '[PLACES CONFIG] initPlacesConfig: keyFound=false, autocompleteInitialized=false (falling back before first request)',
-      );
-      setState(() {
-        _isPlacesKeyLoaded = true;
-        _isPlacesAutocompleteUnavailable = true;
-        _placesFallbackMessage =
-            ServiceAreaPlacesApiProvider.defaultUnavailableMessage;
-        _serviceAreaPlacesProvider = null;
-      });
-      return;
-    }
-
-    debugPrint(
-      '[PLACES CONFIG] initPlacesConfig: keyFound=${trimmedKey.isNotEmpty}, autocompleteInitialized=true',
-    );
-    setState(() {
-      _isPlacesKeyLoaded = true;
-      _isPlacesAutocompleteUnavailable = false;
-      _placesFallbackMessage = null;
-      _serviceAreaPlacesProvider = ServiceAreaPlacesApiProvider(
-        sessionToken: DateTime.now().microsecondsSinceEpoch.toString(),
-        mapsApiKey: trimmedKey,
-        delegate: widget.serviceAreaPlaceApiProvider,
-        onUnavailable: _handlePlacesUnavailable,
-      );
-    });
-  }
-
-  void _handlePlacesUnavailable(String message) {
-    if (!mounted) return;
-    debugPrint('[PLACES CONFIG] _handlePlacesUnavailable triggered');
-    _serviceAreaFocusNode.unfocus();
-    setState(() {
-      _isPlacesAutocompleteUnavailable = true;
-      _placesFallbackMessage = message;
-    });
-  }
-
-  void _submitManualServiceArea(String rawCity) {
-    final trimmed = rawCity.trim();
-    if (trimmed.isEmpty) return;
-    final added = context
-        .read<OwnerVehicleListingProvider>()
-        .addServiceDistrict(trimmed);
-    _cityInputController.clear();
-    if (!added && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('$trimmed is already added.'),
-          duration: const Duration(seconds: 2),
-        ),
-      );
-    }
   }
 
   @override
   void dispose() {
     _stepAnimController.dispose();
-    _vehicleTypeController.dispose();
     _vehicleNameController.dispose();
     _regNumberController.dispose();
     _seatingCapacityController.dispose();
+    _pricePerKmController.dispose();
+    _baseCityController.dispose();
+    _stateController.dispose();
     _mfgYearController.dispose();
-    _luggageSpaceController.dispose();
-    _customFuelTypeController.dispose();
-    _customSeatingConfigController.dispose();
-    _customAcFacilityController.dispose();
     _vehicleDescriptionController.dispose();
-    _cityInputController.dispose();
-    _serviceAreaFocusNode.removeListener(_onServiceAreaFocusChanged);
-    _serviceAreaFocusNode.dispose();
     super.dispose();
-  }
-
-  String _resolveNextPhotoSlot(OwnerVehicleListingProvider listingProvider) {
-    if (!listingProvider.hasExteriorPhoto) {
-      return OwnerVehicleListingProvider.exteriorPhotoSlot;
-    }
-    if (!listingProvider.hasInteriorPhoto) {
-      return OwnerVehicleListingProvider.interiorPhotoSlot;
-    }
-    return OwnerVehicleListingProvider.additionalPhotoSlot;
   }
 
   void _showPhotoFeedback(String message, {bool isError = false}) {
@@ -534,74 +420,217 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
   bool _isReplacingExistingPhotoSlot(
     OwnerVehicleListingProvider listingProvider, {
     required String targetSlot,
-    int? additionalIndex,
+    int? galleryIndex,
   }) {
-    if (targetSlot == OwnerVehicleListingProvider.exteriorPhotoSlot &&
-        listingProvider.hasExteriorPhoto) {
+    if (targetSlot == OwnerVehicleListingProvider.coverPhotoSlot &&
+        listingProvider.hasCoverPhoto) {
       return true;
     }
-    if (targetSlot == OwnerVehicleListingProvider.interiorPhotoSlot &&
-        listingProvider.hasInteriorPhoto) {
-      return true;
-    }
-    if (targetSlot == OwnerVehicleListingProvider.additionalPhotoSlot &&
-        additionalIndex != null &&
-        additionalIndex >= 0 &&
-        additionalIndex < listingProvider.additionalPhotos.length) {
+    if (targetSlot == OwnerVehicleListingProvider.galleryPhotoSlot &&
+        galleryIndex != null &&
+        galleryIndex >= 0 &&
+        galleryIndex < listingProvider.galleryPhotos.length) {
       return true;
     }
     return false;
   }
 
+  Future<PickedDocumentData?> _pickSingleLocalImageFromDevice({
+    required String dialogTitle,
+  }) async {
+    final PlatformFile? file = await FilePicker.pickFile(
+      dialogTitle: dialogTitle,
+      type: FileType.custom,
+      allowedExtensions:
+          FormValidationHelper.allowedVehiclePhotoExtensions.toList(growable: false),
+    );
+    if (file == null) return null;
+    return _platformFileToPickedPhoto(file);
+  }
+
+  Future<List<PickedDocumentData>?> _pickMultipleLocalImagesFromDevice() async {
+    final List<PlatformFile> files = await FilePicker.pickFiles(
+      dialogTitle: 'Select Gallery / 360° Exterior Photos',
+      type: FileType.custom,
+      allowedExtensions:
+          FormValidationHelper.allowedVehiclePhotoExtensions.toList(growable: false),
+    );
+    if (files.isEmpty) return null;
+    final List<PickedDocumentData> results = <PickedDocumentData>[];
+    for (final file in files) {
+      results.add(await _platformFileToPickedPhoto(file));
+    }
+    return results;
+  }
+
+  Future<PickedDocumentData> _platformFileToPickedPhoto(PlatformFile file) async {
+    final String? rawPath = file.path?.trim();
+    final String resolvedPath = rawPath != null && rawPath.isNotEmpty
+        ? rawPath
+        : '';
+    int? resolvedSize = await file.length();
+    if (resolvedSize == null && resolvedPath.isNotEmpty) {
+      final f = File(resolvedPath);
+      if (await f.exists()) {
+        resolvedSize = await f.length();
+      }
+    }
+    final String resolvedName = file.name.trim().isNotEmpty
+        ? file.name.trim()
+        : (resolvedPath.isNotEmpty
+            ? resolvedPath.split(RegExp(r'[/\\]')).last.trim()
+            : '');
+    return PickedDocumentData(
+      fileName: resolvedName,
+      filePath: resolvedPath.isNotEmpty ? resolvedPath : null,
+      fileSizeBytes: resolvedSize,
+    );
+  }
+
+  Future<String?> _applyPickedVehiclePhoto(
+    OwnerVehicleListingProvider listingProvider, {
+    required PickedDocumentData picked,
+    required String targetSlot,
+    int? galleryIndex,
+  }) async {
+    if (picked.readError != null && picked.readError!.trim().isNotEmpty) {
+      return picked.readError!;
+    }
+    final trimmedPath = picked.filePath?.trim() ?? '';
+    final String fileNameOrPath =
+        trimmedPath.isNotEmpty ? trimmedPath : picked.fileName.trim();
+    int? fileSizeBytes = picked.fileSizeBytes ?? picked.bytes?.length;
+    if (fileSizeBytes == null && trimmedPath.isNotEmpty) {
+      final file = File(trimmedPath);
+      if (await file.exists()) {
+        fileSizeBytes = await file.length();
+      }
+    }
+    return listingProvider.validateAndSetVehiclePhoto(
+      slot: targetSlot,
+      fileNameOrPath: fileNameOrPath,
+      fileSizeBytes: fileSizeBytes,
+      galleryIndex: galleryIndex,
+    );
+  }
+
   Future<void> _pickImageForSlot(
     ImageSource source, {
     required String targetSlot,
-    int? additionalIndex,
+    int? galleryIndex,
   }) async {
     final listingProvider = context.read<OwnerVehicleListingProvider>();
     final isReplacing = _isReplacingExistingPhotoSlot(
       listingProvider,
       targetSlot: targetSlot,
-      additionalIndex: additionalIndex,
+      galleryIndex: galleryIndex,
     );
-    if (!isReplacing &&
-        listingProvider.photos.length >=
-            OwnerVehicleListingProvider.maxVehiclePhotos) {
+    final bool isMultiGalleryAdd =
+        source == ImageSource.gallery &&
+        targetSlot == OwnerVehicleListingProvider.galleryPhotoSlot &&
+        !isReplacing;
+
+    if (targetSlot == OwnerVehicleListingProvider.galleryPhotoSlot &&
+        !isReplacing &&
+        listingProvider.galleryPhotos.length >=
+            OwnerVehicleListingProvider.maxGalleryPhotos) {
       _showPhotoFeedback(
-        'Maximum ${OwnerVehicleListingProvider.maxVehiclePhotos} photos allowed',
+        'Maximum ${OwnerVehicleListingProvider.maxGalleryPhotos} gallery photos allowed',
+        isError: true,
       );
       return;
     }
 
     try {
-      String? fileNameOrPath;
-      int? fileSizeBytes;
+      if (isMultiGalleryAdd) {
+        final List<PickedDocumentData>? pickedBatch;
+        if (widget.vehicleMultiPhotoPicker != null) {
+          pickedBatch = await widget.vehicleMultiPhotoPicker!();
+        } else if (widget.vehiclePhotoPicker != null) {
+          final single = await widget.vehiclePhotoPicker!(ImageSource.gallery);
+          pickedBatch = single != null
+              ? <PickedDocumentData>[single]
+              : const <PickedDocumentData>[];
+        } else {
+          pickedBatch = await _pickMultipleLocalImagesFromDevice();
+        }
 
+        if (pickedBatch == null || pickedBatch.isEmpty || !mounted) return;
+
+        String? firstError;
+        bool reachedLimit = false;
+        for (final picked in pickedBatch) {
+          if (listingProvider.galleryPhotos.length >=
+              OwnerVehicleListingProvider.maxGalleryPhotos) {
+            reachedLimit = true;
+            break;
+          }
+          final err = await _applyPickedVehiclePhoto(
+            listingProvider,
+            picked: picked,
+            targetSlot: targetSlot,
+          );
+          if (!mounted) return;
+          if (err != null && firstError == null) {
+            firstError = err;
+          }
+        }
+        if (firstError != null) {
+          _showPhotoFeedback(firstError, isError: true);
+        } else if (reachedLimit) {
+          _showPhotoFeedback(
+            'Added up to ${OwnerVehicleListingProvider.maxGalleryPhotos} gallery photos maximum',
+            isError: true,
+          );
+        }
+        return;
+      }
+
+      if (source == ImageSource.gallery) {
+        final PickedDocumentData? picked = widget.vehiclePhotoPicker != null
+            ? await widget.vehiclePhotoPicker!(ImageSource.gallery)
+            : await _pickSingleLocalImageFromDevice(
+                dialogTitle:
+                    targetSlot == OwnerVehicleListingProvider.coverPhotoSlot
+                        ? 'Select Main Cover Photo'
+                        : 'Replace Gallery Photo',
+              );
+        if (picked == null || !mounted) return;
+        final error = await _applyPickedVehiclePhoto(
+          listingProvider,
+          picked: picked,
+          targetSlot: targetSlot,
+          galleryIndex: galleryIndex,
+        );
+        if (error != null && mounted) {
+          _showPhotoFeedback(error, isError: true);
+        }
+        return;
+      }
+
+      // Camera capture continues using ImagePicker (or injected test picker).
       if (widget.vehiclePhotoPicker != null) {
         final PickedDocumentData? picked =
-            await widget.vehiclePhotoPicker!(source);
+            await widget.vehiclePhotoPicker!(ImageSource.camera);
         if (picked == null || !mounted) return;
-        if (picked.readError != null && picked.readError!.trim().isNotEmpty) {
-          _showPhotoFeedback(picked.readError!, isError: true);
-          return;
-        }
-        final trimmedPath = picked.filePath?.trim() ?? '';
-        fileNameOrPath =
-            trimmedPath.isNotEmpty ? trimmedPath : picked.fileName.trim();
-        fileSizeBytes = picked.fileSizeBytes ?? picked.bytes?.length;
-        if (fileSizeBytes == null && trimmedPath.isNotEmpty) {
-          final file = File(trimmedPath);
-          if (await file.exists()) {
-            fileSizeBytes = await file.length();
-          }
+        final error = await _applyPickedVehiclePhoto(
+          listingProvider,
+          picked: picked,
+          targetSlot: targetSlot,
+          galleryIndex: galleryIndex,
+        );
+        if (error != null && mounted) {
+          _showPhotoFeedback(error, isError: true);
         }
       } else {
         final ImagePicker picker = ImagePicker();
         final XFile? image = await picker.pickImage(
-          source: source,
+          source: ImageSource.camera,
         );
         if (image == null || !mounted) return;
-        fileNameOrPath = image.path.trim().isNotEmpty ? image.path : image.name;
+        final String fileNameOrPath =
+            image.path.trim().isNotEmpty ? image.path : image.name;
+        int? fileSizeBytes;
         try {
           fileSizeBytes = await image.length();
         } catch (_) {
@@ -609,17 +638,16 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
             fileSizeBytes = await File(image.path).length();
           }
         }
-      }
-
-      if (!mounted) return;
-      final error = listingProvider.validateAndSetVehiclePhoto(
-        slot: targetSlot,
-        fileNameOrPath: fileNameOrPath,
-        fileSizeBytes: fileSizeBytes,
-        additionalIndex: additionalIndex,
-      );
-      if (error != null) {
-        _showPhotoFeedback(error, isError: true);
+        if (!mounted) return;
+        final error = listingProvider.validateAndSetVehiclePhoto(
+          slot: targetSlot,
+          fileNameOrPath: fileNameOrPath,
+          fileSizeBytes: fileSizeBytes,
+          galleryIndex: galleryIndex,
+        );
+        if (error != null) {
+          _showPhotoFeedback(error, isError: true);
+        }
       }
     } catch (e) {
       debugPrint('Error picking image: $e');
@@ -627,37 +655,36 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
   }
 
   void _showAddPhotoPickerOptions({
-    String? targetSlot,
-    int? additionalIndex,
+    required String targetSlot,
+    int? galleryIndex,
   }) {
     final listingProvider = context.read<OwnerVehicleListingProvider>();
-    final resolvedSlot = targetSlot ?? _resolveNextPhotoSlot(listingProvider);
     final isReplacing = _isReplacingExistingPhotoSlot(
       listingProvider,
-      targetSlot: resolvedSlot,
-      additionalIndex: additionalIndex,
+      targetSlot: targetSlot,
+      galleryIndex: galleryIndex,
     );
-    if (!isReplacing &&
-        listingProvider.photos.length >=
-            OwnerVehicleListingProvider.maxVehiclePhotos) {
+    if (targetSlot == OwnerVehicleListingProvider.galleryPhotoSlot &&
+        !isReplacing &&
+        listingProvider.galleryPhotos.length >=
+            OwnerVehicleListingProvider.maxGalleryPhotos) {
       _showPhotoFeedback(
-        'Maximum ${OwnerVehicleListingProvider.maxVehiclePhotos} photos allowed',
+        'Maximum ${OwnerVehicleListingProvider.maxGalleryPhotos} gallery photos allowed',
+        isError: true,
       );
       return;
     }
 
-    final slotTitle =
-        resolvedSlot == OwnerVehicleListingProvider.exteriorPhotoSlot
-            ? 'Exterior Photo'
-            : resolvedSlot == OwnerVehicleListingProvider.interiorPhotoSlot
-                ? 'Interior Photo'
-                : 'Add Vehicle Photo';
+    final slotTitle = targetSlot == OwnerVehicleListingProvider.coverPhotoSlot
+        ? 'Main Cover Photo'
+        : 'Gallery / 360° Exterior Photo';
 
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (ctx) {
         return Container(
+          key: const ValueKey('vehicle_photo_picker_sheet'),
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.vertical(top: Radius.circular((24).r)),
@@ -673,7 +700,6 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Drag handle
               Container(
                 width: (40).w,
                 height: (4).h,
@@ -683,8 +709,6 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                 ),
               ),
               SizedBox(height: (16).h),
-
-              // Title Row
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -702,7 +726,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                         ),
                         SizedBox(height: (2).h),
                         Text(
-                          'Upload photos from gallery or capture with camera',
+                          'JPG, JPEG, PNG, or WEBP (Max 4 MB per image)',
                           style: GoogleFonts.poppins(
                             fontSize: (11).sp,
                             color: subText,
@@ -733,156 +757,38 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                 ],
               ),
               SizedBox(height: (20).h),
-
-              // Option 1: Gallery
-              GestureDetector(
+              _buildUploadOptionTile(
+                optionKey: const ValueKey('photo_option_gallery'),
+                icon: Icons.photo_library_rounded,
+                title: 'Gallery',
+                subtitle: targetSlot ==
+                            OwnerVehicleListingProvider.galleryPhotoSlot &&
+                        !isReplacing
+                    ? 'Browse local images (select one or more)'
+                    : 'Browse local images on this device',
                 onTap: () {
                   Navigator.of(ctx).pop();
                   _pickImageForSlot(
                     ImageSource.gallery,
-                    targetSlot: resolvedSlot,
-                    additionalIndex: additionalIndex,
+                    targetSlot: targetSlot,
+                    galleryIndex: galleryIndex,
                   );
                 },
-                child: Container(
-                  padding: EdgeInsets.all((14).w),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular((14).r),
-                    border: Border.all(color: borderColor, width: 1.0),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.02),
-                        blurRadius: (6).r,
-                        offset: Offset(0, (2).h),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: (44).w,
-                        height: (44).w,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFE0F7FA),
-                          borderRadius: BorderRadius.circular((12).r),
-                        ),
-                        child: Center(
-                          child: Icon(
-                            Icons.photo_library_rounded,
-                            color: cyanBrand,
-                            size: (22).sp,
-                          ),
-                        ),
-                      ),
-                      SizedBox(width: (14).w),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Gallery',
-                              style: GoogleFonts.poppins(
-                                fontSize: (13.5).sp,
-                                fontWeight: FontWeight.w600,
-                                color: darkText,
-                              ),
-                            ),
-                            SizedBox(height: (2).h),
-                            Text(
-                              'Select an image from device gallery',
-                              style: GoogleFonts.poppins(
-                                fontSize: (10.5).sp,
-                                color: subText,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        color: subText,
-                        size: (22).sp,
-                      ),
-                    ],
-                  ),
-                ),
               ),
               SizedBox(height: (12).h),
-
-              // Option 2: Camera
-              GestureDetector(
+              _buildUploadOptionTile(
+                optionKey: const ValueKey('photo_option_camera'),
+                icon: Icons.camera_alt_rounded,
+                title: 'Camera',
+                subtitle: 'Take a photo using camera',
                 onTap: () {
                   Navigator.of(ctx).pop();
                   _pickImageForSlot(
                     ImageSource.camera,
-                    targetSlot: resolvedSlot,
-                    additionalIndex: additionalIndex,
+                    targetSlot: targetSlot,
+                    galleryIndex: galleryIndex,
                   );
                 },
-                child: Container(
-                  padding: EdgeInsets.all((14).w),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular((14).r),
-                    border: Border.all(color: borderColor, width: 1.0),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.02),
-                        blurRadius: (6).r,
-                        offset: Offset(0, (2).h),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: (44).w,
-                        height: (44).w,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFE0F7FA),
-                          borderRadius: BorderRadius.circular((12).r),
-                        ),
-                        child: Center(
-                          child: Icon(
-                            Icons.camera_alt_rounded,
-                            color: cyanBrand,
-                            size: (22).sp,
-                          ),
-                        ),
-                      ),
-                      SizedBox(width: (14).w),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Camera',
-                              style: GoogleFonts.poppins(
-                                fontSize: (13.5).sp,
-                                fontWeight: FontWeight.w600,
-                                color: darkText,
-                              ),
-                            ),
-                            SizedBox(height: (2).h),
-                            Text(
-                              'Take a photo using camera',
-                              style: GoogleFonts.poppins(
-                                fontSize: (10.5).sp,
-                                color: subText,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        color: subText,
-                        size: (22).sp,
-                      ),
-                    ],
-                  ),
-                ),
               ),
               SizedBox(height: (20).h),
             ],
@@ -1138,35 +1044,34 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
     String? assetPath;
     IconData fallbackIcon;
     switch (amenity) {
-      case 'AC':
-        assetPath = 'Assets/traveller_module/home_assets/ac_icone_1.png';
-        fallbackIcon = Icons.ac_unit_rounded;
-      case 'Reclining':
+      case 'USB Ports':
+        assetPath =
+            'Assets/owner_module/owner_homescreen_assets/charge_icon_2.png';
+        fallbackIcon = Icons.usb_rounded;
+      case 'LED TV Audio':
+        assetPath = 'Assets/owner_module/owner_homescreen_assets/tv_icon_3.png';
+        fallbackIcon = Icons.tv_rounded;
+      case 'Fast Wi-Fi':
+        fallbackIcon = Icons.wifi_rounded;
+      case 'Water Bottles':
+        fallbackIcon = Icons.local_drink_outlined;
+      case 'First Aid Kit':
+        fallbackIcon = Icons.medical_services_outlined;
+      case 'Fire Safety':
+        fallbackIcon = Icons.local_fire_department_outlined;
+      case 'Pushback Seats':
         assetPath =
             'Assets/owner_module/owner_homescreen_assets/seat_puchback_icon.png';
         fallbackIcon = Icons.event_seat_rounded;
-      case 'Music':
+      case 'Luggage Space':
+        assetPath =
+            'Assets/owner_module/owner_homescreen_assets/lagage_icon_5.png';
+        fallbackIcon = Icons.luggage_outlined;
+      case 'Music System':
         assetPath = 'Assets/traveller_module/home_assets/music_icon_1.png';
         fallbackIcon = Icons.music_note_rounded;
-      case 'TV':
-        assetPath = 'Assets/owner_module/owner_homescreen_assets/tv_icon_3.png';
-        fallbackIcon = Icons.tv_rounded;
-      case 'Wi-Fi':
-        fallbackIcon = Icons.wifi_rounded;
-      case 'Charging':
-        assetPath =
-            'Assets/owner_module/owner_homescreen_assets/charge_icon_2.png';
-        fallbackIcon = Icons.bolt_rounded;
-      case 'GPS Tracker':
+      case 'GPS Tracking':
         fallbackIcon = Icons.gps_fixed_rounded;
-      case 'First Aid Box':
-        fallbackIcon = Icons.medical_services_outlined;
-      case 'Water Bottle Holder':
-        fallbackIcon = Icons.local_drink_outlined;
-      case 'Reading Light':
-        fallbackIcon = Icons.lightbulb_outline_rounded;
-      case 'Fire Extinguisher':
-        fallbackIcon = Icons.local_fire_department_outlined;
       default:
         fallbackIcon = Icons.check_circle_outline_rounded;
     }
@@ -1193,12 +1098,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
   }
 
   void _goToStep(int step) {
-    if (step != 2) {
-      _serviceAreaFocusNode.unfocus();
-      _cityInputController.clear();
-      _lastSelectedPlaceSuggestion = null;
-      _showServiceAreaInput = false;
-    }
+    FocusScope.of(context).unfocus();
     context.read<OwnerVehicleListingProvider>().setCurrentStep(step);
     _stepAnimController.forward(from: 0.0);
   }
@@ -1227,7 +1127,34 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
     );
   }
 
-  Future<void> _showSuccessDialog() async {
+  void _clearStepControllersForNewListing(OwnerVehicleListingProvider provider) {
+    _vehicleNameController.clear();
+    _regNumberController.clear();
+    _seatingCapacityController.text = provider.seatingCapacity;
+    _pricePerKmController.text = provider.pricePerKm;
+    _baseCityController.text = provider.baseCity;
+    _stateController.text = provider.state;
+    _mfgYearController.text = provider.mfgYear;
+    _vehicleDescriptionController.text = provider.vehicleDescription;
+  }
+
+  Future<void> _showSuccessDialog({
+    String? busId,
+    String? apiMessage,
+    bool isUpdate = false,
+  }) async {
+    final trimmedMessage = apiMessage?.trim() ?? '';
+    final String heading = isUpdate
+        ? 'Bus Listing Updated'
+        : 'Bus Listing Published';
+    final String subtitle = trimmedMessage.isNotEmpty
+        ? (busId != null && busId.trim().isNotEmpty
+            ? '$trimmedMessage (Bus ID: #$busId)'
+            : trimmedMessage)
+        : (busId != null && busId.trim().isNotEmpty
+            ? 'Submitted for verification (Bus ID: #$busId).'
+            : 'Your bus listing has been submitted for verification.');
+
     showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -1259,53 +1186,53 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
             ),
             child: SingleChildScrollView(
               child: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Image.asset(
-                'Assets/owner_module/owner_homescreen_assets/confirm_tick.gif',
-                width: (170).w,
-                height: (170).w,
-                fit: BoxFit.contain,
-                errorBuilder: (context, error, stackTrace) => Container(
-                  width: (100).w,
-                  height: (100).w,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFDCFCE7),
-                    shape: BoxShape.circle,
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Image.asset(
+                    'Assets/owner_module/owner_homescreen_assets/confirm_tick.gif',
+                    width: (170).w,
+                    height: (170).w,
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stackTrace) => Container(
+                      width: (100).w,
+                      height: (100).w,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFDCFCE7),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.check_circle_rounded,
+                        color: const Color(0xFF16A34A),
+                        size: (64).sp,
+                      ),
+                    ),
                   ),
-                  child: Icon(
-                    Icons.check_circle_rounded,
-                    color: const Color(0xFF16A34A),
-                    size: (64).sp,
+                  SizedBox(height: (14).h),
+                  Text(
+                    heading,
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.poppins(
+                      fontSize: (18).sp,
+                      fontWeight: FontWeight.w700,
+                      color: darkText,
+                    ),
                   ),
-                ),
+                  SizedBox(height: (6).h),
+                  Text(
+                    subtitle,
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.poppins(
+                      fontSize: (12).sp,
+                      fontWeight: FontWeight.w400,
+                      color: subText,
+                    ),
+                  ),
+                ],
               ),
-              SizedBox(height: (14).h),
-              Text(
-                'Saved Locally – Review Pending',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.poppins(
-                  fontSize: (18).sp,
-                  fontWeight: FontWeight.w700,
-                  color: darkText,
-                ),
-              ),
-              SizedBox(height: (6).h),
-              Text(
-                'Your vehicle details and documents passed local validation. Live submission and admin verification are pending backend integration.',
-                textAlign: TextAlign.center,
-                style: GoogleFonts.poppins(
-                  fontSize: (12).sp,
-                  fontWeight: FontWeight.w400,
-                  color: subText,
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
-        ),
         ),
       ),
     );
@@ -1313,12 +1240,16 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
     await Future.delayed(const Duration(milliseconds: 2000));
     if (mounted) {
       Navigator.of(context, rootNavigator: true).pop();
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(
-          builder: (context) => const OwnerHomeScreen(),
-        ),
-        (route) => false,
-      );
+      if (isUpdate && Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      } else {
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(
+            builder: (context) => const OwnerHomeScreen(),
+          ),
+          (route) => false,
+        );
+      }
     }
   }
 
@@ -1352,69 +1283,65 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
               }
             },
           ),
-        title: Text(
-          'List Vehicles',
-          style: GoogleFonts.poppins(
-            fontSize: (16).sp,
-            fontWeight: FontWeight.w700,
-            color: darkText,
+          title: Text(
+            'List Vehicles',
+            style: GoogleFonts.poppins(
+              fontSize: (16).sp,
+              fontWeight: FontWeight.w700,
+              color: darkText,
+            ),
           ),
+          centerTitle: false,
         ),
-        centerTitle: false,
-      ),
-      body: SafeArea(
-        left: false,
-        right: false,
-        bottom: false,
-        child: Column(
-          children: [
-            // Stepper indicator at top
-            _buildStepperHeader(),
-
-            // Scrollable Content
-            Expanded(
-              child: SingleChildScrollView(
-                physics: const ClampingScrollPhysics(),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: (16).w,
-                        vertical: (12).h,
+        body: SafeArea(
+          left: false,
+          right: false,
+          bottom: false,
+          child: Column(
+            children: [
+              _buildStepperHeader(),
+              Expanded(
+                child: SingleChildScrollView(
+                  physics: const ClampingScrollPhysics(),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: (16).w,
+                          vertical: (12).h,
+                        ),
+                        child: Builder(
+                          builder: (context) {
+                            final step = context
+                                .watch<OwnerVehicleListingProvider>()
+                                .currentStep;
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (step == 1) _buildStep1BusDetails(),
+                                if (step == 2) _buildStep2AmenitiesAndPhotos(),
+                                if (step == 3) _buildStep3DocumentsAndReview(),
+                                SizedBox(height: (16).h),
+                                _buildBottomActions(),
+                              ],
+                            );
+                          },
+                        ),
                       ),
-                      child: Builder(
-                        builder: (context) {
-                          final currentStep = context
-                              .watch<OwnerVehicleListingProvider>()
-                              .currentStep;
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (currentStep == 1) _buildStep1VehicleDetails(),
-                              if (currentStep == 2)
-                                _buildStep2ServicesAndPhotos(),
-                              if (currentStep == 3) _buildStep3ReviewAndSubmit(),
-                              SizedBox(height: (16).h),
-                              _buildBottomActions(),
-                            ],
-                          );
-                        },
-                      ),
-                    ),
-                    _buildBottomDecorativeFooter(),
-                  ],
+                      _buildBottomDecorativeFooter(),
+                    ],
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
       ),
     );
   }
 
-  /// 3-Step Progress Stepper with animated filling progress line & black active label text
+  /// 3-Step Progress Stepper
   Widget _buildStepperHeader() {
     final currentStep = context.watch<OwnerVehicleListingProvider>().currentStep;
     return Container(
@@ -1455,20 +1382,20 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
             children: [
               _buildStepLabel(
                 stepNum: 1,
-                label: 'Vehicle Details',
-                width: (80).w,
+                label: 'Bus Details',
+                width: (82).w,
                 currentStep: currentStep,
               ),
               _buildStepLabel(
                 stepNum: 2,
-                label: 'Services & Photos',
-                width: (96).w,
+                label: 'Amenities & Photos',
+                width: (106).w,
                 currentStep: currentStep,
               ),
               _buildStepLabel(
                 stepNum: 3,
-                label: 'Review & Submit',
-                width: (84).w,
+                label: 'Documents & Review',
+                width: (104).w,
                 currentStep: currentStep,
               ),
             ],
@@ -1478,7 +1405,6 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
     );
   }
 
-  /// Animated connecting line that fills one by one when loading/progressing steps
   Widget _buildConnectingLine({required int stepIndex}) {
     final currentStep = context.watch<OwnerVehicleListingProvider>().currentStep;
     final bool isCompleted = currentStep > stepIndex;
@@ -1538,8 +1464,10 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
         child: Text(
           label,
           textAlign: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: GoogleFonts.poppins(
-            fontSize: (9.5).sp,
+            fontSize: (9).sp,
             fontWeight:
                 currentStep == stepNum ? FontWeight.w700 : FontWeight.w500,
             color: currentStep == stepNum ? darkText : subText,
@@ -1588,9 +1516,11 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
   }
 
   // ===========================================================================
-  // STEP 1: VEHICLE DETAILS
+  // STEP 1: BUS DETAILS
   // ===========================================================================
-  Widget _buildStep1VehicleDetails() {
+  Widget _buildStep1BusDetails() {
+    final listingProvider = context.watch<OwnerVehicleListingProvider>();
+
     return Container(
       padding: EdgeInsets.all((16).w),
       decoration: BoxDecoration(
@@ -1608,8 +1538,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(height: (5).h),
-          // Card Header: Van icon + Title & Subtitle
+          SizedBox(height: (4).h),
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
@@ -1640,18 +1569,17 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SizedBox(height: (8).h),
                     Text(
-                      'Vehicle Details',
+                      'Bus Details',
                       style: GoogleFonts.poppins(
                         fontSize: (14).sp,
                         fontWeight: FontWeight.w700,
                         color: darkText,
                       ),
                     ),
-                    SizedBox(height: (4).h),
+                    SizedBox(height: (2).h),
                     Text(
-                      'Enter your vehicle information accurate to RC.',
+                      'Enter your bus information accurate to RC.',
                       style: GoogleFonts.poppins(
                         fontSize: (10).sp,
                         fontWeight: FontWeight.w400,
@@ -1663,38 +1591,150 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
               ),
             ],
           ),
-          SizedBox(height: (27).h),
+          if (listingProvider.isDropdownLoading) ...[
+            SizedBox(height: (12).h),
+            Container(
+              key: const ValueKey('dropdown_loading_banner'),
+              padding: EdgeInsets.symmetric(horizontal: (10).w, vertical: (8).h),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF0FDFA),
+                borderRadius: BorderRadius.circular((10).r),
+                border: Border.all(color: const Color(0xFFCCFBF1)),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.sync_rounded,
+                    size: (15).sp,
+                    color: cyanBrand,
+                  ),
+                  SizedBox(width: (8).w),
+                  Expanded(
+                    child: Text(
+                      'Loading vehicle options...',
+                      style: GoogleFonts.poppins(
+                        fontSize: (10.5).sp,
+                        color: darkText,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ] else if (listingProvider.dropdownError != null) ...[
+            SizedBox(height: (12).h),
+            Container(
+              key: const ValueKey('dropdown_error_banner'),
+              padding: EdgeInsets.symmetric(horizontal: (10).w, vertical: (8).h),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF2F2),
+                borderRadius: BorderRadius.circular((10).r),
+                border: Border.all(color: const Color(0xFFFECACA)),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.info_outline_rounded,
+                    size: (16).sp,
+                    color: FormValidationHelper.errorBorderColor,
+                  ),
+                  SizedBox(width: (8).w),
+                  Expanded(
+                    child: Text(
+                      listingProvider.hasLoadedRemoteDropdowns
+                          ? 'Using cached options. ${listingProvider.dropdownError!}'
+                          : listingProvider.dropdownError!,
+                      style: GoogleFonts.poppins(
+                        fontSize: (10).sp,
+                        color: const Color(0xFF991B1B),
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    key: const ValueKey('dropdown_retry_button'),
+                    style: TextButton.styleFrom(
+                      padding: EdgeInsets.symmetric(horizontal: (8).w),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () {
+                      context
+                          .read<OwnerVehicleListingProvider>()
+                          .loadDropdownMasterList(forceRefresh: true);
+                    },
+                    child: Text(
+                      'Retry',
+                      style: GoogleFonts.poppins(
+                        fontSize: (10.5).sp,
+                        fontWeight: FontWeight.w600,
+                        color: cyanBrand,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          SizedBox(height: (20).h),
 
-          // 1. Vehicle Type *
-          _buildFieldLabel('Vehicle Type *'),
-          SizedBox(height: (12).h),
-          _buildVehicleTypeDropdown(),
-          SizedBox(height: (22).h),
+          // 1. Bus Name *
+          _buildFieldLabel('Bus Name *'),
+          SizedBox(height: (8).h),
+          _buildTextInputField(
+            containerKey: const ValueKey('vehicle_name_container'),
+            inputKey: const ValueKey('vehicle_name_input'),
+            controller: _vehicleNameController,
+            hintText: 'e.g. Volvo B11R Sleeper',
+            iconPath:
+                'Assets/owner_module/owner_homescreen_assets/listing_icone_1.png',
+            fallbackIcon: Icons.directions_bus_outlined,
+            hasError:
+                listingProvider.step1InvalidFields.contains('vehicle_name'),
+            errorText: listingProvider.step1FieldErrors['vehicle_name'],
+          ),
+          SizedBox(height: (16).h),
 
-          // 2. Vehicle Name / Model *
-          _buildFieldLabel('Vehicle Name / Model *'),
-          SizedBox(height: (12).h),
-          Builder(
-            builder: (context) {
-              final listingProvider =
-                  context.watch<OwnerVehicleListingProvider>();
-              return _buildTextInputField(
-                containerKey: const ValueKey('vehicle_name_container'),
-                inputKey: const ValueKey('vehicle_name_input'),
-                controller: _vehicleNameController,
-                hintText: 'e.g. Force Traveller',
-                iconPath:
-                    'Assets/owner_module/owner_homescreen_assets/listing_icone_1.png',
-                fallbackIcon: Icons.directions_car_outlined,
-                hasError: listingProvider.step1InvalidFields
-                    .contains('vehicle_name'),
-                errorText: listingProvider.step1FieldErrors['vehicle_name'],
-              );
+          // 2. Registration Number *
+          _buildFieldLabel('Registration Number *'),
+          SizedBox(height: (8).h),
+          _buildTextInputField(
+            containerKey: const ValueKey('reg_number_container'),
+            inputKey: const ValueKey('reg_number_input'),
+            controller: _regNumberController,
+            hintText: 'e.g. TN 38 AB 4567',
+            icon: Icons.credit_card_outlined,
+            textCapitalization: TextCapitalization.characters,
+            inputFormatters: const [
+              IndianVehicleRegNumberFormatter(),
+            ],
+            hasError: listingProvider.step1InvalidFields.contains('reg_number'),
+            errorText: listingProvider.step1FieldErrors['reg_number'],
+          ),
+          SizedBox(height: (16).h),
+
+          // 3. Vehicle Category *
+          _buildFieldLabel('Vehicle Category *'),
+          SizedBox(height: (8).h),
+          _buildPresetDropdownField(
+            fieldKey: _vehicleCategoryFieldKey,
+            containerKey: const ValueKey('vehicle_category_container'),
+            dropdownKey: const ValueKey('vehicle_category_dropdown'),
+            fallbackIcon: Icons.category_outlined,
+            value: listingProvider.vehicleCategory,
+            hintText: 'Select vehicle category',
+            items: OwnerVehicleListingProvider.vehicleCategoryOptions,
+            hasError: listingProvider.step1InvalidFields
+                .contains('vehicle_category'),
+            errorText: listingProvider.step1FieldErrors['vehicle_category'],
+            onSelected: (selected) {
+              context
+                  .read<OwnerVehicleListingProvider>()
+                  .setVehicleCategory(selected);
             },
           ),
-          SizedBox(height: (22).h),
+          SizedBox(height: (16).h),
 
-          // 3. Reg. Number * & Seating Capacity * Row
+          // 4. Seating Capacity * & 5. AC Type * Row
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1702,28 +1742,29 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SizedBox(height: (14).h),
-                    _buildFieldLabel('Reg. Number *'),
-                    SizedBox(height: (7).h),
-                    Builder(
-                      builder: (context) {
-                        final listingProvider =
-                            context.watch<OwnerVehicleListingProvider>();
-                        return _buildTextInputField(
-                          containerKey: const ValueKey('reg_number_container'),
-                          inputKey: const ValueKey('reg_number_input'),
-                          controller: _regNumberController,
-                          hintText: 'e.g. AB 11 CD 3456',
-                          icon: Icons.credit_card_outlined,
-                          textCapitalization: TextCapitalization.characters,
-                          inputFormatters: const [
-                            IndianVehicleRegNumberFormatter(),
-                          ],
-                          hasError: listingProvider.step1InvalidFields
-                              .contains('reg_number'),
-                          errorText:
-                              listingProvider.step1FieldErrors['reg_number'],
-                        );
+                    _buildFieldLabel('Seating Capacity *'),
+                    SizedBox(height: (8).h),
+                    _buildTextInputField(
+                      containerKey:
+                          const ValueKey('seating_capacity_container'),
+                      inputKey: const ValueKey('seating_capacity_input'),
+                      controller: _seatingCapacityController,
+                      hintText: 'e.g. 45',
+                      iconPath:
+                          'Assets/traveller_module/home_assets/seat_icon_1.png',
+                      fallbackIcon: Icons.airline_seat_recline_normal_outlined,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                      ],
+                      hasError: listingProvider.step1InvalidFields
+                          .contains('seating_capacity'),
+                      errorText:
+                          listingProvider.step1FieldErrors['seating_capacity'],
+                      onChanged: (val) {
+                        context
+                            .read<OwnerVehicleListingProvider>()
+                            .setSeatingCapacity(val);
                       },
                     ),
                   ],
@@ -1734,38 +1775,25 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SizedBox(height: (14).h),
-                    _buildFieldLabel('Seating Capacity *'),
-                    SizedBox(height: (7).h),
-                    Builder(
-                      builder: (context) {
-                        final listingProvider =
-                            context.watch<OwnerVehicleListingProvider>();
-                        return _buildEditableDropdownField(
-                          fieldKey: _seatingCapacityFieldKey,
-                          inputKey: const ValueKey('seating_capacity_input'),
-                          toggleKey:
-                              const ValueKey('seating_capacity_dropdown_toggle'),
-                          iconPath:
-                              'Assets/traveller_module/home_assets/seat_icon_1.png',
-                          controller: _seatingCapacityController,
-                          hintText: 'e.g. 17 Seats',
-                          keyboardType: TextInputType.number,
-                          inputFormatters: const [
-                            SeatingCapacitySeatsFormatter(),
-                          ],
-                          items:
-                              OwnerVehicleListingProvider.seatingCapacityOptions,
-                          hasError: listingProvider.step1InvalidFields
-                              .contains('seating_capacity'),
-                          errorText: listingProvider
-                              .step1FieldErrors['seating_capacity'],
-                          onChanged: (val) {
-                            context
-                                .read<OwnerVehicleListingProvider>()
-                                .setSeatingCapacity(val);
-                          },
-                        );
+                    _buildFieldLabel('AC Type *'),
+                    SizedBox(height: (8).h),
+                    _buildPresetDropdownField(
+                      fieldKey: _acTypeFieldKey,
+                      containerKey: const ValueKey('ac_type_container'),
+                      dropdownKey: const ValueKey('ac_type_dropdown'),
+                      iconPath:
+                          'Assets/traveller_module/home_assets/ac_icone_1.png',
+                      fallbackIcon: Icons.ac_unit_rounded,
+                      value: listingProvider.acType,
+                      hintText: 'Select AC type',
+                      items: OwnerVehicleListingProvider.acTypeOptions,
+                      hasError: listingProvider.step1InvalidFields
+                          .contains('ac_type'),
+                      errorText: listingProvider.step1FieldErrors['ac_type'],
+                      onSelected: (selected) {
+                        context
+                            .read<OwnerVehicleListingProvider>()
+                            .setAcType(selected);
                       },
                     ),
                   ],
@@ -1773,9 +1801,98 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
               ),
             ],
           ),
-          SizedBox(height: (12).h),
+          SizedBox(height: (16).h),
 
-          // 4. Mfg. Year & Luggage Space Row
+          // 6. Seating Layout (Optional) & 7. Fuel Type (Optional)
+          _buildFieldLabel('Seating Layout'),
+          SizedBox(height: (8).h),
+          _buildPresetDropdownField(
+            fieldKey: _seatingLayoutFieldKey,
+            containerKey: const ValueKey('seating_layout_container'),
+            dropdownKey: const ValueKey('seating_layout_dropdown'),
+            iconPath:
+                'Assets/owner_module/owner_homescreen_assets/seat_puchback_icon.png',
+            fallbackIcon: Icons.grid_view_outlined,
+            value: listingProvider.seatingLayout,
+            hintText: 'Select seating layout (optional)',
+            items: OwnerVehicleListingProvider.seatingLayoutOptions,
+            allowClear: true,
+            hasError:
+                listingProvider.step1InvalidFields.contains('seating_layout'),
+            errorText: listingProvider.step1FieldErrors['seating_layout'],
+            onSelected: (selected) {
+              context
+                  .read<OwnerVehicleListingProvider>()
+                  .setSeatingLayout(selected);
+            },
+          ),
+          SizedBox(height: (16).h),
+
+          // 7. Fuel Type (Optional)
+          _buildFieldLabel('Fuel Type'),
+          SizedBox(height: (8).h),
+          _buildPresetDropdownField(
+            fieldKey: _fuelTypeFieldKey,
+            containerKey: const ValueKey('fuel_type_container'),
+            dropdownKey: const ValueKey('fuel_type_dropdown'),
+            iconPath: 'Assets/traveller_module/home_assets/fuel_icon_1.png',
+            fallbackIcon: Icons.local_gas_station_outlined,
+            value: listingProvider.fuelType,
+            hintText: 'Select fuel type (optional)',
+            items: OwnerVehicleListingProvider.fuelTypeOptions,
+            allowClear: true,
+            hasError: listingProvider.step1InvalidFields.contains('fuel_type'),
+            errorText: listingProvider.step1FieldErrors['fuel_type'],
+            onSelected: (selected) {
+              context.read<OwnerVehicleListingProvider>().setFuelType(selected);
+            },
+          ),
+          SizedBox(height: (16).h),
+
+          // 8. Listing Status (positioned right after Fuel Type, matching web)
+          _buildFieldLabel('Listing Status'),
+          SizedBox(height: (8).h),
+          _buildPresetDropdownField(
+            fieldKey: _listingStatusFieldKey,
+            containerKey: const ValueKey('listing_status_container'),
+            dropdownKey: const ValueKey('listing_status_dropdown'),
+            fallbackIcon: Icons.toggle_on_outlined,
+            value: listingProvider.listingStatus,
+            hintText: 'Select status',
+            items: OwnerVehicleListingProvider.listingStatusOptions,
+            onSelected: (selected) {
+              context
+                  .read<OwnerVehicleListingProvider>()
+                  .setListingStatus(selected);
+            },
+          ),
+          SizedBox(height: (16).h),
+
+          // 9. Price per km (₹) *
+          _buildFieldLabel('Price per km (₹) *'),
+          SizedBox(height: (8).h),
+          _buildTextInputField(
+            containerKey: const ValueKey('price_per_km_container'),
+            inputKey: const ValueKey('price_per_km_input'),
+            controller: _pricePerKmController,
+            hintText: 'e.g. 24',
+            icon: Icons.currency_rupee_rounded,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
+            ],
+            hasError:
+                listingProvider.step1InvalidFields.contains('price_per_km'),
+            errorText: listingProvider.step1FieldErrors['price_per_km'],
+            onChanged: (val) {
+              context
+                  .read<OwnerVehicleListingProvider>()
+                  .setPricePerKm(val);
+            },
+          ),
+          SizedBox(height: (16).h),
+
+          // 10. Base City * & 11. State (Optional, pre-filled Tamil Nadu) Row
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1783,73 +1900,46 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    _buildFieldLabel('Base City *'),
                     SizedBox(height: (8).h),
-                    _buildFieldLabel('Mfg. Year'),
-                    SizedBox(height: (10).h),
-                    Builder(
-                      builder: (context) {
-                        final listingProvider =
-                            context.watch<OwnerVehicleListingProvider>();
-                        return _buildEditableDropdownField(
-                          fieldKey: _mfgYearFieldKey,
-                          inputKey: const ValueKey('mfg_year_input'),
-                          toggleKey:
-                              const ValueKey('mfg_year_dropdown_toggle'),
-                          fallbackIcon: Icons.calendar_today_outlined,
-                          controller: _mfgYearController,
-                          hintText: 'e.g. 2022',
-                          keyboardType: TextInputType.number,
-                          items: OwnerVehicleListingProvider.mfgYearOptions,
-                          hasError: listingProvider.step1InvalidFields
-                              .contains('mfg_year'),
-                          errorText:
-                              listingProvider.step1FieldErrors['mfg_year'],
-                          onChanged: (val) {
-                            context
-                                .read<OwnerVehicleListingProvider>()
-                                .setMfgYear(val);
-                          },
-                        );
+                    _buildTextInputField(
+                      containerKey: const ValueKey('base_city_container'),
+                      inputKey: const ValueKey('base_city_input'),
+                      controller: _baseCityController,
+                      hintText: 'e.g. Coimbatore',
+                      icon: Icons.location_city_outlined,
+                      hasError: listingProvider.step1InvalidFields
+                          .contains('base_city'),
+                      errorText: listingProvider.step1FieldErrors['base_city'],
+                      onChanged: (val) {
+                        context
+                            .read<OwnerVehicleListingProvider>()
+                            .setBaseCity(val);
                       },
                     ),
                   ],
                 ),
               ),
-              SizedBox(width: (12).w),
+              SizedBox(width: (10).w),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    _buildFieldLabel('State'),
                     SizedBox(height: (8).h),
-                    _buildFieldLabel('Luggage Space'),
-                    SizedBox(height: (10).h),
-                    Builder(
-                      builder: (context) {
-                        final listingProvider =
-                            context.watch<OwnerVehicleListingProvider>();
-                        return _buildEditableDropdownField(
-                          fieldKey: _luggageSpaceFieldKey,
-                          inputKey: const ValueKey('luggage_space_input'),
-                          toggleKey:
-                              const ValueKey('luggage_space_dropdown_toggle'),
-                          iconPath:
-                              'Assets/owner_module/owner_homescreen_assets/lagage_icon_5.png',
-                          fallbackIcon: Icons.luggage_outlined,
-                          controller: _luggageSpaceController,
-                          hintText: 'Yes / No',
-                          keyboardType: TextInputType.text,
-                          items:
-                              OwnerVehicleListingProvider.luggageSpaceOptions,
-                          hasError: listingProvider.step1InvalidFields
-                              .contains('luggage_space'),
-                          errorText:
-                              listingProvider.step1FieldErrors['luggage_space'],
-                          onChanged: (val) {
-                            context
-                                .read<OwnerVehicleListingProvider>()
-                                .setLuggageSpace(val);
-                          },
-                        );
+                    _buildTextInputField(
+                      containerKey: const ValueKey('state_container'),
+                      inputKey: const ValueKey('state_input'),
+                      controller: _stateController,
+                      hintText: 'e.g. Tamil Nadu',
+                      icon: Icons.map_outlined,
+                      hasError:
+                          listingProvider.step1InvalidFields.contains('state'),
+                      errorText: listingProvider.step1FieldErrors['state'],
+                      onChanged: (val) {
+                        context
+                            .read<OwnerVehicleListingProvider>()
+                            .setState(val);
                       },
                     ),
                   ],
@@ -1859,240 +1949,39 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
           ),
           SizedBox(height: (16).h),
 
-          // 5. Amenities (Multi-select Bottom Sheet)
-          _buildFieldLabel('Amenities'),
-          SizedBox(height: (10).h),
-          _buildStep1AmenitiesField(),
-          SizedBox(height: (16).h),
-
-          // 6. Fuel Type *
-          _buildFieldLabel('Fuel Type *'),
-          SizedBox(height: (10).h),
-          Builder(
-            builder: (context) {
-              final listingProvider =
-                  context.watch<OwnerVehicleListingProvider>();
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildPresetDropdownField(
-                    fieldKey: _fuelTypeFieldKey,
-                    containerKey: const ValueKey('fuel_type_container'),
-                    dropdownKey: const ValueKey('fuel_type_dropdown'),
-                    iconPath:
-                        'Assets/traveller_module/home_assets/fuel_icon_1.png',
-                    fallbackIcon: Icons.local_gas_station_outlined,
-                    value: listingProvider.fuelType,
-                    hintText: 'Select fuel type',
-                    items: OwnerVehicleListingProvider.fuelTypeOptions,
-                    hasError: listingProvider.step1InvalidFields
-                        .contains('fuel_type'),
-                    errorText: listingProvider.step1FieldErrors['fuel_type'],
-                    onSelected: (selected) {
-                      if (selected != 'Other') {
-                        _customFuelTypeController.clear();
-                      }
-                      context
-                          .read<OwnerVehicleListingProvider>()
-                          .setFuelType(selected);
-                    },
-                  ),
-                  if (listingProvider.isOtherFuelType) ...[
-                    SizedBox(height: (10).h),
-                    _buildTextInputField(
-                      containerKey:
-                          const ValueKey('custom_fuel_type_container'),
-                      inputKey: const ValueKey('custom_fuel_type_input'),
-                      controller: _customFuelTypeController,
-                      hintText: 'Enter your vehicle fuel type',
-                      icon: Icons.edit_outlined,
-                      hasError: listingProvider.step1InvalidFields
-                          .contains('custom_fuel_type'),
-                      errorText: listingProvider
-                          .step1FieldErrors['custom_fuel_type'],
-                      onChanged: (val) {
-                        context
-                            .read<OwnerVehicleListingProvider>()
-                            .setCustomFuelType(val);
-                      },
-                    ),
-                  ],
-                ],
-              );
+          // 12. Model Year (Optional)
+          _buildFieldLabel('Model Year'),
+          SizedBox(height: (8).h),
+          _buildTextInputField(
+            containerKey: const ValueKey('mfg_year_container'),
+            inputKey: const ValueKey('mfg_year_input'),
+            controller: _mfgYearController,
+            hintText: 'e.g. 2023',
+            icon: Icons.calendar_today_outlined,
+            keyboardType: TextInputType.number,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(4),
+            ],
+            hasError:
+                listingProvider.step1InvalidFields.contains('mfg_year'),
+            errorText: listingProvider.step1FieldErrors['mfg_year'],
+            onChanged: (val) {
+              context
+                  .read<OwnerVehicleListingProvider>()
+                  .setMfgYear(val);
             },
           ),
           SizedBox(height: (16).h),
 
-          // 6. Seating Configuration *
-          _buildFieldLabel('Seating Configuration *'),
-          SizedBox(height: (10).h),
-          Builder(
-            builder: (context) {
-              final listingProvider =
-                  context.watch<OwnerVehicleListingProvider>();
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildPresetDropdownField(
-                    fieldKey: _seatingConfigFieldKey,
-                    containerKey:
-                        const ValueKey('seating_configuration_container'),
-                    dropdownKey:
-                        const ValueKey('seating_configuration_dropdown'),
-                    iconPath:
-                        'Assets/traveller_module/home_assets/seat_icon_1.png',
-                    fallbackIcon: Icons.airline_seat_recline_normal_outlined,
-                    value: listingProvider.seatingConfiguration,
-                    hintText: 'Select seating configuration',
-                    items:
-                        OwnerVehicleListingProvider.seatingConfigurationOptions,
-                    hasError: listingProvider.step1InvalidFields
-                        .contains('seating_configuration'),
-                    errorText: listingProvider
-                        .step1FieldErrors['seating_configuration'],
-                    onSelected: (selected) {
-                      if (selected != 'Other') {
-                        _customSeatingConfigController.clear();
-                      }
-                      context
-                          .read<OwnerVehicleListingProvider>()
-                          .setSeatingConfiguration(selected);
-                    },
-                  ),
-                  if (listingProvider.isOtherSeatingConfiguration) ...[
-                    SizedBox(height: (10).h),
-                    _buildTextInputField(
-                      containerKey: const ValueKey(
-                        'custom_seating_configuration_container',
-                      ),
-                      inputKey: const ValueKey(
-                        'custom_seating_configuration_input',
-                      ),
-                      controller: _customSeatingConfigController,
-                      hintText: 'Enter seating configuration',
-                      icon: Icons.edit_outlined,
-                      hasError: listingProvider.step1InvalidFields
-                          .contains('custom_seating_configuration'),
-                      errorText: listingProvider
-                          .step1FieldErrors['custom_seating_configuration'],
-                      onChanged: (val) {
-                        context
-                            .read<OwnerVehicleListingProvider>()
-                            .setCustomSeatingConfiguration(val);
-                      },
-                    ),
-                  ],
-                ],
-              );
-            },
-          ),
-          SizedBox(height: (16).h),
-
-          // 7. Seating Layout *
-          _buildFieldLabel('Seating Layout *'),
-          SizedBox(height: (10).h),
-          Builder(
-            builder: (context) {
-              final listingProvider =
-                  context.watch<OwnerVehicleListingProvider>();
-              return _buildPresetDropdownField(
-                fieldKey: _seatingLayoutFieldKey,
-                containerKey: const ValueKey('seating_layout_container'),
-                dropdownKey: const ValueKey('seating_layout_dropdown'),
-                iconPath:
-                    'Assets/owner_module/owner_homescreen_assets/seat_puchback_icon.png',
-                fallbackIcon: Icons.grid_view_outlined,
-                value: listingProvider.seatingLayout,
-                hintText: 'Select seating layout',
-                items: OwnerVehicleListingProvider.seatingLayoutOptions,
-                hasError: listingProvider.step1InvalidFields
-                    .contains('seating_layout'),
-                errorText:
-                    listingProvider.step1FieldErrors['seating_layout'],
-                onSelected: (selected) {
-                  context
-                      .read<OwnerVehicleListingProvider>()
-                      .setSeatingLayout(selected);
-                },
-              );
-            },
-          ),
-
-          // 8. AC Facility Type * (hidden initially; visible whenever AC amenity is selected)
-          Builder(
-            builder: (context) {
-              final listingProvider =
-                  context.watch<OwnerVehicleListingProvider>();
-              if (!listingProvider.shouldShowAcFacilityTypeInStep1) {
-                return const SizedBox.shrink();
-              }
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(height: (16).h),
-                  _buildFieldLabel('AC Facility Type *'),
-                  SizedBox(height: (10).h),
-                  _buildPresetDropdownField(
-                    fieldKey: _acFacilityFieldKey,
-                    containerKey:
-                        const ValueKey('ac_facility_type_container'),
-                    dropdownKey: const ValueKey('ac_facility_type_dropdown'),
-                    iconPath:
-                        'Assets/traveller_module/home_assets/ac_icone_1.png',
-                    fallbackIcon: Icons.ac_unit_rounded,
-                    value: listingProvider.acFacilityType,
-                    hintText: 'Select AC facility type',
-                    items: OwnerVehicleListingProvider.acFacilityTypeOptions,
-                    hasError: listingProvider.step1InvalidFields
-                        .contains('ac_facility_type'),
-                    errorText: listingProvider
-                        .step1FieldErrors['ac_facility_type'],
-                    onSelected: (selected) {
-                      if (selected != 'Other') {
-                        _customAcFacilityController.clear();
-                      }
-                      context
-                          .read<OwnerVehicleListingProvider>()
-                          .setAcFacilityType(selected);
-                    },
-                  ),
-                  if (listingProvider.isOtherAcFacilityType) ...[
-                    SizedBox(height: (10).h),
-                    _buildTextInputField(
-                      containerKey: const ValueKey(
-                        'custom_ac_facility_type_container',
-                      ),
-                      inputKey: const ValueKey(
-                        'custom_ac_facility_type_input',
-                      ),
-                      controller: _customAcFacilityController,
-                      hintText: 'Enter AC facility type',
-                      icon: Icons.edit_outlined,
-                      hasError: listingProvider.step1InvalidFields
-                          .contains('custom_ac_facility_type'),
-                      errorText: listingProvider
-                          .step1FieldErrors['custom_ac_facility_type'],
-                      onChanged: (val) {
-                        context
-                            .read<OwnerVehicleListingProvider>()
-                            .setCustomAcFacilityType(val);
-                      },
-                    ),
-                  ],
-                ],
-              );
-            },
-          ),
-          SizedBox(height: (16).h),
-
-          // 9. Vehicle Description (Optional)
-          _buildFieldLabel('Vehicle Description'),
-          SizedBox(height: (10).h),
+          // 13. Description (Optional multiline)
+          _buildFieldLabel('Description'),
+          SizedBox(height: (8).h),
           _buildTextInputField(
             containerKey: const ValueKey('vehicle_description_container'),
             inputKey: const ValueKey('vehicle_description_input'),
             controller: _vehicleDescriptionController,
-            hintText: 'Add optional vehicle description or highlights',
+            hintText: 'Add optional bus description or highlights',
             icon: Icons.notes_rounded,
             minLines: 2,
             maxLines: 4,
@@ -2102,328 +1991,37 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                   .setVehicleDescription(val);
             },
           ),
-          SizedBox(height: (20).h),
+          SizedBox(height: (12).h),
         ],
       ),
     );
   }
 
-  Widget _buildStep1AmenitiesField() {
+  // ===========================================================================
+  // STEP 2: AMENITIES & PHOTOS
+  // ===========================================================================
+  Widget _buildStep2AmenitiesAndPhotos() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildAmenitiesCard(),
+        SizedBox(height: (14).h),
+        _buildVehiclePhotosCard(),
+      ],
+    );
+  }
+
+  Widget _buildAmenitiesCard() {
     final listingProvider = context.watch<OwnerVehicleListingProvider>();
     final selected = listingProvider.orderedSelectedAmenities;
     final bool hasSelection = selected.isNotEmpty;
 
-    return GestureDetector(
-      key: const ValueKey('step1_amenities_field'),
-      behavior: HitTestBehavior.opaque,
-      onTap: _showAmenitiesBottomSheet,
-      child: Container(
-        key: const ValueKey('step1_amenities_container'),
-        constraints: BoxConstraints(minHeight: (44).h),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular((10).r),
-          border: FormValidationHelper.containerBorder(
-            hasError: false,
-            normalColor: borderColor,
-          ),
-        ),
-        padding: EdgeInsets.symmetric(horizontal: (10).w, vertical: (8).h),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Image.asset(
-              'Assets/owner_module/owner_homescreen_assets/amenities_icon_1.png',
-              width: (15).w,
-              height: (15).w,
-              fit: BoxFit.contain,
-              color: cyanBrand,
-              errorBuilder: (context, error, stackTrace) => Icon(
-                Icons.stars_rounded,
-                size: (16).sp,
-                color: cyanBrand,
-              ),
-            ),
-            SizedBox(width: (8).w),
-            Expanded(
-              child: !hasSelection
-                  ? Text(
-                      'Select Amenities',
-                      key: const ValueKey('step1_amenities_placeholder'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.poppins(
-                        fontSize: (11.5).sp,
-                        fontWeight: FontWeight.w400,
-                        color: subText,
-                      ),
-                    )
-                  : Wrap(
-                      spacing: (6).w,
-                      runSpacing: (4).h,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: selected
-                          .map(
-                            (amenity) => Container(
-                              key: ValueKey('step1_amenity_chip_$amenity'),
-                              padding: EdgeInsets.symmetric(
-                                horizontal: (8).w,
-                                vertical: (4).h,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFE0F7FA),
-                                borderRadius: BorderRadius.circular((14).r),
-                                border: Border.all(
-                                  color: const Color(0xFFB2EBF2),
-                                  width: 0.8,
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      amenity,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: GoogleFonts.poppins(
-                                        fontSize: (10.5).sp,
-                                        fontWeight: FontWeight.w600,
-                                        color: cyanBrand,
-                                      ),
-                                    ),
-                                  ),
-                                  SizedBox(width: (4).w),
-                                  GestureDetector(
-                                    key: ValueKey(
-                                      'remove_amenity_chip_$amenity',
-                                    ),
-                                    behavior: HitTestBehavior.opaque,
-                                    onTap: () {
-                                      context
-                                          .read<OwnerVehicleListingProvider>()
-                                          .toggleAmenity(amenity);
-                                    },
-                                    child: Icon(
-                                      Icons.close_rounded,
-                                      size: (12).sp,
-                                      color: cyanBrand,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          )
-                          .toList(growable: false),
-                    ),
-            ),
-            Padding(
-              padding: EdgeInsets.only(left: (4).w),
-              child: Icon(
-                Icons.keyboard_arrow_down_rounded,
-                color: subText,
-                size: (18).sp,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// Custom Editable Vehicle Type Dropdown matching Figma UI
-  Widget _buildVehicleTypeDropdown() {
-    final listingProvider = context.watch<OwnerVehicleListingProvider>();
-    final vehicleType = listingProvider.vehicleType;
-    final hasError =
-        listingProvider.step1InvalidFields.contains('vehicle_type');
-    final errorText = listingProvider.step1FieldErrors['vehicle_type'];
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          key: const ValueKey('vehicle_type_container'),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular((10).r),
-            border: FormValidationHelper.containerBorder(
-              hasError: hasError,
-              normalColor: borderColor,
-            ),
-            boxShadow: _isVehicleTypeDropdownOpen
-                ? [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.04),
-                      blurRadius: (8).r,
-                      offset: Offset(0, (2).h),
-                    ),
-                  ]
-                : null,
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular((10).r),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Header / Editable input with chevron toggle
-                Container(
-                  height: (44).h,
-                  padding: EdgeInsets.symmetric(horizontal: (14).w),
-                  color: Colors.white,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          key: const ValueKey('vehicle_type_input'),
-                          controller: _vehicleTypeController,
-                          style: GoogleFonts.poppins(
-                            fontSize: (12).sp,
-                            fontWeight: FontWeight.w400,
-                            color: darkText,
-                          ),
-                          decoration: AppTheme.borderlessDecoration(
-                            hintText: 'Select or enter vehicle type',
-                            hintStyle: GoogleFonts.poppins(
-                              fontSize: (12).sp,
-                              fontWeight: FontWeight.w400,
-                              color: subText,
-                            ),
-                            contentPadding: EdgeInsets.zero,
-                          ),
-                          onTap: () {
-                            if (_isVehicleTypeDropdownOpen) {
-                              setState(() {
-                                _isVehicleTypeDropdownOpen = false;
-                              });
-                            }
-                          },
-                          onChanged: (val) {
-                            context
-                                .read<OwnerVehicleListingProvider>()
-                                .setVehicleType(val);
-                          },
-                        ),
-                      ),
-                      GestureDetector(
-                        key: const ValueKey('vehicle_type_dropdown_toggle'),
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          FocusScope.of(context).unfocus();
-                          setState(() {
-                            _isVehicleTypeDropdownOpen =
-                                !_isVehicleTypeDropdownOpen;
-                          });
-                        },
-                        child: Padding(
-                          padding: EdgeInsets.only(left: (8).w),
-                          child: Icon(
-                            Icons.keyboard_arrow_down_rounded,
-                            color: const Color(0xFF475569),
-                            size: (20).sp,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                // Expanded items matching Figma dropdown specification
-                if (_isVehicleTypeDropdownOpen) ...[
-                  ...OwnerVehicleListingProvider.vehicleTypeOptions.map((type) {
-                    final isSelected = vehicleType == type;
-                    return GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () {
-                        _applyDropdownSelection(
-                          _vehicleTypeController,
-                          type,
-                          (selected) {
-                            context
-                                .read<OwnerVehicleListingProvider>()
-                                .setVehicleType(selected);
-                          },
-                        );
-                        setState(() {
-                          _isVehicleTypeDropdownOpen = false;
-                        });
-                      },
-                      child: Container(
-                        width: double.infinity,
-                        height: (38).h,
-                        color: isSelected ? cyanBrand : Colors.white,
-                        alignment: Alignment.center,
-                        child: Text(
-                          type,
-                          textAlign: TextAlign.center,
-                          style: GoogleFonts.poppins(
-                            fontSize: (12).sp,
-                            fontWeight:
-                                isSelected ? FontWeight.w500 : FontWeight.w400,
-                            color: darkText,
-                          ),
-                        ),
-                      ),
-                    );
-                  }),
-                ],
-              ],
-            ),
-          ),
-        ),
-        if (errorText != null)
-          Padding(
-            padding: EdgeInsets.only(top: (4).h, left: (2).w),
-            child: Text(
-              errorText,
-              style: GoogleFonts.poppins(
-                fontSize: (9.5).sp,
-                fontWeight: FontWeight.w500,
-                color: const Color(0xFFEF4444),
-              ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-      ],
-    );
-  }
-
-  // ===========================================================================
-  // STEP 2: SERVICES & PHOTOS
-  // ===========================================================================
-  Widget _buildStep2ServicesAndPhotos() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Card 1: Vehicle Photos
-        _buildVehiclePhotosCard(),
-        SizedBox(height: (14).h),
-
-        // Card 2: Service Area & Trip Types
-        _buildServiceAreaAndTripTypesCard(),
-      ],
-    );
-  }
-
-  /// Card 1: Vehicle Photos Card
-  Widget _buildVehiclePhotosCard() {
-    final hasPhotosError = context
-        .watch<OwnerVehicleListingProvider>()
-        .step2InvalidFields
-        .contains('photos');
     return Container(
-      key: const ValueKey('vehicle_photos_card'),
       padding: EdgeInsets.all((14).w),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular((16).r),
-        border: FormValidationHelper.containerBorder(
-          hasError: hasPhotosError,
-          normalColor: const Color(0xFFBAE6FD),
-          normalWidth: 1.2,
-          errorWidth: 1.4,
-        ),
+        border: Border.all(color: const Color(0xFFBAE6FD), width: 1.2),
         boxShadow: [
           BoxShadow(
             color: const Color(0xFF00BDD6).withValues(alpha: 0.06),
@@ -2435,7 +2033,208 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header: Camera Icon + Title & Subtitle
+          Row(
+            children: [
+              Container(
+                width: (36).w,
+                height: (36).w,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE0F7FA),
+                  borderRadius: BorderRadius.circular((9).r),
+                ),
+                child: Center(
+                  child: Image.asset(
+                    'Assets/owner_module/owner_homescreen_assets/amenities_icon_1.png',
+                    width: (20).w,
+                    height: (20).w,
+                    fit: BoxFit.contain,
+                    color: cyanBrand,
+                    errorBuilder: (context, error, stackTrace) => Icon(
+                      Icons.stars_rounded,
+                      color: cyanBrand,
+                      size: (18).sp,
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(width: (10).w),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Amenities',
+                      style: GoogleFonts.poppins(
+                        fontSize: (13.5).sp,
+                        fontWeight: FontWeight.w700,
+                        color: darkText,
+                      ),
+                    ),
+                    SizedBox(height: (1.5).h),
+                    Text(
+                      'Select available onboard facilities (optional).',
+                      style: GoogleFonts.poppins(
+                        fontSize: (10).sp,
+                        color: subText,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: (12).h),
+          GestureDetector(
+            key: const ValueKey('step2_amenities_field'),
+            behavior: HitTestBehavior.opaque,
+            onTap: _showAmenitiesBottomSheet,
+            child: Container(
+              key: const ValueKey('step2_amenities_container'),
+              constraints: BoxConstraints(minHeight: (44).h),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular((10).r),
+                border: FormValidationHelper.containerBorder(
+                  hasError: false,
+                  normalColor: borderColor,
+                ),
+              ),
+              padding: EdgeInsets.symmetric(horizontal: (10).w, vertical: (8).h),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Image.asset(
+                    'Assets/owner_module/owner_homescreen_assets/amenities_icon_1.png',
+                    width: (15).w,
+                    height: (15).w,
+                    fit: BoxFit.contain,
+                    color: cyanBrand,
+                    errorBuilder: (context, error, stackTrace) => Icon(
+                      Icons.stars_rounded,
+                      size: (16).sp,
+                      color: cyanBrand,
+                    ),
+                  ),
+                  SizedBox(width: (8).w),
+                  Expanded(
+                    child: !hasSelection
+                        ? Text(
+                            'Select Amenities',
+                            key: const ValueKey('step2_amenities_placeholder'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.poppins(
+                              fontSize: (11.5).sp,
+                              fontWeight: FontWeight.w400,
+                              color: subText,
+                            ),
+                          )
+                        : Wrap(
+                            spacing: (6).w,
+                            runSpacing: (4).h,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: selected
+                                .map(
+                                  (amenity) => Container(
+                                    key: ValueKey('step2_amenity_chip_$amenity'),
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: (8).w,
+                                      vertical: (4).h,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFE0F7FA),
+                                      borderRadius: BorderRadius.circular((14).r),
+                                      border: Border.all(
+                                        color: const Color(0xFFB2EBF2),
+                                        width: 0.8,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            amenity,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: GoogleFonts.poppins(
+                                              fontSize: (10.5).sp,
+                                              fontWeight: FontWeight.w600,
+                                              color: cyanBrand,
+                                            ),
+                                          ),
+                                        ),
+                                        SizedBox(width: (4).w),
+                                        GestureDetector(
+                                          key: ValueKey(
+                                            'remove_amenity_chip_$amenity',
+                                          ),
+                                          behavior: HitTestBehavior.opaque,
+                                          onTap: () {
+                                            context
+                                                .read<
+                                                    OwnerVehicleListingProvider>()
+                                                .toggleAmenity(amenity);
+                                          },
+                                          child: Icon(
+                                            Icons.close_rounded,
+                                            size: (12).sp,
+                                            color: cyanBrand,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                )
+                                .toList(growable: false),
+                          ),
+                  ),
+                  Padding(
+                    padding: EdgeInsets.only(left: (4).w),
+                    child: Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      color: subText,
+                      size: (18).sp,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Photos Card: Main Cover Photo (1) + Gallery / 360° Exterior Photos (up to 36)
+  Widget _buildVehiclePhotosCard() {
+    final listingProvider = context.watch<OwnerVehicleListingProvider>();
+    final coverPhoto = listingProvider.coverPhoto;
+    final galleryPhotos = listingProvider.galleryPhotos;
+    final int totalSelected = (coverPhoto != null ? 1 : 0) + galleryPhotos.length;
+
+    final String bannerMessage = totalSelected == 0
+        ? 'No photos uploaded yet (optional • JPG/JPEG/PNG/WEBP, max 4 MB each)'
+        : '${coverPhoto != null ? 'Main Cover Photo added' : 'No Main Cover Photo'} • ${galleryPhotos.length}/${OwnerVehicleListingProvider.maxGalleryPhotos} gallery photos';
+
+    return Container(
+      key: const ValueKey('vehicle_photos_card'),
+      padding: EdgeInsets.all((14).w),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular((16).r),
+        border: Border.all(color: const Color(0xFFBAE6FD), width: 1.2),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF00BDD6).withValues(alpha: 0.06),
+            blurRadius: (10).r,
+            offset: Offset(0, (3).h),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
@@ -2466,29 +2265,17 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    RichText(
-                      text: TextSpan(
-                        text: 'Vehicle Photos',
-                        style: GoogleFonts.poppins(
-                          fontSize: (13.5).sp,
-                          fontWeight: FontWeight.w700,
-                          color: darkText,
-                        ),
-                        children: [
-                          TextSpan(
-                            text: ' *',
-                            style: TextStyle(
-                              color: const Color(0xFFEF4444),
-                              fontWeight: FontWeight.bold,
-                              fontSize: (13.5).sp,
-                            ),
-                          ),
-                        ],
+                    Text(
+                      'Vehicle Photos',
+                      style: GoogleFonts.poppins(
+                        fontSize: (13.5).sp,
+                        fontWeight: FontWeight.w700,
+                        color: darkText,
                       ),
                     ),
                     SizedBox(height: (1.5).h),
                     Text(
-                      'Add clear photos of your vehicle (Exterior & Interior).',
+                      'Upload a Main Cover Photo and Gallery / 360° Exterior Photos (Max 4 MB each).',
                       style: GoogleFonts.poppins(
                         fontSize: (10).sp,
                         fontWeight: FontWeight.w400,
@@ -2500,185 +2287,115 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
               ),
             ],
           ),
-          SizedBox(height: (20).h),
+          SizedBox(height: (16).h),
 
-          // Horizontal Photos Row
-          Builder(
-            builder: (context) {
-              final listingProvider =
-                  context.watch<OwnerVehicleListingProvider>();
-              final photos = listingProvider.photos;
-              final exteriorPhoto = listingProvider.exteriorPhoto;
-              final interiorPhoto = listingProvider.interiorPhoto;
-              final additionalPhotos = listingProvider.additionalPhotos;
-              final hasPhotosError =
-                  listingProvider.step2InvalidFields.contains('photos');
-              final photosErrorText =
-                  listingProvider.step2FieldErrors['photos'];
-              final bool hasBothMandatory =
-                  exteriorPhoto != null && interiorPhoto != null;
-              final String bannerMessage;
-              if (hasBothMandatory) {
-                bannerMessage =
-                    '${photos.length} of 5 photos added (Exterior & Interior mandatory)';
-              } else {
-                final missing = <String>[
-                  if (exteriorPhoto == null) 'Exterior',
-                  if (interiorPhoto == null) 'Interior',
-                ].join(' & ');
-                bannerMessage =
-                    '${photos.length} of 5 photos added ($missing required)';
-              }
+          // 1. Main Cover Photo
+          _buildFieldLabel('Main Cover Photo'),
+          SizedBox(height: (8).h),
+          _buildCoverPhotoSlot(coverPhoto),
+          SizedBox(height: (16).h),
 
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    physics: const BouncingScrollPhysics(),
-                    child: Row(
-                      children: [
-                        Padding(
-                          padding: EdgeInsets.only(right: (10).w),
-                          child: _buildRequiredPhotoSlotTile(
-                            slotKey: OwnerVehicleListingProvider.exteriorPhotoSlot,
-                            label: 'Exterior',
-                            photo: exteriorPhoto,
-                            hasError: hasPhotosError && exteriorPhoto == null,
-                            onAddOrReplace: () => _showAddPhotoPickerOptions(
-                              targetSlot:
-                                  OwnerVehicleListingProvider.exteriorPhotoSlot,
-                            ),
-                            onRemove: () => context
-                                .read<OwnerVehicleListingProvider>()
-                                .clearExteriorPhoto(),
-                          ),
-                        ),
-                        Padding(
-                          padding: EdgeInsets.only(right: (10).w),
-                          child: _buildRequiredPhotoSlotTile(
-                            slotKey: OwnerVehicleListingProvider.interiorPhotoSlot,
-                            label: 'Interior',
-                            photo: interiorPhoto,
-                            hasError: hasPhotosError && interiorPhoto == null,
-                            onAddOrReplace: () => _showAddPhotoPickerOptions(
-                              targetSlot:
-                                  OwnerVehicleListingProvider.interiorPhotoSlot,
-                            ),
-                            onRemove: () => context
-                                .read<OwnerVehicleListingProvider>()
-                                .clearInteriorPhoto(),
-                          ),
-                        ),
-                        ...additionalPhotos.asMap().entries.map((entry) {
-                          return Padding(
-                            padding: EdgeInsets.only(right: (10).w),
-                            child: _buildAdditionalPhotoItem(
-                              entry.key,
-                              entry.value,
-                            ),
-                          );
-                        }),
-                        if (photos.length <
-                            OwnerVehicleListingProvider.maxVehiclePhotos)
-                          _buildAddPhotoButton(),
-                      ],
+          // 2. Gallery / 360° Exterior Photos
+          _buildFieldLabel('Gallery / 360° Exterior Photos (Up to 36)'),
+          SizedBox(height: (8).h),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            child: Row(
+              children: [
+                ...galleryPhotos.asMap().entries.map((entry) {
+                  return Padding(
+                    padding: EdgeInsets.only(right: (10).w),
+                    child: _buildPhotoItemContainer(
+                      containerKey: ValueKey('photo_slot_gallery_${entry.key}'),
+                      removeButtonKey: ValueKey(
+                        'remove_gallery_photo_${entry.key}',
+                      ),
+                      label: entry.value['label'] ?? 'Gallery ${entry.key + 1}',
+                      path: entry.value['path'] ?? '',
+                      onTapImage: () => _showAddPhotoPickerOptions(
+                        targetSlot:
+                            OwnerVehicleListingProvider.galleryPhotoSlot,
+                        galleryIndex: entry.key,
+                      ),
+                      onRemove: () => context
+                          .read<OwnerVehicleListingProvider>()
+                          .removeGalleryPhotoAt(entry.key),
+                    ),
+                  );
+                }),
+                if (galleryPhotos.length <
+                    OwnerVehicleListingProvider.maxGalleryPhotos)
+                  _buildAddGalleryPhotoButton(),
+              ],
+            ),
+          ),
+          SizedBox(height: (16).h),
+
+          Container(
+            width: double.infinity,
+            padding: EdgeInsets.symmetric(
+              horizontal: (10).w,
+              vertical: (6).h,
+            ),
+            decoration: BoxDecoration(
+              color: totalSelected > 0
+                  ? const Color(0xFFECFDF5)
+                  : const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular((8).r),
+              border: Border.all(
+                color: totalSelected > 0
+                    ? const Color(0xFFA7F3D0)
+                    : borderColor,
+                width: 0.8,
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  totalSelected > 0
+                      ? Icons.check_circle_rounded
+                      : Icons.info_outline_rounded,
+                  color: totalSelected > 0 ? const Color(0xFF047857) : subText,
+                  size: (14).sp,
+                ),
+                SizedBox(width: (6).w),
+                Expanded(
+                  child: Text(
+                    bannerMessage,
+                    style: GoogleFonts.poppins(
+                      fontSize: (9).sp,
+                      fontWeight: FontWeight.w500,
+                      color:
+                          totalSelected > 0 ? const Color(0xFF047857) : subText,
                     ),
                   ),
-                  SizedBox(height: (20).h),
-
-                  // Photos Status Banner
-                  Container(
-                    width: double.infinity,
-                    padding: EdgeInsets.symmetric(
-                      horizontal: (10).w,
-                      vertical: (6).h,
-                    ),
-                    decoration: BoxDecoration(
-                      color: hasBothMandatory
-                          ? const Color(0xFFECFDF5)
-                          : const Color(0xFFFFFBEB),
-                      borderRadius: BorderRadius.circular((8).r),
-                      border: Border.all(
-                        color: hasBothMandatory
-                            ? const Color(0xFFA7F3D0)
-                            : const Color(0xFFFDE68A),
-                        width: 0.8,
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          hasBothMandatory
-                              ? Icons.check_circle_rounded
-                              : Icons.info_outline_rounded,
-                          color: hasBothMandatory
-                              ? const Color(0xFF047857)
-                              : const Color(0xFFB45309),
-                          size: (14).sp,
-                        ),
-                        SizedBox(width: (6).w),
-                        Expanded(
-                          child: Text(
-                            bannerMessage,
-                            style: GoogleFonts.poppins(
-                              fontSize: (8.5).sp,
-                              fontWeight: FontWeight.w500,
-                              color: hasBothMandatory
-                                  ? const Color(0xFF047857)
-                                  : const Color(0xFFB45309),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (photosErrorText != null &&
-                      photosErrorText.isNotEmpty) ...[
-                    SizedBox(height: (8).h),
-                    Text(
-                      photosErrorText,
-                      key: const ValueKey('step2_photos_error_text'),
-                      style: GoogleFonts.poppins(
-                        fontSize: (11).sp,
-                        fontWeight: FontWeight.w500,
-                        color: FormValidationHelper.errorBorderColor,
-                      ),
-                    ),
-                  ],
-                ],
-              );
-            },
+                ),
+              ],
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildRequiredPhotoSlotTile({
-    required String slotKey,
-    required String label,
-    required Map<String, String>? photo,
-    required bool hasError,
-    required VoidCallback onAddOrReplace,
-    required VoidCallback onRemove,
-  }) {
-    if (photo == null) {
+  Widget _buildCoverPhotoSlot(Map<String, String>? coverPhoto) {
+    if (coverPhoto == null) {
       return GestureDetector(
-        key: ValueKey('add_${slotKey}_photo_button'),
-        onTap: onAddOrReplace,
+        key: const ValueKey('add_cover_photo_button'),
+        onTap: () => _showAddPhotoPickerOptions(
+          targetSlot: OwnerVehicleListingProvider.coverPhotoSlot,
+        ),
         child: Container(
-          key: ValueKey('photo_slot_$slotKey'),
-          width: (100).w,
+          key: const ValueKey('photo_slot_cover'),
+          width: (118).w,
           height: (100).h,
           decoration: BoxDecoration(
             color: const Color(0xFFF8FAFC),
             borderRadius: BorderRadius.circular((12).r),
             border: Border.all(
-              color: hasError
-                  ? FormValidationHelper.errorBorderColor
-                  : const Color(0xFFCBD5E1),
-              width: hasError ? 1.4 : 1.0,
+              color: const Color(0xFFCBD5E1),
+              width: 1.0,
             ),
           ),
           child: Column(
@@ -2686,14 +2403,12 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
             children: [
               Icon(
                 Icons.add_a_photo_outlined,
-                color: hasError
-                    ? FormValidationHelper.errorBorderColor
-                    : cyanBrand,
+                color: cyanBrand,
                 size: (22).sp,
               ),
               SizedBox(height: (6).h),
               Text(
-                '$label *',
+                'Cover Photo',
                 style: GoogleFonts.poppins(
                   fontSize: (10.5).sp,
                   fontWeight: FontWeight.w600,
@@ -2714,31 +2429,15 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
     }
 
     return _buildPhotoItemContainer(
-      containerKey: ValueKey('photo_slot_$slotKey'),
-      removeButtonKey: ValueKey('remove_photo_${slotKey}_button'),
-      label: photo['label'] ?? label,
-      path: photo['path'] ?? '',
-      onTapImage: onAddOrReplace,
-      onRemove: onRemove,
-    );
-  }
-
-  Widget _buildAdditionalPhotoItem(
-    int additionalIndex,
-    Map<String, String> photo,
-  ) {
-    return _buildPhotoItemContainer(
-      containerKey: ValueKey('photo_slot_additional_$additionalIndex'),
-      removeButtonKey: ValueKey('remove_additional_photo_$additionalIndex'),
-      label: photo['label'] ?? 'Photo',
-      path: photo['path'] ?? '',
+      containerKey: const ValueKey('photo_slot_cover'),
+      removeButtonKey: const ValueKey('remove_cover_photo_button'),
+      label: coverPhoto['label'] ?? 'Cover Photo',
+      path: coverPhoto['path'] ?? '',
       onTapImage: () => _showAddPhotoPickerOptions(
-        targetSlot: OwnerVehicleListingProvider.additionalPhotoSlot,
-        additionalIndex: additionalIndex,
+        targetSlot: OwnerVehicleListingProvider.coverPhotoSlot,
       ),
-      onRemove: () => context
-          .read<OwnerVehicleListingProvider>()
-          .removeAdditionalPhotoAt(additionalIndex),
+      onRemove: () =>
+          context.read<OwnerVehicleListingProvider>().clearCoverPhoto(),
     );
   }
 
@@ -2768,12 +2467,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
             GestureDetector(
               onTap: onTapImage,
               child: isAsset
-                  ? Image.asset(
-                      path,
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) =>
-                          _buildPhotoPlaceholder(),
-                    )
+                  ? _buildPhotoPlaceholder()
                   : Image.file(
                       File(path),
                       fit: BoxFit.cover,
@@ -2781,7 +2475,6 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                           _buildPhotoPlaceholder(),
                     ),
             ),
-            // Bottom Label Pill
             Positioned(
               bottom: (4).h,
               left: (4).w,
@@ -2804,7 +2497,6 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                 ),
               ),
             ),
-            // Top Right Cross Icon to Remove Image
             Positioned(
               top: (4).h,
               right: (4).w,
@@ -2845,608 +2537,56 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
     );
   }
 
-  Widget _buildAddPhotoButton() {
+  Widget _buildAddGalleryPhotoButton() {
     return GestureDetector(
-      key: const ValueKey('add_photo_button'),
-      onTap: _showAddPhotoPickerOptions,
+      key: const ValueKey('add_gallery_photo_button'),
+      onTap: () => _showAddPhotoPickerOptions(
+        targetSlot: OwnerVehicleListingProvider.galleryPhotoSlot,
+      ),
       child: Container(
         width: (100).w,
         height: (100).h,
-        decoration: BoxDecoration(borderRadius: BorderRadius.circular((12).r)),
-        child: ClipRRect(
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFC),
           borderRadius: BorderRadius.circular((12).r),
-          child: Image.asset(
-            'Assets/owner_module/owner_homescreen_assets/add_photos_image.png',
-            fit: BoxFit.fill,
-            errorBuilder: (context, error, stackTrace) => Container(
-              decoration: BoxDecoration(
-                color: const Color(0xFFF0FDFA),
-                borderRadius: BorderRadius.circular((12).r),
-                border: Border.all(color: const Color(0xFF99F6E4), width: 1.2),
-              ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.add_circle_outline_rounded,
-                    color: cyanBrand,
-                    size: (24).sp,
-                  ),
-                  SizedBox(height: (4).h),
-                  Text(
-                    '+ Add Photo',
-                    style: GoogleFonts.poppins(
-                      fontSize: (9.5).sp,
-                      fontWeight: FontWeight.w600,
-                      color: cyanBrand,
-                    ),
-                  ),
-                ],
+          border: Border.all(
+            color: const Color(0xFFCBD5E1),
+            width: 1.0,
+          ),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.add_photo_alternate_outlined,
+              color: cyanBrand,
+              size: (22).sp,
+            ),
+            SizedBox(height: (6).h),
+            Text(
+              'Add Photo',
+              style: GoogleFonts.poppins(
+                fontSize: (10).sp,
+                fontWeight: FontWeight.w600,
+                color: darkText,
               ),
             ),
-          ),
+          ],
         ),
       ),
     );
   }
 
-  /// Card 2: Service Area & Trip Types Card
-  Widget _buildServiceAreaAndTripTypesCard() {
-    return Container(
-      padding: EdgeInsets.all((14).w),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular((16).r),
-        border: Border.all(color: const Color(0xFFBAE6FD), width: 1.2),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF00BDD6).withValues(alpha: 0.06),
-            blurRadius: (10).r,
-            offset: Offset(0, (3).h),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 1. Service Area Header with owner_location_icon.png
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Image.asset(
-                'Assets/owner_module/owner_homescreen_assets/owner_location_icon.png',
-                width: (18).w,
-                height: (18).w,
-                fit: BoxFit.contain,
-                color: cyanBrand,
-                errorBuilder: (context, error, stackTrace) => Icon(
-                  Icons.location_on_outlined,
-                  color: cyanBrand,
-                  size: (18).sp,
-                ),
-              ),
-              SizedBox(width: (8).w),
-              _buildFieldLabel('Service Area *'),
-            ],
-          ),
-          SizedBox(height: (8).h),
-
-          // Chips + Dropdown Arrow Container
-          Container(
-            key: const ValueKey('service_area_container'),
-            padding: EdgeInsets.symmetric(horizontal: (10).w, vertical: (6).h),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular((12).r),
-              border: FormValidationHelper.containerBorder(
-                hasError: context
-                    .watch<OwnerVehicleListingProvider>()
-                    .step2InvalidFields
-                    .contains('service_area'),
-                normalColor: borderColor,
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                InkWell(
-                  key: const ValueKey('service_area_toggle_button'),
-                  onTap: () {
-                    if (_showServiceAreaInput) {
-                      _serviceAreaFocusNode.unfocus();
-                      _cityInputController.clear();
-                      _lastSelectedPlaceSuggestion = null;
-                    }
-                    setState(() {
-                      _showServiceAreaInput = !_showServiceAreaInput;
-                    });
-                  },
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Builder(
-                          builder: (context) {
-                            final serviceDistricts = context
-                                .watch<OwnerVehicleListingProvider>()
-                                .serviceDistricts;
-                            return serviceDistricts.isEmpty
-                                ? Text(
-                                    'Select service areas',
-                                    style: GoogleFonts.poppins(
-                                      fontSize: (11.5).sp,
-                                      color: subText,
-                                    ),
-                                  )
-                                : Wrap(
-                                    spacing: (6).w,
-                                    runSpacing: (4).h,
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    children: [
-                                      ...serviceDistricts.map(
-                                        (d) => Container(
-                                          padding: EdgeInsets.symmetric(
-                                            horizontal: (8).w,
-                                            vertical: (4).h,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFFE0F7FA),
-                                            borderRadius: BorderRadius.circular(
-                                              (14).r,
-                                            ),
-                                            border: Border.all(
-                                              color: const Color(0xFFB2EBF2),
-                                              width: 0.8,
-                                            ),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Flexible(
-                                                child: Text(
-                                                  d,
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: GoogleFonts.poppins(
-                                                    fontSize: (10.5).sp,
-                                                    fontWeight: FontWeight.w600,
-                                                    color: cyanBrand,
-                                                  ),
-                                                ),
-                                              ),
-                                              SizedBox(width: (4).w),
-                                              GestureDetector(
-                                                key: ValueKey(
-                                                  'remove_service_area_$d',
-                                                ),
-                                                behavior:
-                                                    HitTestBehavior.opaque,
-                                                onTap: () {
-                                                  context
-                                                      .read<
-                                                          OwnerVehicleListingProvider>()
-                                                      .removeServiceDistrict(d);
-                                                },
-                                                child: Icon(
-                                                  Icons.close_rounded,
-                                                  size: (12).sp,
-                                                  color: cyanBrand,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  );
-                          },
-                        ),
-                      ),
-                      Icon(
-                        _showServiceAreaInput
-                            ? Icons.keyboard_arrow_up_rounded
-                            : Icons.keyboard_arrow_down_rounded,
-                        color: subText,
-                        size: (20).sp,
-                      ),
-                    ],
-                  ),
-                ),
-                if (_showServiceAreaInput) ...[
-                  SizedBox(height: (8).h),
-                  if (!_isPlacesAutocompleteUnavailable &&
-                      _isPlacesKeyLoaded &&
-                      _serviceAreaPlacesProvider != null) ...[
-                    Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: (8).w,
-                        vertical: (2).h,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular((8).r),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      child: _ServiceAreaAutocompleteField(
-                        key: const ValueKey('service_area_autocomplete_input'),
-                        controller: _cityInputController,
-                        focusNode: _serviceAreaFocusNode,
-                        placeApiProvider: _serviceAreaPlacesProvider!,
-                        debounceMs: 350,
-                        overlayOffset: 6,
-                        elevation: 4,
-                        overlayDecoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular((10).r),
-                          border: Border.all(color: borderColor),
-                        ),
-                        clearIcon: Icon(
-                          Icons.close_rounded,
-                          size: (16).sp,
-                          color: subText,
-                        ),
-                        style: GoogleFonts.poppins(
-                          fontSize: (11.5).sp,
-                          color: darkText,
-                        ),
-                        decoration: AppTheme.borderlessDecoration(
-                          hintText: 'Search city (e.g. Coimbatore)...',
-                          hintStyle: GoogleFonts.poppins(
-                            fontSize: (11).sp,
-                            color: subText,
-                          ),
-                          contentPadding: EdgeInsets.symmetric(
-                            horizontal: (6).w,
-                            vertical: (8).h,
-                          ),
-                        ),
-                        itemBuilder: (Suggestion suggestion, int index) {
-                          return Container(
-                            key: ValueKey('service_area_suggestion_$index'),
-                            padding: EdgeInsets.symmetric(
-                              horizontal: (12).w,
-                              vertical: (10).h,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              border: Border(
-                                bottom: BorderSide(
-                                  color: borderColor.withValues(alpha: 0.6),
-                                  width: 0.6,
-                                ),
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.location_city_rounded,
-                                  size: (16).sp,
-                                  color: cyanBrand,
-                                ),
-                                SizedBox(width: (8).w),
-                                Expanded(
-                                  child: Text(
-                                    suggestion.description,
-                                    style: GoogleFonts.poppins(
-                                      fontSize: (11.5).sp,
-                                      fontWeight: FontWeight.w500,
-                                      color: darkText,
-                                    ),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                        onInitialSuggestionSelected: (Suggestion suggestion) {
-                          _lastSelectedPlaceSuggestion = suggestion;
-                        },
-                        onSuggestionSelected: (Suggestion suggestion, Place place) {
-                          final cityName =
-                              ServiceAreaPlacesApiProvider.extractCityName(
-                            place,
-                            fallbackSuggestion:
-                                _lastSelectedPlaceSuggestion ?? suggestion,
-                          );
-                          _lastSelectedPlaceSuggestion = null;
-                          if (cityName.isEmpty) return;
-                          final added = context
-                              .read<OwnerVehicleListingProvider>()
-                              .addServiceDistrict(cityName);
-                          if (!added && mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text('$cityName is already added.'),
-                                duration: const Duration(seconds: 2),
-                              ),
-                            );
-                          }
-                        },
-                      ),
-                    ),
-                  ] else ...[
-                    if (_placesFallbackMessage != null &&
-                        _placesFallbackMessage!.isNotEmpty)
-                      Padding(
-                        padding: EdgeInsets.only(bottom: (6).h),
-                        child: Text(
-                          _placesFallbackMessage!,
-                          key: const ValueKey('service_area_fallback_notice'),
-                          style: GoogleFonts.poppins(
-                            fontSize: (10).sp,
-                            color: subText,
-                          ),
-                        ),
-                      ),
-                    Container(
-                      padding: EdgeInsets.all((6).w),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular((8).r),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              key: const ValueKey('service_area_manual_input'),
-                              controller: _cityInputController,
-                              autofocus: true,
-                              style: GoogleFonts.poppins(
-                                fontSize: (11.5).sp,
-                                color: darkText,
-                              ),
-                              decoration: AppTheme.borderlessDecoration(
-                                hintText: 'Type city or district...',
-                                hintStyle: GoogleFonts.poppins(
-                                  fontSize: (11).sp,
-                                  color: subText,
-                                ),
-                                contentPadding: EdgeInsets.symmetric(
-                                  horizontal: (6).w,
-                                  vertical: (4).h,
-                                ),
-                              ),
-                              onSubmitted: _submitManualServiceArea,
-                            ),
-                          ),
-                          SizedBox(width: (6).w),
-                          SizedBox(
-                            height: (32).h,
-                            child: ElevatedButton(
-                              key: const ValueKey(
-                                'service_area_manual_add_button',
-                              ),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: cyanBrand,
-                                elevation: 0,
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: (12).w,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular((6).r),
-                                ),
-                              ),
-                              onPressed: () => _submitManualServiceArea(
-                                _cityInputController.text,
-                              ),
-                              child: Text(
-                                'Add',
-                                style: GoogleFonts.poppins(
-                                  fontSize: (11).sp,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ],
-              ],
-            ),
-          ),
-          SizedBox(height: (4).h),
-          Text(
-            'Tap dropdown to add cities or service radius',
-            style: GoogleFonts.poppins(
-              fontSize: (9.5).sp,
-              fontWeight: FontWeight.w400,
-              color: subText,
-            ),
-          ),
-          Builder(
-            builder: (context) {
-              final serviceAreaError = context
-                  .watch<OwnerVehicleListingProvider>()
-                  .step2FieldErrors['service_area'];
-              if (serviceAreaError == null || serviceAreaError.isEmpty) {
-                return const SizedBox.shrink();
-              }
-              return Padding(
-                padding: EdgeInsets.only(top: (4).h),
-                child: Text(
-                  serviceAreaError,
-                  key: const ValueKey('step2_service_area_error_text'),
-                  style: GoogleFonts.poppins(
-                    fontSize: (11).sp,
-                    fontWeight: FontWeight.w500,
-                    color: FormValidationHelper.errorBorderColor,
-                  ),
-                ),
-              );
-            },
-          ),
-
-          SizedBox(height: (16).h),
-
-          // 2. Trip Types Header with owner_icon_map_1.png
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Image.asset(
-                'Assets/owner_module/owner_homescreen_assets/owner_icon_map_1.png',
-                width: (18).w,
-                height: (18).w,
-                fit: BoxFit.contain,
-                color: cyanBrand,
-                errorBuilder: (context, error, stackTrace) =>
-                    Icon(Icons.map_outlined, color: cyanBrand, size: (18).sp),
-              ),
-              SizedBox(width: (8).w),
-              _buildFieldLabel('Suitable For *'),
-            ],
-          ),
-          SizedBox(height: (8).h),
-          Builder(
-            builder: (context) {
-              final hasTripTypesError = context
-                  .watch<OwnerVehicleListingProvider>()
-                  .step2InvalidFields
-                  .contains('trip_types');
-              return Container(
-                key: const ValueKey('trip_types_container'),
-                padding: hasTripTypesError ? EdgeInsets.all((6).w) : EdgeInsets.zero,
-                decoration: hasTripTypesError
-                    ? BoxDecoration(
-                        borderRadius: BorderRadius.circular((12).r),
-                        border: FormValidationHelper.containerBorder(
-                          hasError: true,
-                        ),
-                      )
-                    : null,
-                child: _buildTripTypesGrid(),
-              );
-            },
-          ),
-          Builder(
-            builder: (context) {
-              final tripTypesError = context
-                  .watch<OwnerVehicleListingProvider>()
-                  .step2FieldErrors['trip_types'];
-              if (tripTypesError == null || tripTypesError.isEmpty) {
-                return const SizedBox.shrink();
-              }
-              return Padding(
-                padding: EdgeInsets.only(top: (6).h),
-                child: Text(
-                  tripTypesError,
-                  key: const ValueKey('step2_trip_types_error_text'),
-                  style: GoogleFonts.poppins(
-                    fontSize: (11).sp,
-                    fontWeight: FontWeight.w500,
-                    color: FormValidationHelper.errorBorderColor,
-                  ),
-                ),
-              );
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTripTypesGrid() {
-    final List<String> types = [
-      'One Way',
-      'Round Trip',
-      'Local Trip',
-      'Outstation',
-    ];
-
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: types.length,
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        crossAxisSpacing: (10).w,
-        mainAxisSpacing: (8).h,
-        childAspectRatio: 3.2,
-      ),
-      itemBuilder: (context, index) {
-        final type = types[index];
-        final bool isSelected = context
-            .watch<OwnerVehicleListingProvider>()
-            .selectedTripTypes
-            .contains(type);
-
-        return GestureDetector(
-          onTap: () {
-            context.read<OwnerVehicleListingProvider>().toggleTripType(type);
-          },
-          child: Container(
-            padding: EdgeInsets.symmetric(horizontal: (10).w),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular((10).r),
-              border: Border.all(color: borderColor, width: 1.0),
-            ),
-            child: Row(
-              children: [
-                // Only the inside square fills with cyan when selected
-                Container(
-                  width: (18).w,
-                  height: (18).w,
-                  decoration: BoxDecoration(
-                    color: isSelected ? cyanBrand : Colors.white,
-                    borderRadius: BorderRadius.circular((4).r),
-                    border: Border.all(
-                      color: isSelected ? cyanBrand : const Color(0xFFCBD5E1),
-                      width: 1.2,
-                    ),
-                  ),
-                  child: isSelected
-                      ? Center(
-                          child: Icon(
-                            Icons.check_rounded,
-                            size: (12).sp,
-                            color: Colors.white,
-                          ),
-                        )
-                      : null,
-                ),
-                SizedBox(width: (8).w),
-                Expanded(
-                  child: Text(
-                    type,
-                    style: GoogleFonts.poppins(
-                      fontSize: (11).sp,
-                      fontWeight: isSelected
-                          ? FontWeight.w600
-                          : FontWeight.w500,
-                      color: darkText,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   // ===========================================================================
-  // STEP 3: REVIEW & SUBMIT
+  // STEP 3: DOCUMENTS & REVIEW
   // ===========================================================================
-  Widget _buildStep3ReviewAndSubmit() {
+  Widget _buildStep3DocumentsAndReview() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 1. Upload Documents Card
-
         Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            SizedBox(height: (20).h,),
             Container(
               width: (40).w,
               height: (40).h,
@@ -3477,7 +2617,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                   ),
                   SizedBox(height: (1.5).h),
                   Text(
-                    'Add required documents for verification',
+                    'Optional vehicle documents (JPG, JPEG, PNG, WEBP, PDF • Max 4 MB)',
                     style: GoogleFonts.poppins(
                       fontSize: (10).sp,
                       fontWeight: FontWeight.w400,
@@ -3489,7 +2629,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
             ),
           ],
         ),
-        SizedBox(height: (30).h,),
+        SizedBox(height: (20).h),
         Container(
           padding: EdgeInsets.all((14).w),
           decoration: BoxDecoration(
@@ -3507,11 +2647,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Header: Document Icon + Title & Subtitle
-
-              SizedBox(height: (15).h),
-
-              // 1. Registration Certificate (RC)
+              // 1. Vehicle RC (optional)
               Builder(
                 builder: (context) {
                   final listing = context.watch<OwnerVehicleListingProvider>();
@@ -3519,10 +2655,10 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                   return _buildDocumentTile(
                     tileKey: const ValueKey('doc_rc_tile'),
                     docKey: 'rc',
-                    title: 'Registration Certificate (RC) *',
+                    title: 'Vehicle RC',
                     subtitle: selectedDoc != null
                         ? '${selectedDoc.fileName} (${selectedDoc.formattedSize})'
-                        : 'PDF / JPG / PNG (Max 5MB)',
+                        : 'JPG / JPEG / PNG / WEBP / PDF (Max 4MB)',
                     hasError: listing.step3InvalidFields.contains('doc_rc'),
                     iconWidget: Image.asset(
                       'Assets/traveller_module/images/id_icon_1.png',
@@ -3537,105 +2673,15 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                       ),
                     ),
                     isUploaded: listing.uploadedDocuments.contains('rc'),
-                    onUpload: () => _handleDocumentUpload(
-                      'rc',
-                      'Registration Certificate (RC)',
-                    ),
-                    onView: () => _handleDocumentView(
-                      'rc',
-                      'Registration Certificate (RC)',
-                    ),
-                    onDelete: () => _handleDocumentDelete(
-                      'rc',
-                      'Registration Certificate (RC)',
-                    ),
+                    onUpload: () => _handleDocumentUpload('rc', 'Vehicle RC'),
+                    onView: () => _handleDocumentView('rc', 'Vehicle RC'),
+                    onDelete: () => _handleDocumentDelete('rc', 'Vehicle RC'),
                   );
                 },
               ),
-              SizedBox(height: (15).h),
+              SizedBox(height: (14).h),
 
-              // 2. Insurance Certificate
-              Builder(
-                builder: (context) {
-                  final listing = context.watch<OwnerVehicleListingProvider>();
-                  final selectedDoc = listing.getSelectedDocument('insurance');
-                  return _buildDocumentTile(
-                    tileKey: const ValueKey('doc_insurance_tile'),
-                    docKey: 'insurance',
-                    title: 'Insurance Certificate *',
-                    subtitle: selectedDoc != null
-                        ? '${selectedDoc.fileName} (${selectedDoc.formattedSize})'
-                        : 'PDF / JPG / PNG (Max 5MB)',
-                    hasError:
-                        listing.step3InvalidFields.contains('doc_insurance'),
-                    iconWidget: Image.asset(
-                      'Assets/traveller_module/profile_assets/safety_icon_2.png',
-                      width: (18).w,
-                      height: (18).w,
-                      fit: BoxFit.contain,
-                      color: cyanBrand,
-                      errorBuilder: (context, error, stackTrace) => Icon(
-                        Icons.shield_outlined,
-                        size: (18).sp,
-                        color: cyanBrand,
-                      ),
-                    ),
-                    isUploaded: listing.uploadedDocuments.contains('insurance'),
-                    onUpload: () => _handleDocumentUpload(
-                      'insurance',
-                      'Insurance Certificate',
-                    ),
-                    onView: () => _handleDocumentView(
-                      'insurance',
-                      'Insurance Certificate',
-                    ),
-                    onDelete: () => _handleDocumentDelete(
-                      'insurance',
-                      'Insurance Certificate',
-                    ),
-                  );
-                },
-              ),
-              SizedBox(height: (15).h),
-
-              // 3. Fitness Certificate
-              Builder(
-                builder: (context) {
-                  final listing = context.watch<OwnerVehicleListingProvider>();
-                  final selectedDoc = listing.getSelectedDocument('fitness');
-                  return _buildDocumentTile(
-                    tileKey: const ValueKey('doc_fitness_tile'),
-                    docKey: 'fitness',
-                    title: 'Fitness Certificate *',
-                    subtitle: selectedDoc != null
-                        ? '${selectedDoc.fileName} (${selectedDoc.formattedSize})'
-                        : 'PDF / JPG / PNG (Max 5MB)',
-                    hasError:
-                        listing.step3InvalidFields.contains('doc_fitness'),
-                    iconWidget: Icon(
-                      Icons.assignment_ind_outlined,
-                      size: (18).sp,
-                      color: cyanBrand,
-                    ),
-                    isUploaded: listing.uploadedDocuments.contains('fitness'),
-                    onUpload: () => _handleDocumentUpload(
-                      'fitness',
-                      'Fitness Certificate',
-                    ),
-                    onView: () => _handleDocumentView(
-                      'fitness',
-                      'Fitness Certificate',
-                    ),
-                    onDelete: () => _handleDocumentDelete(
-                      'fitness',
-                      'Fitness Certificate',
-                    ),
-                  );
-                },
-              ),
-              SizedBox(height: (15).h),
-
-              // 4. Permit (If Required)
+              // 2. Tourist Permit (optional)
               Builder(
                 builder: (context) {
                   final listing = context.watch<OwnerVehicleListingProvider>();
@@ -3643,10 +2689,10 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                   return _buildDocumentTile(
                     tileKey: const ValueKey('doc_permit_tile'),
                     docKey: 'permit',
-                    title: 'Permit (If Required)',
+                    title: 'Tourist Permit',
                     subtitle: selectedDoc != null
                         ? '${selectedDoc.fileName} (${selectedDoc.formattedSize})'
-                        : 'PDF / JPG / PNG (Max 5MB)',
+                        : 'JPG / JPEG / PNG / WEBP / PDF (Max 4MB)',
                     hasError: listing.step3InvalidFields.contains('doc_permit'),
                     iconWidget: Image.asset(
                       'Assets/traveller_module/profile_assets/document_icon_2.png',
@@ -3661,57 +2707,58 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                       ),
                     ),
                     isUploaded: listing.uploadedDocuments.contains('permit'),
-                    onUpload: () => _handleDocumentUpload('permit', 'Permit'),
-                    onView: () => _handleDocumentView('permit', 'Permit'),
-                    onDelete: () => _handleDocumentDelete('permit', 'Permit'),
+                    onUpload: () =>
+                        _handleDocumentUpload('permit', 'Tourist Permit'),
+                    onView: () =>
+                        _handleDocumentView('permit', 'Tourist Permit'),
+                    onDelete: () =>
+                        _handleDocumentDelete('permit', 'Tourist Permit'),
                   );
                 },
               ),
-              SizedBox(height: (15).h),
+              SizedBox(height: (14).h),
 
-              // 5. PUC Certificate (if required)
+              // 3. Fitness Certificate (FC) (optional)
               Builder(
                 builder: (context) {
                   final listing = context.watch<OwnerVehicleListingProvider>();
-                  final selectedDoc = listing.getSelectedDocument('puc');
+                  final selectedDoc = listing.getSelectedDocument('fitness');
                   return _buildDocumentTile(
-                    tileKey: const ValueKey('doc_puc_tile'),
-                    docKey: 'puc',
-                    title: 'PUC Certificate (if required)',
+                    tileKey: const ValueKey('doc_fitness_tile'),
+                    docKey: 'fitness',
+                    title: 'Fitness Certificate (FC)',
                     subtitle: selectedDoc != null
                         ? '${selectedDoc.fileName} (${selectedDoc.formattedSize})'
-                        : 'PDF / JPG / PNG (Max 5MB)',
-                    hasError: listing.step3InvalidFields.contains('doc_puc'),
-                    iconWidget: Image.asset(
-                      'Assets/traveller_module/profile_assets/badge_icon_1.png',
-                      width: (18).w,
-                      height: (18).w,
-                      fit: BoxFit.contain,
+                        : 'JPG / JPEG / PNG / WEBP / PDF (Max 4MB)',
+                    hasError:
+                        listing.step3InvalidFields.contains('doc_fitness'),
+                    iconWidget: Icon(
+                      Icons.assignment_ind_outlined,
+                      size: (18).sp,
                       color: cyanBrand,
-                      errorBuilder: (context, error, stackTrace) => Icon(
-                        Icons.workspace_premium_outlined,
-                        size: (18).sp,
-                        color: cyanBrand,
-                      ),
                     ),
-                    isUploaded: listing.uploadedDocuments.contains('puc'),
-                    onUpload: () =>
-                        _handleDocumentUpload('puc', 'PUC Certificate'),
-                    onView: () =>
-                        _handleDocumentView('puc', 'PUC Certificate'),
-                    onDelete: () =>
-                        _handleDocumentDelete('puc', 'PUC Certificate'),
+                    isUploaded: listing.uploadedDocuments.contains('fitness'),
+                    onUpload: () => _handleDocumentUpload(
+                      'fitness',
+                      'Fitness Certificate (FC)',
+                    ),
+                    onView: () => _handleDocumentView(
+                      'fitness',
+                      'Fitness Certificate (FC)',
+                    ),
+                    onDelete: () => _handleDocumentDelete(
+                      'fitness',
+                      'Fitness Certificate (FC)',
+                    ),
                   );
                 },
               ),
-              
             ],
           ),
         ),
-
         SizedBox(height: (18).h),
 
-        // 2. Review & Submit Info Box
+        // Review & Publish Info Box
         Container(
           padding: EdgeInsets.all((12).w),
           decoration: BoxDecoration(
@@ -3722,7 +2769,6 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(height: (15).h),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -3747,7 +2793,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Review & Submit',
+                          'Review & Publish',
                           style: GoogleFonts.poppins(
                             fontSize: (12).sp,
                             fontWeight: FontWeight.w700,
@@ -3756,7 +2802,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                         ),
                         SizedBox(height: (2).h),
                         Text(
-                          "Your vehicle will be reviewed by our team. You'll be notified once the review is completed.",
+                          "Your bus listing will be reviewed before going live. Preview your details before saving locally.",
                           style: GoogleFonts.poppins(
                             fontSize: (10).sp,
                             fontWeight: FontWeight.w400,
@@ -3823,10 +2869,9 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
             ],
           ),
         ),
-
         SizedBox(height: (12).h),
 
-        // 3. Confirmation Checkbox
+        // Confirmation Checkbox
         Builder(
           builder: (context) {
             final confirmedAccuracy = context
@@ -3834,6 +2879,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                 .confirmedAccuracy;
             return GestureDetector(
               key: const ValueKey('listing_confirm_checkbox'),
+              behavior: HitTestBehavior.opaque,
               onTap: () {
                 context
                     .read<OwnerVehicleListingProvider>()
@@ -3865,20 +2911,20 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                           )
                         : null,
                   ),
-              SizedBox(width: (8).w),
-              Expanded(
-                child: Text(
-                  'I confirm that the vehicle information and submitted documents are accurate.',
-                  style: GoogleFonts.poppins(
-                    fontSize: (10.5).sp,
-                    fontWeight: FontWeight.w400,
-                    color: darkText,
+                  SizedBox(width: (8).w),
+                  Expanded(
+                    child: Text(
+                      'I confirm that the bus information and uploaded documents are accurate.',
+                      style: GoogleFonts.poppins(
+                        fontSize: (10.5).sp,
+                        fontWeight: FontWeight.w400,
+                        color: darkText,
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
-            ],
-          ),
-        );
+            );
           },
         ),
       ],
@@ -3911,7 +2957,6 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
       ),
       child: Row(
         children: [
-          // Document Icon Container
           Container(
             width: (34).w,
             height: (34).w,
@@ -3929,8 +2974,6 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
             ),
           ),
           SizedBox(width: (10).w),
-
-          // Title & Subtitle
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -3960,10 +3003,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
               ],
             ),
           ),
-
           SizedBox(width: (6).w),
-
-          // Trailing Action / Badge
           if (isUploaded)
             Row(
               mainAxisSize: MainAxisSize.min,
@@ -4042,8 +3082,10 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                 decoration: BoxDecoration(
                   color: const Color.fromARGB(255, 246, 248, 248),
                   borderRadius: BorderRadius.circular((12).r),
-                  border:
-                      Border.all(color: const Color(0xFFBAE6FD), width: 0.8),
+                  border: Border.all(
+                    color: const Color(0xFFBAE6FD),
+                    width: 0.8,
+                  ),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -4103,6 +3145,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
           ],
         ),
         child: ElevatedButton(
+          key: const ValueKey('listing_step1_next_button'),
           style: ElevatedButton.styleFrom(
             backgroundColor: Colors.transparent,
             shadowColor: Colors.transparent,
@@ -4123,7 +3166,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                 SnackBar(
                   content: Text(
                     listingProvider.step1ValidationError ??
-                        'Please fill in all required vehicle details (*).',
+                        'Please fill in all required bus details (*).',
                   ),
                   backgroundColor: FormValidationHelper.errorBorderColor,
                   duration: const Duration(seconds: 2),
@@ -4139,7 +3182,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
             children: [
               Flexible(
                 child: Text(
-                  'Next: Services & Photos',
+                  'Next: Amenities & Photos',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.poppins(
@@ -4209,6 +3252,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                 ],
               ),
               child: ElevatedButton(
+                key: const ValueKey('listing_step2_next_button'),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.transparent,
                   shadowColor: Colors.transparent,
@@ -4225,7 +3269,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                       SnackBar(
                         content: Text(
                           listingProvider.step2ValidationError ??
-                              'Please complete all required sections (*).',
+                              'Please review the highlighted sections.',
                         ),
                         backgroundColor: FormValidationHelper.errorBorderColor,
                         duration: const Duration(seconds: 2),
@@ -4241,11 +3285,11 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                   children: [
                     Flexible(
                       child: Text(
-                        'Next: Documents',
+                        'Next: Documents & Review',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.poppins(
-                          fontSize: (13).sp,
+                          fontSize: (12.5).sp,
                           fontWeight: FontWeight.w600,
                           color: Colors.white,
                         ),
@@ -4319,78 +3363,101 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                         ? () async {
                             final provider = context
                                 .read<OwnerVehicleListingProvider>();
-                            if (!provider.beginListingSubmission()) {
+                            final messenger = ScaffoldMessenger.of(context);
+                            AuthProvider? authProvider;
+                            try {
+                              authProvider = context.read<AuthProvider>();
+                            } catch (_) {}
+
+                            final bool wasEditMode = provider.isEditMode;
+                            final String submittedName =
+                                _vehicleNameController.text;
+                            final String submittedReg =
+                                _regNumberController.text;
+
+                            final outcome = wasEditMode
+                                ? await provider.updateBusListing(
+                                    vehicleName: submittedName,
+                                    regNumber: submittedReg,
+                                  )
+                                : await provider.submitBusListing(
+                                    vehicleName: submittedName,
+                                    regNumber: submittedReg,
+                                  );
+
+                            if (!mounted) return;
+
+                            if (!outcome.success) {
+                              if (outcome.failingStep == 1) {
+                                _goToStep(1);
+                              } else if (outcome.failingStep == 2) {
+                                _goToStep(2);
+                              }
+                              if (outcome.unauthorized && authProvider != null) {
+                                try {
+                                  await authProvider.logout();
+                                } catch (_) {}
+                              }
+                              if (!mounted) return;
+                              messenger.showSnackBar(
+                                SnackBar(
+                                  content: Text(outcome.message),
+                                  backgroundColor:
+                                      FormValidationHelper.errorBorderColor,
+                                  duration: const Duration(seconds: 3),
+                                ),
+                              );
                               return;
                             }
-                            try {
-                              final int? failingStep =
-                                  provider.validateAllStepsForReviewSubmit(
-                                vehicleName: _vehicleNameController.text,
-                                regNumber: _regNumberController.text,
-                              );
-                              if (failingStep != null) {
-                                final String errorMessage;
-                                if (failingStep == 3) {
-                                  errorMessage = provider.step3ValidationError ??
-                                      'Please upload all required documents (*).';
-                                } else if (failingStep == 1) {
-                                  errorMessage = provider.step1ValidationError ??
-                                      'Please complete all required vehicle details (*).';
-                                  _goToStep(1);
-                                } else {
-                                  errorMessage = provider.step2ValidationError ??
-                                      'Please complete all required services and photos (*).';
-                                  _goToStep(2);
-                                }
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(errorMessage),
-                                    backgroundColor:
-                                        FormValidationHelper.errorBorderColor,
-                                    duration: const Duration(seconds: 2),
-                                  ),
-                                );
-                                return;
-                              }
 
-                              final payload = provider.buildSubmitReviewPayload(
-                                vehicleName: _vehicleNameController.text,
-                                regNumber: _regNumberController.text,
-                              );
-                              if (payload == null) {
-                                return;
-                              }
-                              provider.recordSubmittedPendingListing(
-                                vehicleName: _vehicleNameController.text,
-                                regNumber: _regNumberController.text,
-                              );
-                              await _showSuccessDialog();
-                            } finally {
-                              provider.finishListingSubmission();
-                            }
+                            provider.resetListingForm();
+                            _clearStepControllersForNewListing(provider);
+
+                            await _showSuccessDialog(
+                              busId: outcome.busId,
+                              apiMessage: outcome.message,
+                              isUpdate: wasEditMode,
+                            );
                           }
                         : null,
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          Icons.check_rounded,
-                          size: (18).sp,
-                          color: isConfirmed
-                              ? Colors.black
-                              : Colors.black.withValues(alpha: 0.45),
-                        ),
-                        SizedBox(width: (4).w),
+                        if (isSubmitting)
+                          SizedBox(
+                            width: (16).w,
+                            height: (16).w,
+                            child: const CircularProgressIndicator(
+                              strokeWidth: 2.2,
+                              valueColor:
+                                  AlwaysStoppedAnimation<Color>(Colors.black),
+                            ),
+                          )
+                        else
+                          Icon(
+                            Icons.check_rounded,
+                            size: (18).sp,
+                            color: isConfirmed
+                                ? Colors.black
+                                : Colors.black.withValues(alpha: 0.45),
+                          ),
+                        SizedBox(width: (6).w),
                         Flexible(
                           child: Text(
-                            'Submit for Review',
+                            isSubmitting
+                                ? (listingProvider.isEditMode
+                                    ? 'Updating...'
+                                    : 'Publishing...')
+                                : (listingProvider.isEditMode
+                                    ? 'Update Bus Listing'
+                                    : 'Publish Bus Listing'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.poppins(
                               fontSize: (13).sp,
                               fontWeight: FontWeight.w700,
-                              color: isConfirmed
+                              color: isConfirmed || isSubmitting
                                   ? Colors.black
                                   : Colors.black.withValues(alpha: 0.45),
                             ),
@@ -4446,6 +3513,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
     String? iconPath,
     IconData? fallbackIcon,
     IconData? icon,
+    TextInputType? keyboardType,
     TextCapitalization textCapitalization = TextCapitalization.none,
     List<TextInputFormatter>? inputFormatters,
     ValueChanged<String>? onChanged,
@@ -4502,6 +3570,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
                 child: TextField(
                   key: inputKey,
                   controller: controller,
+                  keyboardType: keyboardType,
                   textCapitalization: textCapitalization,
                   inputFormatters: inputFormatters,
                   onChanged: onChanged,
@@ -4543,22 +3612,11 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
     );
   }
 
-  void _applyDropdownSelection(
-    TextEditingController controller,
-    String selectedValue,
-    ValueChanged<String> onSelected,
-  ) {
-    controller.value = TextEditingValue(
-      text: selectedValue,
-      selection: TextSelection.collapsed(offset: selectedValue.length),
-    );
-    onSelected(selectedValue);
-  }
-
   Future<String?> _showSelectionMenu({
     required GlobalKey fieldKey,
     required List<String> items,
     required String currentValue,
+    bool allowClear = false,
   }) async {
     FocusScope.of(context).unfocus();
     final RenderBox? fieldBox =
@@ -4591,41 +3649,40 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
         minWidth: fieldBox.size.width,
         maxWidth: fieldBox.size.width,
       ),
-      items: items.map((item) {
-        final isSelected =
-            currentValue.trim().toLowerCase() == item.toLowerCase();
-        return PopupMenuItem<String>(
-          value: item,
-          height: (38).h,
-          child: Text(
-            item,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.poppins(
-              fontSize: (11.5).sp,
-              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-              color: isSelected ? cyanBrand : darkText,
+      items: [
+        if (allowClear && currentValue.trim().isNotEmpty)
+          PopupMenuItem<String>(
+            value: '',
+            height: (38).h,
+            child: Text(
+              'Clear Selection',
+              style: GoogleFonts.poppins(
+                fontSize: (11.5).sp,
+                fontWeight: FontWeight.w500,
+                color: subText,
+              ),
             ),
           ),
-        );
-      }).toList(),
+        ...items.map((item) {
+          final isSelected =
+              currentValue.trim().toLowerCase() == item.toLowerCase();
+          return PopupMenuItem<String>(
+            value: item,
+            height: (38).h,
+            child: Text(
+              item,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.poppins(
+                fontSize: (11.5).sp,
+                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                color: isSelected ? cyanBrand : darkText,
+              ),
+            ),
+          );
+        }),
+      ],
     );
-  }
-
-  Future<void> _showEditableDropdownMenu({
-    required GlobalKey fieldKey,
-    required TextEditingController controller,
-    required List<String> items,
-    required ValueChanged<String> onSelected,
-  }) async {
-    final String? selected = await _showSelectionMenu(
-      fieldKey: fieldKey,
-      items: items,
-      currentValue: controller.text,
-    );
-
-    if (!mounted || selected == null) return;
-    _applyDropdownSelection(controller, selected, onSelected);
   }
 
   Widget _buildPresetDropdownField({
@@ -4638,6 +3695,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
     required String hintText,
     required List<String> items,
     required ValueChanged<String> onSelected,
+    bool allowClear = false,
     bool hasError = false,
     String? errorText,
   }) {
@@ -4654,6 +3712,7 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
               fieldKey: fieldKey,
               items: items,
               currentValue: value,
+              allowClear: allowClear,
             );
             if (!mounted || selected == null) return;
             onSelected(selected);
@@ -4731,118 +3790,6 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
     );
   }
 
-  Widget _buildEditableDropdownField({
-    required GlobalKey fieldKey,
-    Key? inputKey,
-    Key? toggleKey,
-    String? iconPath,
-    IconData? fallbackIcon,
-    required TextEditingController controller,
-    required String hintText,
-    required TextInputType keyboardType,
-    List<TextInputFormatter>? inputFormatters,
-    required List<String> items,
-    required ValueChanged<String> onChanged,
-    bool hasError = false,
-    String? errorText,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          key: fieldKey,
-          height: (44).h,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular((10).r),
-            border: FormValidationHelper.containerBorder(
-              hasError: hasError,
-              normalColor: borderColor,
-            ),
-          ),
-          padding: EdgeInsets.symmetric(horizontal: (10).w),
-          child: Row(
-            children: [
-              if (iconPath != null)
-                Image.asset(
-                  iconPath,
-                  width: (15).w,
-                  height: (15).w,
-                  fit: BoxFit.contain,
-                  color: cyanBrand,
-                  errorBuilder: (context, error, stackTrace) => Icon(
-                    fallbackIcon ?? Icons.directions_bus_outlined,
-                    size: (16).sp,
-                    color: cyanBrand,
-                  ),
-                )
-              else if (fallbackIcon != null)
-                Icon(fallbackIcon, size: (16).sp, color: cyanBrand),
-              SizedBox(width: (8).w),
-              Expanded(
-                child: TextField(
-                  key: inputKey,
-                  controller: controller,
-                  keyboardType: keyboardType,
-                  inputFormatters: inputFormatters,
-                  style: GoogleFonts.poppins(
-                    fontSize: (11.5).sp,
-                    fontWeight: FontWeight.w600,
-                    color: darkText,
-                  ),
-                  decoration: AppTheme.borderlessDecoration(
-                    hintText: hintText,
-                    hintStyle: GoogleFonts.poppins(
-                      fontSize: (11.5).sp,
-                      fontWeight: FontWeight.w400,
-                      color: subText,
-                    ),
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                  onChanged: onChanged,
-                ),
-              ),
-              GestureDetector(
-                key: toggleKey,
-                behavior: HitTestBehavior.opaque,
-                onTap: () => _showEditableDropdownMenu(
-                  fieldKey: fieldKey,
-                  controller: controller,
-                  items: items,
-                  onSelected: onChanged,
-                ),
-                child: Padding(
-                  padding: EdgeInsets.only(left: (4).w),
-                  child: Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    color: subText,
-                    size: (18).sp,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        if (errorText != null)
-          Padding(
-            padding: EdgeInsets.only(top: (4).h, left: (2).w),
-            child: Text(
-              errorText,
-              style: GoogleFonts.poppins(
-                fontSize: (9.5).sp,
-                fontWeight: FontWeight.w500,
-                color: const Color(0xFFEF4444),
-              ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-      ],
-    );
-  }
-
-  /// Decorative bottom landscape matching Figma (border_overlay_image_1.png)
   Widget _buildBottomDecorativeFooter() {
     return SizedBox(
       height: (65).h,
@@ -4853,241 +3800,6 @@ class _ListVehicleScreenState extends State<ListVehicleScreen>
         width: double.infinity,
         alignment: Alignment.bottomCenter,
         errorBuilder: (context, error, stackTrace) => const SizedBox.shrink(),
-      ),
-    );
-  }
-}
-
-/// Service Area city autocomplete input with a [TextFieldTapRegion]-backed
-/// suggestion overlay that keeps [focusNode] (and the soft keyboard) open
-/// cleanly when suggestions are tapped or input is cleared.
-class _ServiceAreaAutocompleteField extends StatefulWidget {
-  final TextEditingController controller;
-  final FocusNode focusNode;
-  final PlaceApiProvider placeApiProvider;
-  final Widget Function(Suggestion suggestion, int index) itemBuilder;
-  final ValueChanged<Suggestion>? onInitialSuggestionSelected;
-  final void Function(Suggestion suggestion, Place place) onSuggestionSelected;
-  final int debounceMs;
-  final double overlayOffset;
-  final double elevation;
-  final BoxDecoration? overlayDecoration;
-  final Widget? clearIcon;
-  final TextStyle? style;
-  final InputDecoration decoration;
-
-  const _ServiceAreaAutocompleteField({
-    super.key,
-    required this.controller,
-    required this.focusNode,
-    required this.placeApiProvider,
-    required this.itemBuilder,
-    required this.onSuggestionSelected,
-    this.onInitialSuggestionSelected,
-    this.debounceMs = 350,
-    this.overlayOffset = 6,
-    this.elevation = 4,
-    this.overlayDecoration,
-    this.clearIcon,
-    this.style,
-    required this.decoration,
-  });
-
-  @override
-  State<_ServiceAreaAutocompleteField> createState() =>
-      _ServiceAreaAutocompleteFieldState();
-}
-
-class _ServiceAreaAutocompleteFieldState
-    extends State<_ServiceAreaAutocompleteField> {
-  final LayerLink _layerLink = LayerLink();
-  OverlayEntry? _overlayEntry;
-  Timer? _debounceTimer;
-  List<Suggestion> _suggestions = const <Suggestion>[];
-  int _searchRequestId = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    widget.focusNode.addListener(_handleFocusChange);
-  }
-
-  @override
-  void didUpdateWidget(covariant _ServiceAreaAutocompleteField oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.focusNode != widget.focusNode) {
-      oldWidget.focusNode.removeListener(_handleFocusChange);
-      widget.focusNode.addListener(_handleFocusChange);
-    }
-  }
-
-  @override
-  void dispose() {
-    _debounceTimer?.cancel();
-    _searchRequestId++;
-    widget.focusNode.removeListener(_handleFocusChange);
-    _removeOverlay();
-    super.dispose();
-  }
-
-  void _handleFocusChange() {
-    if (!mounted) return;
-    if (!widget.focusNode.hasFocus) {
-      _debounceTimer?.cancel();
-      _searchRequestId++;
-      _suggestions = const <Suggestion>[];
-      _removeOverlay();
-    } else if (_suggestions.isNotEmpty) {
-      _showOrUpdateOverlay();
-    }
-  }
-
-  void _removeOverlay() {
-    _overlayEntry?.remove();
-    _overlayEntry = null;
-  }
-
-  void _showOrUpdateOverlay() {
-    if (!mounted || !widget.focusNode.hasFocus || _suggestions.isEmpty) {
-      _removeOverlay();
-      return;
-    }
-    if (_overlayEntry != null) {
-      _overlayEntry!.markNeedsBuild();
-      return;
-    }
-    final RenderBox? renderBox = context.findRenderObject() as RenderBox?;
-    final OverlayState? overlay = Overlay.maybeOf(context);
-    if (renderBox == null || overlay == null) return;
-
-    _overlayEntry = OverlayEntry(
-      builder: (BuildContext overlayContext) {
-        final RenderBox? currentBox = context.findRenderObject() as RenderBox?;
-        final Size targetSize =
-            (currentBox != null && currentBox.hasSize)
-                ? currentBox.size
-                : renderBox.size;
-        return Positioned(
-          width: targetSize.width,
-          child: CompositedTransformFollower(
-            link: _layerLink,
-            showWhenUnlinked: false,
-            offset: Offset(0, targetSize.height + widget.overlayOffset),
-            child: TextFieldTapRegion(
-              child: Material(
-                color: widget.overlayDecoration != null
-                    ? Colors.transparent
-                    : Colors.white,
-                elevation: widget.elevation,
-                borderRadius: BorderRadius.circular((10).r),
-                child: Container(
-                  decoration: widget.overlayDecoration ?? const BoxDecoration(),
-                  constraints: BoxConstraints(maxHeight: (220).h),
-                  child: ListView.builder(
-                    padding: EdgeInsets.zero,
-                    shrinkWrap: true,
-                    itemCount: _suggestions.length,
-                    itemBuilder: (BuildContext ctx, int index) {
-                      final Suggestion suggestion = _suggestions[index];
-                      return InkWell(
-                        canRequestFocus: false,
-                        onTap: () => _handleSuggestionTap(suggestion),
-                        child: widget.itemBuilder(suggestion, index),
-                      );
-                    },
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-    overlay.insert(_overlayEntry!);
-  }
-
-  Future<void> _handleSuggestionTap(Suggestion suggestion) async {
-    _debounceTimer?.cancel();
-    _searchRequestId++;
-    _suggestions = const <Suggestion>[];
-    _removeOverlay();
-
-    widget.onInitialSuggestionSelected?.call(suggestion);
-    widget.controller.clear();
-
-    final Place place =
-        await widget.placeApiProvider.getPlaceDetailFromId(suggestion.placeId);
-    if (!mounted) return;
-    widget.onSuggestionSelected(suggestion, place);
-  }
-
-  void _onChanged(String text) {
-    _debounceTimer?.cancel();
-    if (text.trim().isEmpty) {
-      _searchRequestId++;
-      _suggestions = const <Suggestion>[];
-      _removeOverlay();
-      return;
-    }
-
-    _debounceTimer = Timer(
-      Duration(milliseconds: widget.debounceMs),
-      () async {
-        if (!mounted || !widget.focusNode.hasFocus) return;
-        final String query = widget.controller.text;
-        if (query.trim().isEmpty) return;
-
-        final int requestId = ++_searchRequestId;
-        final List<Suggestion> results =
-            await widget.placeApiProvider.fetchSuggestions(
-          query,
-          includeFullSuggestionDetails: true,
-          types: const [AutoCompleteType.cities],
-        );
-        if (!mounted ||
-            requestId != _searchRequestId ||
-            !widget.focusNode.hasFocus) {
-          return;
-        }
-        _suggestions = results;
-        _showOrUpdateOverlay();
-      },
-    );
-  }
-
-  void _clearTextKeepingFocus() {
-    _debounceTimer?.cancel();
-    _searchRequestId++;
-    widget.controller.clear();
-    _suggestions = const <Suggestion>[];
-    _removeOverlay();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final InputDecoration effectiveDecoration = widget.clearIcon == null
-        ? widget.decoration
-        : widget.decoration.copyWith(
-            suffixIcon: GestureDetector(
-              key: const ValueKey('service_area_clear_input_button'),
-              behavior: HitTestBehavior.opaque,
-              onTap: _clearTextKeepingFocus,
-              child: Padding(
-                padding: EdgeInsets.all((8).w),
-                child: widget.clearIcon,
-              ),
-            ),
-            suffixIconConstraints: const BoxConstraints(),
-          );
-
-    return CompositedTransformTarget(
-      link: _layerLink,
-      child: TextField(
-        controller: widget.controller,
-        focusNode: widget.focusNode,
-        onChanged: _onChanged,
-        decoration: effectiveDecoration,
-        style: widget.style,
       ),
     );
   }
